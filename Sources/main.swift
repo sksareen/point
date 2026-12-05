@@ -52,6 +52,7 @@ if CommandLine.arguments.contains("--reflect-dry") {
         print("read \(r.read) captures")
         for p in r.proposals { print("- \(p.text) (\(p.count) times, \(p.from) to \(p.to)) \"\(p.quote)\" ids=\(p.captureIDs.count)") }
         print("misheard: \(r.misheard.joined(separator: ", "))")
+        for line in Reflection.load().traits { print("saved: \(Reflection.plain(line)) → \(Reflection.statLine(line))") }
         exit(0)
     } catch {
         print("error: \(error.localizedDescription)")
