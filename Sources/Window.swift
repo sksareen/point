@@ -495,6 +495,8 @@ struct SettingsView: View {
                 }
             }
 
+            CompanionDotSettingsSection()
+
             AgentsSettingsSection()
 
             RememberedSettingsSection()
@@ -609,5 +611,27 @@ struct PermissionRow: View {
                 }
             }
         }
+    }
+}
+
+/// Settings → Companion dot.
+struct CompanionDotSettingsSection: View {
+    @State private var on = CompanionDot.enabled
+    @State private var color = Color(nsColor: CompanionDot.color)
+
+    var body: some View {
+        Section {
+            Toggle("Show a dot beside the cursor", isOn: $on)
+                .onChange(of: on) { _, new in if new != CompanionDot.enabled { CompanionDot.enabled = new } }
+            ColorPicker("Color", selection: $color, supportsOpacity: false)
+                .onChange(of: color) { _, new in CompanionDot.color = NSColor(new) }
+                .disabled(!on)
+        } header: {
+            Text("Companion dot")
+        } footer: {
+            Text("It follows your cursor and pulses while Point is listening. It stays out of your screenshots.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: CompanionDot.changed)) { _ in on = CompanionDot.enabled }
     }
 }

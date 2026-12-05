@@ -12,13 +12,35 @@ final class CompanionDot {
     static let shared = CompanionDot()
     private static let defaultsKey = "companionDot"
 
+    static let changed = Notification.Name("PointCompanionDotChanged")
+    private static let colorKey = "companionDotColor"
+
     static var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: defaultsKey) }
-        set { UserDefaults.standard.set(newValue, forKey: defaultsKey); shared.apply() }
+        set {
+            UserDefaults.standard.set(newValue, forKey: defaultsKey)
+            shared.apply()
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    /// The dot's colour, stored as "r,g,b" (0…1). Defaults to Point's red.
+    static var color: NSColor {
+        get {
+            let parts = (UserDefaults.standard.string(forKey: colorKey) ?? "").split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 3 else { return LOOP_COLOR }
+            return NSColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: 1)
+        }
+        set {
+            let c = newValue.usingColorSpace(.sRGB) ?? LOOP_COLOR
+            UserDefaults.standard.set("\(c.redComponent),\(c.greenComponent),\(c.blueComponent)", forKey: colorKey)
+            shared.dot?.backgroundColor = c.cgColor
+            shared.dot?.shadowColor = c.cgColor
+        }
     }
 
     private let size: CGFloat = 36          // window; the dot itself is 10 pt, the rest is room to pulse
-    private let offset = CGPoint(x: 20, y: -24)   // where it rests, relative to the cursor tip
+    private let offset = CGPoint(x: 12, y: 22)    // where it rests: above the cursor tip, a little to the right
     private var panel: NSPanel?
     private var dot: CALayer?
     private var timer: Timer?
@@ -51,8 +73,8 @@ final class CompanionDot {
         d.bounds = CGRect(x: 0, y: 0, width: 10, height: 10)
         d.position = CGPoint(x: size / 2, y: size / 2)
         d.cornerRadius = 5
-        d.backgroundColor = LOOP_COLOR.cgColor
-        d.shadowColor = LOOP_COLOR.cgColor
+        d.backgroundColor = Self.color.cgColor
+        d.shadowColor = Self.color.cgColor
         d.shadowOpacity = 0.55
         d.shadowRadius = 5
         d.shadowOffset = .zero

@@ -192,6 +192,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         dotItem.target = self
         dotItem.state = CompanionDot.enabled ? .on : .off
         menu.addItem(dotItem)
+        NotificationCenter.default.addObserver(forName: CompanionDot.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.dotItem.state = CompanionDot.enabled ? .on : .off
+        }
         let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
         reflect.target = self
         menu.addItem(reflect)
@@ -242,10 +245,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     @objc func openFeedback() { FeedbackController.shared.show() }
     @objc func openReflect() { ReflectController.shared.show() }
     private let dotItem = NSMenuItem(title: "Companion dot", action: nil, keyEquivalent: "")
-    @objc func toggleDot() {
-        CompanionDot.enabled.toggle()
-        dotItem.state = CompanionDot.enabled ? .on : .off
-    }
+    @objc func toggleDot() { CompanionDot.enabled.toggle() }
 
     // ─── Trigger key setting ─────────────────────────────────────────────────
 
