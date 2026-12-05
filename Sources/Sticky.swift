@@ -179,6 +179,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private func listMenu(for index: Int) -> NSMenu {
         let menu = NSMenu()
         let state = currentState(index)
+        let edit = NSMenuItem(title: "Edit…", action: #selector(editText(_:)), keyEquivalent: "")
+        edit.target = self
+        edit.tag = index
+        menu.addItem(edit)
+        menu.addItem(.separator())
         let entries: [(String, ItemState?)] = [
             (state == .done ? "Mark open" : "Mark done", state == .done ? .open : .done),
             (state == .dropped ? "Bring back" : "Drop", state == .dropped ? .open : .dropped),
@@ -222,6 +227,40 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         del.representedObject = [index, "delete"] as [Any]
         menu.addItem(del)
         return menu
+    }
+
+    /// Fix an item's words (e.g. misread from a photo). The box and its state stay as they are.
+    @objc private func editText(_ sender: NSMenuItem) {
+        let index = sender.tag
+        guard let old = itemText(index) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let alert = NSAlert()
+            alert.messageText = "Edit item"
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            field.stringValue = old
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            let new = field.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+            guard !new.isEmpty, new != old else { return }
+            self.replaceItemText(index, with: new)
+            self.panel?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func replaceItemText(_ index: Int, with new: String) {
+        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return }
+        var lines = text.components(separatedBy: "\n")
+        guard lines.indices.contains(index),
+              let r = lines[index].range(of: #"^\s*- \[[ xX-]\] "#, options: .regularExpression) else { return }
+        lines[index] = String(lines[index][..<r.upperBound]) + new
+        do { try lines.joined(separator: "\n").write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+        catch { NSLog("Point: list edit failed: \(error)"); return }
+        reloadList(force: true)
     }
 
     @objc private func remindIn(_ sender: NSMenuItem) {

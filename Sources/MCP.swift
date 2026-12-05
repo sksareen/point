@@ -74,7 +74,7 @@ enum PointMCP {
             "label": ["type": "string", "maxLength": 28],
             "seconds": ["type": "number", "minimum": 1, "maximum": 30]]]],
         ["name": "point_say",
-         "description": "Show the user a short message on screen (a bubble near the bottom of the screen).",
+         "description": "Say something to the user: the words show beside the companion dot, by their cursor, for a few seconds.",
          "inputSchema": ["type": "object", "required": ["text"], "properties": [
             "text": ["type": "string", "maxLength": 140]]]],
     ]

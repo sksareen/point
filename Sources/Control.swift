@@ -140,7 +140,7 @@ enum AgentControl {
         case "say":
             let text = String((a["text"] as? String ?? "").prefix(140))
             guard !text.isEmpty else { throw Failure(description: "text is required") }
-            onMain { showToast(text) }
+            onMain { CompanionDot.shared.say(text) }
             return ["ok": true]
 
         case "transcribe":

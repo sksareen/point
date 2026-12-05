@@ -73,7 +73,7 @@ final class CompanionDot {
         shared.refresh()
     }
 
-    private let canvas: CGFloat = 360       // window size: the largest dot at full pulse plus glow, or ring plus countdown text
+    private let canvas: CGFloat = 640       // window size: the dot at full pulse plus glow, the ring and its text, or an agent's message beside it
     private var panel: NSPanel?
     private var body: CALayer?              // drifts; carries the dot and the timer ring so they move as one
     private var dot: CALayer?
@@ -214,6 +214,30 @@ final class CompanionDot {
     private var pointGoal: CGPoint?
     private var pointEnd: DispatchWorkItem?
     private var shownForPoint = false
+    /// An agent's message showing beside the dot (point_say).
+    private var sayEnd: DispatchWorkItem?
+    private var saying: Bool { sayEnd != nil }
+
+    /// An agent talking: its words wrap beside the dot for a few seconds, longer for more words.
+    func say(_ text: String) {
+        if panel == nil { shownForPoint = true; show() }
+        setLabel(text, message: true)
+        label?.isHidden = false
+        sayEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.sayEnd = nil
+            self.label?.isHidden = true
+            if self.pointGoal == nil {
+                if self.shownForPoint && !Self.enabled { self.hide() }
+                self.shownForPoint = false
+            }
+            self.wake()
+        }
+        sayEnd = end   // set before wake(), which hides the label unless a message is showing
+        wake()
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(20, 5 + Double(text.count) * 0.1), execute: end)
+    }
 
     func point(at p: CGPoint, label text: String, seconds: Double) {
         if panel == nil { shownForPoint = true; show() }
@@ -358,7 +382,7 @@ final class CompanionDot {
             CATransaction.commit()
             noteCursorMoved()   // a fresh timer waits for the cursor to rest before showing the text
         }
-        if let label, !label.isHidden { setLabel(c.labeledText) }
+        if let label, !label.isHidden, !saying, pointGoal == nil { setLabel(c.labeledText) }
     }
 
     /// The flash at the end. Sound and toast come from Countdown; with the dot off they're all there is.
@@ -419,7 +443,7 @@ final class CompanionDot {
     /// Any cursor movement hides the countdown text; it comes back after 0.8 s of rest.
     private func noteCursorMoved() {
         lastMove = Date()
-        guard pointGoal == nil else { return }   // the pointing label stays until it's done
+        guard pointGoal == nil, !saying else { return }   // a pointing label or message stays until it's done
         if let label, !label.isHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -433,7 +457,7 @@ final class CompanionDot {
         let check = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.restCheck = nil
-            guard Countdown.shared.running, self.flashEnd == nil, self.ring != nil, self.pointGoal == nil else { return }
+            guard Countdown.shared.running, self.flashEnd == nil, self.ring != nil, self.pointGoal == nil, !self.saying else { return }
             let still = Date().timeIntervalSince(self.lastMove)
             if still >= 0.8 {
                 self.setLabel(Countdown.shared.labeledText)
@@ -447,9 +471,10 @@ final class CompanionDot {
     }
 
     /// Small monospaced-digit text on a dark pill, to the right of the ring, so it reads on any background.
-    private func setLabel(_ text: String) {
+    private func setLabel(_ text: String, message: Bool = false) {
         guard let body else { return }
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let font = message ? NSFont.systemFont(ofSize: 12, weight: .medium)
+                           : NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         let scale = panel?.backingScaleFactor ?? 2
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -473,12 +498,23 @@ final class CompanionDot {
         }
         textLayer.contentsScale = scale
         textLayer.string = text
-        let w = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        textLayer.font = font
+        textLayer.fontSize = font.pointSize
+        textLayer.isWrapped = message
+        textLayer.alignmentMode = message ? .left : .center
+        // Messages wrap to fit in the window beside the dot; timer text is one line.
+        let maxW = canvas / 2 - ringRadius - 24
+        let size = (text as NSString).boundingRect(
+            with: NSSize(width: message ? maxW : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).size
+        let w = ceil(size.width)
         let lineH = ceil(font.ascender - font.descender + font.leading)
-        let h: CGFloat = lineH + 3
-        pill.frame = CGRect(x: ringRadius + 5, y: -h / 2, width: w + 10, height: h)
-        pill.cornerRadius = h / 2
-        textLayer.frame = CGRect(x: 5, y: (h - lineH) / 2, width: w, height: lineH)
+        let textH = message ? ceil(size.height) : lineH
+        let pad: CGFloat = message ? 8 : 5
+        let h: CGFloat = textH + (message ? 10 : 3)
+        pill.frame = CGRect(x: ringRadius + 5, y: -h / 2, width: w + pad * 2, height: h)
+        pill.cornerRadius = min(h / 2, 10)
+        textLayer.frame = CGRect(x: pad, y: (h - textH) / 2, width: w + 1, height: textH)
         CATransaction.commit()
     }
 }
