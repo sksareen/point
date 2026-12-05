@@ -206,6 +206,7 @@ final class CompanionDot {
         dot = nil
         ring = nil
         label = nil
+        beacon = nil
     }
 
     /// Where the dot rests: `distance` points from the cursor tip, in the `clock` direction
@@ -217,6 +218,94 @@ final class CompanionDot {
     /// An agent's message showing beside the dot (point_say).
     private var sayEnd: DispatchWorkItem?
     private var saying: Bool { sayEnd != nil }
+
+    // ─── Nudge ───────────────────────────────────────────────────────────────
+    // An agent that's waiting on you (e.g. a Claude Code session that finished its turn): the dot
+    // bounces, flies to that app's window with the message, then keeps a slow beacon ring until
+    // you switch to the app.
+    private var waiting: [String: Int] = [:]   // app bundle id → how many are waiting there
+    private var beacon: CAShapeLayer?
+    private var activationObserver: NSObjectProtocol?
+
+    func nudge(_ text: String, app bundleID: String?) {
+        if activationObserver == nil {
+            activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard let self,
+                      let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
+                      self.waiting.removeValue(forKey: id) != nil else { return }
+                self.updateBeacon()
+            }
+        }
+        if panel == nil { shownForPoint = true; show() }
+        let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let away = bundleID != nil && bundleID != frontmost
+        if away, let bundleID { waiting[bundleID, default: 0] += 1 }
+        let total = waiting.values.reduce(0, +)
+        let shown = total > 1 ? "\(text)  (\(total) waiting)" : text
+        bounce()
+        if away, let bundleID, let spot = Self.windowSpot(of: bundleID) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.point(at: spot, label: shown, seconds: 2.8)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.9) { self?.say(shown) }
+            }
+        } else {
+            say(shown)
+        }
+        updateBeacon()
+    }
+
+    private func bounce() {
+        guard let dot else { return }
+        let a = CAKeyframeAnimation(keyPath: "transform.scale")
+        a.values = [1, 1.9, 0.85, 1.4, 0.95, 1]
+        a.keyTimes = [0, 0.2, 0.4, 0.6, 0.8, 1]
+        a.duration = 0.8
+        dot.add(a, forKey: "nudgeBounce")
+    }
+
+    /// A slow pulsing ring while something is waiting and the dot is on.
+    private func updateBeacon() {
+        let want = !waiting.isEmpty && Self.enabled && body != nil
+        if !want {
+            beacon?.removeFromSuperlayer()
+            beacon = nil
+            return
+        }
+        guard beacon == nil, let body else { return }
+        let r = ringRadius + 5
+        let b = CAShapeLayer()
+        b.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
+        b.fillColor = nil
+        b.strokeColor = Self.color.cgColor
+        b.lineWidth = 2
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.15
+        pulse.toValue = 0.9
+        pulse.duration = 1.1
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        b.add(pulse, forKey: "beacon")
+        body.insertSublayer(b, at: 0)
+        beacon = b
+    }
+
+    /// Near the top of the app's frontmost on-screen window, in Cocoa coordinates. Window bounds
+    /// don't need Screen Recording; nil if the app has no window on this Space.
+    static func windowSpot(of bundleID: String) -> CGPoint? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+        for w in list where (w[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier
+                         && (w[kCGWindowLayer as String] as? Int) == 0 {
+            guard let dict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                  rect.width >= 200, rect.height >= 150 else { continue }
+            return CGPoint(x: rect.midX, y: mainHeight - rect.minY - min(70, rect.height / 2))
+        }
+        return nil
+    }
 
     /// An agent talking: its words wrap beside the dot for a few seconds, longer for more words.
     func say(_ text: String) {
@@ -243,7 +332,7 @@ final class CompanionDot {
         if panel == nil { shownForPoint = true; show() }
         pointGoal = p
         if !text.isEmpty {
-            setLabel(text)
+            setLabel(text, message: text.count > 28)
             label?.isHidden = false
         }
         wake()

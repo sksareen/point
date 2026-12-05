@@ -137,6 +137,13 @@ enum AgentControl {
             }
             return ["ok": true, "seconds": seconds]
 
+        case "nudge":
+            let text = String((a["text"] as? String ?? "").prefix(140))
+            guard !text.isEmpty else { throw Failure(description: "text is required") }
+            let app = a["app"] as? String
+            onMain { CompanionDot.shared.nudge(text, app: app) }
+            return ["ok": true]
+
         case "say":
             let text = String((a["text"] as? String ?? "").prefix(140))
             guard !text.isEmpty else { throw Failure(description: "text is required") }
@@ -216,6 +223,84 @@ enum AgentControl {
     }
 
     // ─── Agent side: the client the MCP server uses ──────────────────────────
+
+    // ─── Point --nudge: for Claude Code hooks (Stop, Notification) ───────────
+
+    /// Reads the hook's JSON from stdin, words it ("point: <last line of the reply>"), finds the app the
+    /// session runs in, and asks the running Point to nudge. Always exits 0 so it never blocks the agent.
+    static func nudgeCLI(_ args: [String]) -> Never {
+        var hook: [String: Any] = [:]
+        if isatty(0) == 0, let obj = try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as? [String: Any] {
+            hook = obj
+        }
+        let event = hook["hook_event_name"] as? String ?? ""
+        let kind = hook["notification_type"] as? String ?? ""
+        let message = hook["message"] as? String ?? ""
+        // The Stop nudge already covered "waiting for your input"; only real asks get a second one.
+        if event == "Notification" && (kind == "idle_prompt" || message.lowercased().contains("waiting for your input")) { exit(0) }
+        let project = projectName(hook["cwd"] as? String)
+        var text = args.first { !$0.hasPrefix("--") } ?? ""
+        if text.isEmpty {
+            if event == "Notification", !message.isEmpty {
+                text = message
+            } else {
+                text = (hook["transcript_path"] as? String).flatMap(lastReplyLine) ?? "done, waiting for you"
+            }
+            if let project { text = "\(project): \(text)" }
+        }
+        var a: [String: Any] = ["text": String(text.prefix(140))]
+        if let app = hostApp() { a["app"] = app }
+        _ = request("nudge", a)
+        exit(0)
+    }
+
+    /// "point" for .../point and for its worktrees (.../point/.claude/worktrees/<name>).
+    private static func projectName(_ cwd: String?) -> String? {
+        guard let cwd, !cwd.isEmpty else { return nil }
+        if let r = cwd.range(of: "/.claude/worktrees/") {
+            return (String(cwd[..<r.lowerBound]) as NSString).lastPathComponent
+        }
+        return (cwd as NSString).lastPathComponent
+    }
+
+    /// The last line of the session's last reply, usually its question or summary.
+    private static func lastReplyLine(_ path: String) -> String? {
+        guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? fh.close() }
+        let size = (try? fh.seekToEnd()) ?? 0
+        try? fh.seek(toOffset: size > 400_000 ? size - 400_000 : 0)
+        guard let data = try? fh.readToEnd(), let tail = String(data: data, encoding: .utf8) else { return nil }
+        for line in tail.split(separator: "\n").reversed() {
+            guard let obj = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+                  obj["type"] as? String == "assistant",
+                  let content = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
+            let text = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+            let last = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .last { !$0.isEmpty && !$0.hasPrefix("```") }
+            guard var last else { continue }
+            for mark in ["**", "`", "#"] { last = last.replacingOccurrences(of: mark, with: "") }
+            return last.trimmingCharacters(in: .whitespaces)
+        }
+        return nil
+    }
+
+    /// The app the hook's session runs in (Claude, Terminal, Ghostty…): the nearest ancestor process
+    /// that is a regular app.
+    private static func hostApp() -> String? {
+        var pid = getppid()
+        for _ in 0..<40 {
+            if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular,
+               let id = app.bundleIdentifier { return id }
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+            guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+            let parent = info.kp_eproc.e_ppid
+            guard parent > 1 else { return nil }
+            pid = parent
+        }
+        return nil
+    }
 
     static func request(_ cmd: String, _ args: [String: Any]) -> [String: Any] {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)

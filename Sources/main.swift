@@ -41,6 +41,10 @@ enum CapturesFolder {
 
 // Agents launch `Point --mcp` as a tool server (MCP.swift); no app, no UI.
 if CommandLine.arguments.contains("--mcp") { PointMCP.run() }
+// Claude Code hooks run `Point --nudge` when a session is waiting on you (Control.swift).
+if let i = CommandLine.arguments.firstIndex(of: "--nudge") {
+    AgentControl.nudgeCLI(Array(CommandLine.arguments[(i + 1)...]))
+}
 if let i = CommandLine.arguments.firstIndex(of: "--agents") {
     Agents.cli(Array(CommandLine.arguments[(i + 1)...]))
 }
