@@ -147,6 +147,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         TriggerKey.keepKeyForExistingInstall()
         OnboardingController.noteLaunch()
         AppPresence.installMainMenu()
+        CompanionDot.shared.apply()
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil,
                                                queue: .main) { note in
@@ -186,6 +187,10 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         let welcome = NSMenuItem(title: "Welcome to Point…", action: #selector(openWelcome), keyEquivalent: "")
         welcome.target = self
         menu.addItem(welcome)
+        dotItem.action = #selector(toggleDot)
+        dotItem.target = self
+        dotItem.state = CompanionDot.enabled ? .on : .off
+        menu.addItem(dotItem)
         let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
         reflect.target = self
         menu.addItem(reflect)
@@ -235,6 +240,11 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     @objc func openWelcome() { OnboardingController.shared.show() }
     @objc func openFeedback() { FeedbackController.shared.show() }
     @objc func openReflect() { ReflectController.shared.show() }
+    private let dotItem = NSMenuItem(title: "Companion dot", action: nil, keyEquivalent: "")
+    @objc func toggleDot() {
+        CompanionDot.enabled.toggle()
+        dotItem.state = CompanionDot.enabled ? .on : .off
+    }
 
     // ─── Trigger key setting ─────────────────────────────────────────────────
 

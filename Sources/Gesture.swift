@@ -361,10 +361,12 @@ final class CircleSession {
                 }
                 return
             }
-            // Let the window server drop the overlay before capturing.
+            // Let the window server drop the overlay (and the companion dot) before capturing.
+            await MainActor.run { NotificationCenter.default.post(name: CAPTURE_WILL_SHOOT, object: nil) }
             try? await Task.sleep(nanoseconds: 80_000_000)
             let path = await Task.detached { captureAndCompose(screen: screen, strokes: strokes, id: id) }.value
             await MainActor.run {
+                NotificationCenter.default.post(name: CAPTURE_DID_SHOOT, object: nil)
                 self.mark("screenshot_saved")
                 guard let path else {
                     self.writeMetadata(transcript: transcript, screenshot: nil, kind: "circle_failed")
