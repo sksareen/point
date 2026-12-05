@@ -27,13 +27,20 @@ enum AgentControl {
         NotificationCenter.default.addObserver(forName: RECORDING_CHANGED, object: nil, queue: .main) { note in
             recording = (note.object as? Bool) ?? false
         }
+        // A client that hangs up before its reply must not kill Point. Per-socket SO_NOSIGPIPE isn't
+        // enough: macOS refuses to set it once the peer has gone.
+        signal(SIGPIPE, SIG_IGN)
         try? FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
         let path = socketPath
         unlink(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0, bind(fd, path) == 0 else { NSLog("Point: control socket unavailable"); return }
+        // Owner-only from the moment it exists: no window between bind and chmod.
+        let oldMask = umask(0o077)
+        let bound = fd >= 0 && bind(fd, path) == 0
+        umask(oldMask)
+        guard bound else { NSLog("Point: control socket unavailable"); return }
         chmod(path, 0o600)
-        guard listen(fd, 8) == 0 else { return }
+        guard listen(fd, 64) == 0 else { return }
         Thread.detachNewThread {
             while true {
                 let client = accept(fd, nil, nil)
@@ -45,6 +52,12 @@ enum AgentControl {
 
     private static func serve(_ client: Int32) {
         defer { close(client) }
+        // A client that goes away mid-reply must not kill Point (SIGPIPE), and one that connects
+        // and says nothing must not hold a thread forever.
+        var on: Int32 = 1
+        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var wait = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
         guard let line = readLine(client),
               let req = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               let cmd = req["cmd"] as? String else { return }
@@ -215,14 +228,18 @@ enum AgentControl {
     private static func log(_ cmd: String, _ args: [String: Any]) {
         let argText = ((try? JSONSerialization.data(withJSONObject: args)).flatMap { String(data: $0, encoding: .utf8) } ?? "")
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(cmd) \(argText.prefix(300))\n"
+        // Keep the log from growing without end: past 1 MB, the old one becomes agent-actions.old.log.
+        if let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path))?[.size] as? Int, size > 1_000_000 {
+            let old = POINT_DIR.appendingPathComponent("agent-actions.old.log")
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.moveItem(at: logURL, to: old)
+        }
         if let h = try? FileHandle(forWritingTo: logURL) {
             h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
         } else {
             try? line.write(to: logURL, atomically: true, encoding: .utf8)
         }
     }
-
-    // ─── Agent side: the client the MCP server uses ──────────────────────────
 
     // ─── Point --nudge: for Claude Code hooks (Stop, Notification) ───────────
 
@@ -302,12 +319,17 @@ enum AgentControl {
         return nil
     }
 
+    // ─── Agent side: the client the MCP server and --nudge use ───────────────
+
     static func request(_ cmd: String, _ args: [String: Any]) -> [String: Any] {
+        signal(SIGPIPE, SIG_IGN)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return ["error": "socket failed"] }
         defer { close(fd) }
         var timeout = timeval(tv_sec: 100, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         guard connect(fd, socketPath) == 0 else {
             return ["error": "Point isn't running. The user can open it from Applications."]
         }

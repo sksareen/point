@@ -36,6 +36,10 @@ A connected agent can ask Point for your latest capture: what you said, the app 
 
 **Agent control** (off by default, Settings → AI agents → Let agents control Point): a connected agent can also read Point's state, open its windows, change a few of its settings, start timers, run a saved recording through dictation, and move the dot to point at things on your screen. It talks to Point through a file in Point's folder that only your user account can open, never over the network. It can't type into other apps or use the microphone, and every request is logged in `agent-actions.log`.
 
+**Nudges** (only if you add the `Point --nudge` hook to Claude Code, and only with agent control on): when a Claude Code session finishes a turn or asks for a permission, Point reads the last line of that session's reply from its transcript file on your Mac and shows it beside the dot, with the project folder's name. That line is also written to `agent-actions.log`. Nothing is sent anywhere. The dot is hidden from screenshots and screen sharing.
+
+**The sticky pad's List tab** shows `list.md` from Point's folder if another tool put one there. Point reads and edits that file and nothing else.
+
 ## The Claude Code plugin
 
 The plugin only reads capture files Point already saved on your Mac, when you ask it to. It sends nothing to us.

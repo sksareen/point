@@ -239,7 +239,9 @@ final class CompanionDot {
         }
         if panel == nil { shownForPoint = true; show() }
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let away = bundleID != nil && bundleID != frontmost
+        // Only wait on an app that's running: the ring clears when it comes to the front.
+        let running = bundleID.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false
+        let away = running && bundleID != frontmost
         if away, let bundleID { waiting[bundleID, default: 0] += 1 }
         let total = waiting.values.reduce(0, +)
         let shown = total > 1 ? "\(text)  (\(total) waiting)" : text

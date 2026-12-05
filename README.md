@@ -19,7 +19,19 @@ Hold a key, talk, and circle the thing on your screen. Point hands Claude Code, 
 | **…and drag a box** instead (Settings → Mark → Rectangle) | The same, with a red rectangle instead of a loop. |
 | **Circle several things** in one hold | One screenshot with every mark on it. |
 | **Tap Space while holding**, then let go | Hands-free: Point keeps listening while you use your Mac. Press the key again to paste, or Esc to cancel. |
-| **Double-tap Left ⌃** (or ⌃⇧N) | A sticky pad that floats over everything. Autosaved, 1,440 characters. Hold the key while it's open to dictate into it. |
+| **Double-tap Left ⌃** (or ⌃⇧N) | A sticky pad that floats over everything. Autosaved, 1,440 characters, resizable. Hold the key while it's open to dictate into it. |
+
+Also in 0.1.6:
+
+- **Mute while talking.** Your Mac's sound goes quiet while you hold the key, so music or a call doesn't end up in the recording. On by default; *Settings → General*.
+- **Fix it once.** Correct a transcript in Captures and Point learns the swap ("Valenor" → "Valinor") and applies it from then on. The list is in *Settings → Replacements*.
+- **Clean-up.** Point can move old recordings or captures to the Trash after a number of days. Off by default; *Settings → Storage*.
+- **Timer and stopwatch.** Menu bar icon → *Timer*. The menu bar shows the time left; your own lengths go in *Settings → Timer*.
+- **Reflect, in the app.** Menu bar icon → *Reflect…* finds what you keep telling your agents and lets you tick what to keep.
+
+## Experimental: the companion dot
+
+A small dot that follows your cursor, off by default (menu bar icon → *Companion dot*). It pulses while Point listens and shows a running timer as a ring that winds down, with the time beside it when your cursor rests. With [agent control](#agent-control-experimental) on, agents can speak through it, point it at things on your screen, and get your attention when they're waiting for you. It's hidden from screenshots and screen sharing.
 
 ## Why not just paste a screenshot?
 
@@ -77,6 +89,38 @@ Point can connect to the agents on your Mac so they can read your latest capture
 
 Each agent gets one tool, `last_capture`: your words, the app you were in, and the screenshot with your mark. Point runs it as a small local MCP server (`Point.app/Contents/MacOS/Point --mcp`) that the agent starts itself, so Point doesn't need to be open. Connecting adds one entry named `point` to that agent's settings and keeps a backup of the file; Disconnect removes it. Restart an agent after connecting it.
 
+## Agent control (experimental)
+
+Off by default: **Settings → AI agents → Let agents control Point**. With it on, a connected agent gets more tools than `last_capture`, so it can test Point and use the dot as a body on your screen:
+
+| Tool | What it does |
+|---|---|
+| `point_state` | Point's version, settings, timer, open windows |
+| `point_open` | Open Captures, Settings or the sticky pad, or close them |
+| `point_window_screenshot` | A picture of Point's own window (never the rest of your screen) |
+| `point_set` | Dot on/off, mute while talking, mark style, timer lengths |
+| `point_timer` | Start a timer (optionally named), cancel it, run the stopwatch |
+| `point_transcribe` | Run an audio file through dictation and your replacements |
+| `point_point_at` | Fly the dot to a spot on screen with a short label |
+| `point_say` | Show a few words beside the dot |
+
+The agent's `Point --mcp` process talks to the running app through a socket in Point's folder that only your user account can open. Nothing listens on the network. Agents can't type into other apps, start the microphone, or turn agent control on themselves, and every request is written to `agent-actions.log`.
+
+### Know when Claude Code is waiting for you
+
+With agent control on, the dot can tell you when a Claude Code session finishes a turn or needs a permission: it bounces, flies to that app's window with a line like "myproject: Run the migration?", and keeps a pulsing ring until you switch to it. Add this to the `hooks` in `~/.claude/settings.json`:
+
+```json
+"Stop":         [{ "hooks": [{ "type": "command", "command": "/Applications/Point.app/Contents/MacOS/Point --nudge", "timeout": 5 }] }],
+"Notification": [{ "hooks": [{ "type": "command", "command": "/Applications/Point.app/Contents/MacOS/Point --nudge", "timeout": 5 }] }]
+```
+
+If Point isn't running or agent control is off, the hook does nothing.
+
+### A list in the sticky pad
+
+If a file named `list.md` exists in Point's folder, the sticky pad gains a **List** tab (Shift-Tab switches). Any tool can write it: `## ` headings and `- [ ]`, `- [x]`, `- [-]` items. Click an item to tick it; right-click to edit, drop or delete it, or to start a timer named after it. Point writes your changes back to the same file.
+
 ## Claude Code plugin
 
 Point works in Claude Code with nothing extra: it pastes your words and the screenshot's path. The plugin adds three things on top.
@@ -107,7 +151,7 @@ On first run, grant **Accessibility** (to see the key), **Microphone**, and, the
 
 ## The Point window
 
-Menu bar icon → **Open Point…** shows every capture as a time machine: newest first, grouped by day, searchable, with ↑/↓ to move through time. Each capture shows the screenshot (click for full size), the transcript, and the recording you can play back. **Settings…** has the trigger key, launch at login, permission status with one-click fixes, and the vocabulary list.
+Menu bar icon → **Open Point…** shows every capture as a time machine: newest first, grouped by day, searchable, with ↑/↓ to move through time. Each capture shows the screenshot (click for full size), the transcript, and the recording you can play back. **Settings…** has the trigger key, launch at login, permission status with one-click fixes, replacements, clean-up, the timer's lengths, and the companion dot.
 
 ## Your data
 
@@ -117,6 +161,8 @@ Everything lives in `~/Library/Application Support/Point/`:
 - `captures/point_<id>.wav`: exactly what the speech model heard (16 kHz mono)
 - `captures/point_<id>.json`: transcript, timings per stage, and an empty `reference` field. Fill in what you actually said to score accuracy.
 - `sticky.txt`: the sticky pad
+- `list.md`: optional, written by another tool; shown on the sticky pad's List tab
+- `agent-actions.log`: what agents asked Point to do, if agent control is on
 - `traits.md`: standing preferences you approved in `/point:reflect` (only if you've run it). Plain text; edit or delete it freely.
 - `replacements.txt`: mishearings to swap after transcription, one `heard => right` per line. Corrections in Captures add them; edit it in *Settings → Replacements*.
 
@@ -128,7 +174,16 @@ Sources/
   TriggerKey.swift    which modifier key drives Point (menu setting)
   Gesture.swift       trigger hold/double-tap, overlay, screenshot, paste
   Transcriber.swift   Transcriber protocol + Apple on-device implementation
-  Sticky.swift        the sticky pad
+  Sticky.swift        the sticky pad and its List tab
+  Companion.swift     the companion dot: follow, timer ring, messages, nudges
+  Countdown.swift     timer and stopwatch
+  Control.swift       agent control: the socket, its commands, `--nudge`
+  MCP.swift           `Point --mcp`: last_capture and the control tools
+  Reflect.swift       Reflect: find what you repeat, save approved traits
+  Correction.swift    learn replacements from a corrected transcript
+  Replacements.swift  apply them after transcription
+  Retention.swift     clean-up of old recordings and captures
+  AudioMute.swift     mute while talking
   Onboarding.swift    first-launch welcome: permissions and a practice run
   Window.swift        the Point window: captures time machine + Settings (SwiftUI)
   LoginItem.swift     launch at login, version, menu items
@@ -151,4 +206,4 @@ Ideas welcome in [issues](https://github.com/sksareen/point/issues).
 
 ## Status
 
-Early preview (0.1.5). Known: about 200–270 ms from key-down until the mic is live, so your first syllable can be clipped if you start talking instantly.
+Early preview (0.1.6). Known: about 200–270 ms from key-down until the mic is live, so your first syllable can be clipped if you start talking instantly.

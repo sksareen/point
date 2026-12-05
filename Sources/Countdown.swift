@@ -19,7 +19,7 @@ final class Countdown {
     /// Set while the stopwatch runs. The stopwatch and the timer share the ring, so only one runs.
     private(set) var stopwatchStart: Date?
     private var ticker: Timer?
-    /// What the timer is for, e.g. a to-do from the sticky's list ("Pray"). Nil for a plain timer.
+    /// What the timer is for, e.g. a to-do from the sticky's list ("Stretch"). Nil for a plain timer.
     private(set) var label: String?
 
     var running: Bool { end != nil || stopwatchStart != nil }
@@ -33,7 +33,7 @@ final class Countdown {
     }
     /// What the dot and menu show: time left, or time elapsed.
     var displayText: String { isStopwatch ? Self.format(elapsed, roundUp: false) : Self.format(remaining) }
-    /// The dot's resting label: "Pray · 7:42", or just the time.
+    /// The dot's resting label: "Stretch · 7:42", or just the time.
     var labeledText: String { label.map { "\($0) · \(displayText)" } ?? displayText }
 
     /// The menu's lengths in minutes, from Settings, e.g. "5, 10, 25".
