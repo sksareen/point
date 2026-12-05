@@ -6,6 +6,9 @@
 import Cocoa
 
 let STICKY_FILE = POINT_DIR.appendingPathComponent("sticky.txt")
+/// A read-only list another tool keeps up to date (e.g. a notebook mirror), shown on the pad's List tab.
+/// Markdown: "## " headings and "- [ ]" / "- [x]" / "- [-]" items.
+let LIST_FILE = POINT_DIR.appendingPathComponent("list.md")
 let NOTE_MAX_CHARS = 1440
 
 // Frosted glass that follows light/dark; one amber dot keeps the "sticky" cue.
@@ -16,12 +19,21 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     static let shared = StickyNoteController()
 
     private static let originKey = "stickyOrigin"
+    private static let sizeKey = "stickySize"
 
     private var panel: StickyPanel?
     private var textView: NSTextView!
     private var counter: NSTextField!
     private var hint: NSTextField!
     private var returnTo: NSRunningApplication?
+    private var noteScroll: NSScrollView!
+    private var listScroll: NSScrollView!
+    private var listView: NSTextView!
+    private var tabs: NSSegmentedControl!
+    private var listTimer: Timer?
+    private var listStamp: Date?
+    private static let tabKey = "stickyTab"
+    private var showingList: Bool { tabs?.selectedSegment == 1 }
 
     var isVisible: Bool { panel?.isVisible == true }
 
@@ -34,20 +46,170 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
         textView.string = load()
         restyleDone()
-        hint.stringValue = "⌘L done · esc to hide · double-tap \(TriggerKey.current.symbol)"
         updateCounter()
+        tabs.isHidden = !FileManager.default.fileExists(atPath: LIST_FILE.path)
+        if tabs.isHidden { tabs.selectedSegment = 0 }
+        applyTab()
 
         NSApp.activate(ignoringOtherApps: true)
         panel?.makeKeyAndOrderFront(nil)
-        panel?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        if !showingList {
+            panel?.makeFirstResponder(textView)
+            textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        }
+    }
+
+    // ─── List tab ────────────────────────────────────────────────────────────
+
+    /// ⇧⇥ flips between the note and the list (when there is a list).
+    private func switchTab() {
+        guard !tabs.isHidden else { return }
+        tabs.selectedSegment = showingList ? 0 : 1
+        tabChanged()
+    }
+
+    @objc private func tabChanged() {
+        UserDefaults.standard.set(tabs.selectedSegment, forKey: Self.tabKey)
+        applyTab()
+        if !showingList { panel?.makeFirstResponder(textView) }
+    }
+
+    private func applyTab() {
+        let list = showingList
+        noteScroll.isHidden = list
+        listScroll.isHidden = !list
+        if list { counter.isHidden = true } else { updateCounter() }
+        listTimer?.invalidate()
+        listTimer = nil
+        if list {
+            hint.stringValue = "⇧⇥ note · click to tick · right-click for more"
+            reloadList(force: true)
+            // Cheap check of the file's date while the list is on screen, so updates show up live.
+            listTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.reloadList(force: false) }
+        } else {
+            hint.stringValue = tabs.isHidden ? "⌘L done · esc to hide · double-tap \(TriggerKey.current.symbol)" : "⌘L done · ⇧⇥ list · esc to hide"
+        }
+    }
+
+    private func reloadList(force: Bool) {
+        let stamp = (try? FileManager.default.attributesOfItem(atPath: LIST_FILE.path))?[.modificationDate] as? Date
+        guard force || stamp != listStamp else { return }
+        listStamp = stamp
+        let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+        let scrollY = listScroll.contentView.bounds.origin.y
+        listView.textStorage?.setAttributedString(Self.render(text))
+        listView.scroll(NSPoint(x: 0, y: scrollY))
+        if let stamp {
+            hint.stringValue = "⇧⇥ note · click to tick · right-click for more · \(stamp.formatted(date: .omitted, time: .shortened))"
+        }
+    }
+
+    /// Minimal markdown: headings, and items marked open, done (struck through) or dropped (faded).
+    private static func render(_ text: String) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let body = NSFont.systemFont(ofSize: 14)
+        let head = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
+        let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
+        for (index, raw) in text.components(separatedBy: .newlines).enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("# ") { continue }
+            if line.hasPrefix("## ") {
+                out.append(NSAttributedString(string: String(line.dropFirst(3)).uppercased() + "\n", attributes: [
+                    .font: head, .kern: 1.0, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: headPara]))
+                continue
+            }
+            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            var shown = line
+            for (prefix, mark) in [("- [ ] ", "○  "), ("- [x] ", "✓  "), ("- [X] ", "✓  "), ("- [-] ", "–  "), ("- ", "•  ")] where line.hasPrefix(prefix) {
+                shown = mark + line.dropFirst(prefix.count)
+                if mark != "•  " { attrs[ListTextView.lineKey] = index }
+                if mark == "✓  " {
+                    attrs[.foregroundColor] = NSColor.secondaryLabelColor
+                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                } else if mark == "–  " {
+                    attrs[.foregroundColor] = NSColor.tertiaryLabelColor
+                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                }
+                break
+            }
+            if line.hasPrefix("> ") {
+                shown = String(line.dropFirst(2))
+                attrs[.foregroundColor] = NSColor.secondaryLabelColor
+                attrs[.font] = NSFontManager.shared.convert(body, toHaveTrait: .italicFontMask)
+            }
+            out.append(NSAttributedString(string: shown + "\n", attributes: attrs))
+        }
+        if out.length == 0 {
+            out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
+        }
+        return out
+    }
+
+    enum ItemState: String { case open = "[ ]", done = "[x]", dropped = "[-]" }
+
+    /// Rewrites one item's box in list.md (nil deletes the line). Whatever keeps the list
+    /// (e.g. the notebook mirror) reads the file back, so the change sticks.
+    private func editListItem(_ index: Int, to state: ItemState?) {
+        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return }
+        var lines = text.components(separatedBy: "\n")
+        guard lines.indices.contains(index) else { return }
+        let line = lines[index]
+        guard let r = line.range(of: #"^\s*- \[[ xX-]\] "#, options: .regularExpression) else { return }
+        if let state {
+            lines[index] = line.replacingCharacters(in: r, with: "- \(state.rawValue) ")
+        } else {
+            lines.remove(at: index)
+        }
+        do { try lines.joined(separator: "\n").write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+        catch { NSLog("Point: list edit failed: \(error)"); return }
+        reloadList(force: true)
+    }
+
+    private func currentState(_ index: Int) -> ItemState? {
+        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        guard lines.indices.contains(index) else { return nil }
+        let l = lines[index].trimmingCharacters(in: .whitespaces)
+        if l.hasPrefix("- [x]") || l.hasPrefix("- [X]") { return .done }
+        if l.hasPrefix("- [-]") { return .dropped }
+        return .open
+    }
+
+    private func listMenu(for index: Int) -> NSMenu {
+        let menu = NSMenu()
+        let state = currentState(index)
+        let entries: [(String, ItemState?)] = [
+            (state == .done ? "Mark open" : "Mark done", state == .done ? .open : .done),
+            (state == .dropped ? "Bring back" : "Drop", state == .dropped ? .open : .dropped),
+        ]
+        for (title, target) in entries {
+            let item = NSMenuItem(title: title, action: #selector(menuEdit(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [index, target?.rawValue ?? ""] as [Any]
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let del = NSMenuItem(title: "Delete", action: #selector(menuEdit(_:)), keyEquivalent: "")
+        del.target = self
+        del.representedObject = [index, "delete"] as [Any]
+        menu.addItem(del)
+        return menu
+    }
+
+    @objc private func menuEdit(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [Any], let index = pair[0] as? Int, let raw = pair[1] as? String else { return }
+        editListItem(index, to: raw == "delete" ? nil : ItemState(rawValue: raw))
     }
 
     func hide() {
         guard let panel, panel.isVisible else { return }
         save()
         UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
+        UserDefaults.standard.set(NSStringFromSize(panel.frame.size), forKey: Self.sizeKey)
         panel.orderOut(nil)
+        listTimer?.invalidate()
+        listTimer = nil
         returnTo?.activate()
         returnTo = nil
     }
@@ -80,7 +242,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     // ─── UI ──────────────────────────────────────────────────────────────────
 
     private func build() {
-        let size = NSSize(width: 440, height: 260)
+        // Drag any edge to resize; the size is kept between openings.
+        let minSize = NSSize(width: 320, height: 180)
+        var size = NSSize(width: 440, height: 340)
+        if let saved = UserDefaults.standard.string(forKey: Self.sizeKey).map(NSSizeFromString),
+           saved.width >= minSize.width, saved.height >= minSize.height { size = saved }
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
             ?? NSScreen.main ?? NSScreen.screens[0]
         let vf = screen.visibleFrame
@@ -88,8 +254,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             ?? NSPoint(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2 + vf.height * 0.12)
 
         let p = StickyPanel(contentRect: NSRect(origin: origin, size: size),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
+                            styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
         p.level = .floating
+        p.minSize = minSize
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
@@ -101,8 +268,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         p.onEscape = { [weak self] in self?.hide() }
         p.onToggleDone = { [weak self] in self?.toggleDone() }
+        p.onShiftTab = { [weak self] in self?.switchTab() }
 
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        bg.autoresizingMask = [.width, .height]
         bg.material = .hudWindow
         bg.blendingMode = .behindWindow
         bg.state = .active
@@ -113,6 +282,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         bg.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
 
         let dot = NSView(frame: NSRect(x: 18, y: size.height - 24, width: 6, height: 6))
+        dot.autoresizingMask = [.minYMargin]
         dot.wantsLayer = true
         dot.layer?.backgroundColor = NOTE_ACCENT.cgColor
         dot.layer?.cornerRadius = 3
@@ -123,9 +293,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         title.textColor = .tertiaryLabelColor
         title.attributedStringValue = NSAttributedString(string: "STICKY", attributes: [.kern: 1.2, .font: title.font!, .foregroundColor: NSColor.tertiaryLabelColor])
         title.frame = NSRect(x: 30, y: size.height - 28, width: 200, height: 14)
+        title.autoresizingMask = [.minYMargin]
         bg.addSubview(title)
 
         let scroll = NSScrollView(frame: NSRect(x: 12, y: 32, width: size.width - 24, height: size.height - 68))
+        scroll.autoresizingMask = [.width, .height]
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -149,18 +321,56 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         tv.delegate = self
         scroll.documentView = tv
         bg.addSubview(scroll)
+        noteScroll = scroll
+
+        let listScroll = NSScrollView(frame: scroll.frame)
+        listScroll.autoresizingMask = [.width, .height]
+        listScroll.drawsBackground = false
+        listScroll.hasVerticalScroller = true
+        listScroll.autohidesScrollers = true
+        listScroll.scrollerStyle = .overlay
+        listScroll.borderType = .noBorder
+        let lv = ListTextView(frame: listScroll.contentView.bounds)
+        lv.onTick = { [weak self] i in
+            guard let self else { return }
+            self.editListItem(i, to: self.currentState(i) == .open ? .done : .open)
+        }
+        lv.onMenu = { [weak self] i in self?.listMenu(for: i) }
+        lv.autoresizingMask = [.width]
+        lv.isEditable = false
+        lv.isSelectable = true
+        lv.drawsBackground = false
+        lv.textContainerInset = NSSize(width: 6, height: 4)
+        listScroll.documentView = lv
+        listScroll.isHidden = true
+        bg.addSubview(listScroll)
+        self.listScroll = listScroll
+        listView = lv
+
+        let tabs = NSSegmentedControl(labels: ["Note", "List"], trackingMode: .selectOne,
+                                      target: self, action: #selector(tabChanged))
+        tabs.controlSize = .mini
+        tabs.font = NSFont.systemFont(ofSize: 10)
+        tabs.selectedSegment = UserDefaults.standard.integer(forKey: Self.tabKey) == 1 ? 1 : 0
+        tabs.sizeToFit()
+        tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - 14, y: size.height - 30)
+        tabs.autoresizingMask = [.minXMargin, .minYMargin]
+        bg.addSubview(tabs)
+        self.tabs = tabs
 
         let hint = NSTextField(labelWithString: "")
         self.hint = hint
         hint.font = NSFont.systemFont(ofSize: 10)
         hint.textColor = .quaternaryLabelColor
         hint.frame = NSRect(x: 18, y: 12, width: 300, height: 13)
+        hint.autoresizingMask = [.maxYMargin]
         bg.addSubview(hint)
 
         let count = NSTextField(labelWithString: "")
         count.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         count.alignment = .right
         count.frame = NSRect(x: size.width - 108, y: 12, width: 90, height: 13)
+        count.autoresizingMask = [.minXMargin, .maxYMargin]
         bg.addSubview(count)
 
         p.contentView = bg
@@ -277,9 +487,48 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     }
 }
 
+/// The List tab's text: a click on an item ticks it, a right-click offers drop and delete.
+final class ListTextView: NSTextView {
+    static let lineKey = NSAttributedString.Key("pointListLine")
+    var onTick: ((Int) -> Void)?
+    var onMenu: ((Int) -> NSMenu?)?
+
+    private func line(at event: NSEvent) -> Int? {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let lm = layoutManager, let tc = textContainer, let storage = textStorage, storage.length > 0 else { return nil }
+        let inContainer = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+        let glyph = lm.glyphIndex(for: inContainer, in: tc)
+        // Only count clicks that land on the line itself, not the empty space below the list.
+        guard lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).contains(inContainer) else { return nil }
+        let char = lm.characterIndexForGlyph(at: glyph)
+        guard char < storage.length else { return nil }
+        return storage.attribute(Self.lineKey, at: char, effectiveRange: nil) as? Int
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let i = line(at: event) { onTick?(i) } else { super.mouseDown(with: event) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if let i = line(at: event), let m = onMenu?(i) { return m }
+        return super.menu(for: event)
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+}
+
 final class StickyPanel: NSPanel {
     var onEscape: (() -> Void)?
     var onToggleDone: (() -> Void)?
+    var onShiftTab: (() -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.type == .keyDown, event.keyCode == 48, flags == .shift, let onShiftTab {
+            onShiftTab(); return
+        }
+        super.sendEvent(event)
+    }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
