@@ -45,6 +45,36 @@ if let i = CommandLine.arguments.firstIndex(of: "--agents") {
     Agents.cli(Array(CommandLine.arguments[(i + 1)...]))
 }
 
+// For testing the Reflect reading step without the window: prints what it would propose.
+if CommandLine.arguments.contains("--reflect-dry") {
+    do {
+        let r = try Reflection.read { _ in }
+        print("read \(r.read) captures")
+        for p in r.proposals { print("- \(p.text) (\(p.count) times, \(p.from) to \(p.to)) \"\(p.quote)\" ids=\(p.captureIDs.count)") }
+        print("misheard: \(r.misheard.joined(separator: ", "))")
+        for line in Reflection.load().traits { print("saved: \(Reflection.plain(line)) → \(Reflection.statLine(line))") }
+        exit(0)
+    } catch {
+        print("error: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
+// For testing save and forget: only runs when there is no traits.md, and removes what it wrote.
+if CommandLine.arguments.contains("--reflect-selftest") {
+    guard !FileManager.default.fileExists(atPath: Reflection.traitsURL.path) else { print("traits.md exists; not testing"); exit(2) }
+    let a = TraitProposal(text: "TEST keeps this", keep: true, count: 4, from: "Nov 19", to: "Dec 2", quote: "q", captureIDs: ["1", "2", "3", "4"])
+    let b = TraitProposal(text: "TEST declines this", keep: false, count: 3, from: "Nov 22", to: "Nov 22", quote: "", captureIDs: [])
+    let kept = (try? Reflection.apply([a, b])) ?? -1
+    print("kept \(kept); agents see: \(PointMCP.approvedTraits())")
+    print((try? String(contentsOf: Reflection.traitsURL, encoding: .utf8)) ?? "(no file)")
+    if let line = Reflection.load().traits.first { Reflection.forget(line) }
+    let after = Reflection.load()
+    print("after forget: traits=\(after.traits) declined=\(after.declined) agents see: \(PointMCP.approvedTraits())")
+    try? FileManager.default.removeItem(at: Reflection.traitsURL)
+    exit(0)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let appDelegate = PointAppDelegate()
@@ -121,6 +151,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         OnboardingController.noteLaunch()
         AppPresence.installMainMenu()
+        CompanionDot.shared.apply()
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil,
                                                queue: .main) { note in
@@ -164,6 +195,16 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         let welcome = NSMenuItem(title: "Welcome to Point…", action: #selector(openWelcome), keyEquivalent: "")
         welcome.target = self
         menu.addItem(welcome)
+        dotItem.action = #selector(toggleDot)
+        dotItem.target = self
+        dotItem.state = CompanionDot.enabled ? .on : .off
+        menu.addItem(dotItem)
+        NotificationCenter.default.addObserver(forName: CompanionDot.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.dotItem.state = CompanionDot.enabled ? .on : .off
+        }
+        let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
+        reflect.target = self
+        menu.addItem(reflect)
         let feedback = NSMenuItem(title: "Send feedback…", action: #selector(openFeedback), keyEquivalent: "")
         feedback.target = self
         menu.addItem(feedback)
@@ -209,6 +250,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     @objc func openSettings() { PointWindowController.shared.show(.settings) }
     @objc func openWelcome() { OnboardingController.shared.show() }
     @objc func openFeedback() { FeedbackController.shared.show() }
+    @objc func openReflect() { ReflectController.shared.show() }
+    private let dotItem = NSMenuItem(title: "Companion dot", action: nil, keyEquivalent: "")
+    @objc func toggleDot() { CompanionDot.enabled.toggle() }
 
     // ─── Trigger key setting ─────────────────────────────────────────────────
 

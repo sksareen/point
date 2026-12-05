@@ -532,7 +532,11 @@ struct SettingsView: View {
                 }
             }
 
+            CompanionDotSettingsSection()
+
             AgentsSettingsSection()
+
+            RememberedSettingsSection()
 
             Section("Permissions") {
                 PermissionRow(name: "Accessibility", detail: "to notice the trigger key",
@@ -660,5 +664,71 @@ struct PermissionRow: View {
                 }
             }
         }
+    }
+}
+
+/// Settings → Companion dot. The sliders live in a collapsed "Fine-tune" group.
+struct CompanionDotSettingsSection: View {
+    @State private var on = CompanionDot.enabled
+    @State private var color = Color(nsColor: CompanionDot.color)
+    @State private var open = false
+    @State private var clock = CompanionDot.clock.value
+    @State private var distance = CompanionDot.distance.value
+    @State private var size = CompanionDot.size.value
+    @State private var pulse = CompanionDot.pulse.value
+    @State private var follow = CompanionDot.follow.value
+    @State private var glow = CompanionDot.glow.value
+
+    private func load() {
+        clock = CompanionDot.clock.value; distance = CompanionDot.distance.value; size = CompanionDot.size.value
+        pulse = CompanionDot.pulse.value; follow = CompanionDot.follow.value; glow = CompanionDot.glow.value
+    }
+
+    private func clockLabel(_ v: Double) -> String {
+        let h = v.truncatingRemainder(dividingBy: 12)
+        let whole = Int(h.rounded(.down)), half = h - Double(whole) >= 0.5
+        return "\(whole == 0 ? 12 : whole)\(half ? ":30" : "") o\u{2019}clock"
+    }
+
+    private func row(_ title: String, _ value: Binding<Double>, _ setting: DotSetting, step: Double,
+                     label: String, onChange: (() -> Void)? = nil) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 10) {
+                Slider(value: value, in: setting.range, step: step)
+                    .frame(width: 180)
+                    .onChange(of: value.wrappedValue) { _, new in setting.value = new; onChange?() }
+                Text(label).monospacedDigit().foregroundStyle(.secondary).frame(width: 84, alignment: .trailing)
+            }
+        }
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Show a dot beside the cursor", isOn: $on)
+                .onChange(of: on) { _, new in if new != CompanionDot.enabled { CompanionDot.enabled = new } }
+            ColorPicker("Color", selection: $color, supportsOpacity: false)
+                .onChange(of: color) { _, new in CompanionDot.color = NSColor(new) }
+                .disabled(!on)
+            DisclosureGroup("Fine-tune", isExpanded: $open) {
+                row("Position", $clock, CompanionDot.clock, step: 0.5, label: clockLabel(clock))
+                row("Distance from cursor", $distance, CompanionDot.distance, step: 1, label: "\(Int(distance)) pt")
+                row("Size", $size, CompanionDot.size, step: 1, label: "\(Int(size)) pt")
+                row("Growth while listening", $pulse, CompanionDot.pulse, step: 0.1,
+                    label: String(format: "%.1f\u{00D7}", pulse)) { CompanionDot.shared.previewPulse() }
+                row("How closely it follows", $follow, CompanionDot.follow, step: 0.02,
+                    label: follow >= 0.9 ? "glued" : follow <= 0.1 ? "floaty" : "\(Int(follow * 100))%")
+                row("Glow", $glow, CompanionDot.glow, step: 0.05, label: "\(Int(glow * 100))%")
+                LabeledContent("") {
+                    Button("Reset to defaults") { CompanionDot.resetFineTune(); load() }
+                }
+            }
+            .disabled(!on)
+        } header: {
+            Text("Companion dot")
+        } footer: {
+            Text("It follows your cursor and pulses while Point is listening. It stays out of your screenshots.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: CompanionDot.changed)) { _ in on = CompanionDot.enabled }
     }
 }
