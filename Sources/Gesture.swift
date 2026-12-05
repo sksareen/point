@@ -239,6 +239,7 @@ final class CircleSession {
 
     private(set) var strokes: [[NSPoint]] = []   // global (Cocoa) screen coordinates
     private(set) var liveText = ""
+    private var heard: String?   // the engine's words, when a replacement changed them
     let markStyle = MarkStyle.current            // fixed for the whole hold
     /// Hands-free: still listening after the key was released. The overlay goes click-through
     /// (and stops dimming) so the Mac stays usable while you talk.
@@ -277,6 +278,7 @@ final class CircleSession {
         if locked { overlays.forEach { $0.ignoresMouseEvents = true } }
         overlays.forEach { $0.orderFrontRegardless() }
         mark("overlay_shown")
+        AudioMute.mute()  // here, not at key-down, so quick taps don't blip your audio
         NotificationCenter.default.post(name: RECORDING_CHANGED, object: true)
         // Redraw ~15×/s so the recording dot pulses.
         pulseTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
@@ -314,6 +316,7 @@ final class CircleSession {
         guard !ended else { return }
         ended = true
         hideOverlay()
+        AudioMute.restore()
         transcriber.cancel()
         try? FileManager.default.removeItem(at: audioURL)
         onDone?()
@@ -329,6 +332,7 @@ final class CircleSession {
         }
         ended = true
         hideOverlay()
+        AudioMute.restore()
 
         let screen = targetScreen()
         let strokes = self.strokes
@@ -336,7 +340,9 @@ final class CircleSession {
         let id = self.id
 
         Task {
-            let transcript = await transcriber.stop()
+            let heard = await transcriber.stop()
+            let transcript = Replacements.apply(heard)
+            await MainActor.run { if heard != transcript { self.heard = heard } }
             await MainActor.run { self.mark("transcript_ready") }
             if !drew {
                 // No loop drawn = plain dictation: transcript → clipboard → paste at the caret.
@@ -394,7 +400,7 @@ final class CircleSession {
         if let audioPath, let f = try? AVAudioFile(forReading: URL(fileURLWithPath: audioPath)) {
             audioSeconds = (Double(f.length) / f.fileFormat.sampleRate * 100).rounded() / 100
         }
-        let meta: [String: Any] = [
+        var meta: [String: Any] = [
             "id": id,
             "created_at": ISO8601DateFormatter().string(from: keyDown),
             "engine": transcriber.engineName,
@@ -410,6 +416,7 @@ final class CircleSession {
             "strokes": strokes.filter(isLoop).count,
             "timings_ms": marks,
         ]
+        meta["heard"] = heard
         do {
             let data = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: metaURL)

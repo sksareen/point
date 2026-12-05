@@ -118,7 +118,7 @@ Everything lives in `~/Library/Application Support/Point/`:
 - `captures/point_<id>.json`: transcript, timings per stage, and an empty `reference` field. Fill in what you actually said to score accuracy.
 - `sticky.txt`: the sticky pad
 - `traits.md`: standing preferences you approved in `/point:reflect` (only if you've run it). Plain text; edit or delete it freely.
-- `vocab.txt`: words to bias transcription toward (names, jargon), one per line. Edit it in *Settings → Vocabulary*.
+- `replacements.txt`: mishearings to swap after transcription, one `heard => right` per line. Corrections in Captures add them; edit it in *Settings → Replacements*.
 
 ## Layout
 

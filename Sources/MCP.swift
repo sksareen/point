@@ -157,7 +157,7 @@ enum PointMCP {
     }
 
     private static func describe(_ meta: [String: Any], screenshot: URL?, index: Int, of total: Int) -> String {
-        let said = (meta["transcript"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = (meta["reference"] as? String ?? meta["transcript"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var lines = [total > 1 ? "Point capture \(index) (newest first)" : "Point capture"]
         lines.append(said.isEmpty ? "Said: (nothing, just the mark)" : "Said: \"\(said)\"")
         if let app = meta["app"] as? String, !app.isEmpty { lines.append("App in front: \(app)") }

@@ -6,6 +6,7 @@ Point is a local app. It has no account, no server, and no analytics.
 
 - **Your voice is transcribed on your Mac** by Apple's on-device speech recognizer. Audio is not sent to us or to anyone else. The first time you use it, macOS may download Apple's speech model from Apple.
 - **Everything Point saves stays on your Mac**, in `~/Library/Application Support/Point/` or the captures folder you choose: screenshots, the audio of each capture, transcripts, and your sticky pad.
+- **Clean-up** (off by default, Settings → Storage): Point can move old recordings or captures to the Trash.
 - **Point makes no network requests on its own.** It contains no telemetry, crash reporting, or update checks. The one exception is feedback you choose to send (below).
 - **What leaves Point is what you paste.** Point puts your words and screenshot on the clipboard and pastes them into the app you were using. That app, and any AI service behind it, then handles them under its own privacy policy.
 - **Optional:** if you have separately installed Sauron, a local tool by the same author, Point registers each screenshot with it on your Mac. Nothing happens if Sauron is not installed.

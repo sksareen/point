@@ -20,7 +20,7 @@ Point saves one JSON file per capture, next to its screenshot. Find the newest o
    /bin/ls -t "$DIR"/point_*.json 2>/dev/null | head -n 40
    ```
 
-3. Read them newest first with the Read tool. Each has `transcript`, `screenshot` (a path to a PNG, or null for a plain dictation), `app`, `created_at`, and `kind`. Skip the ones with no screenshot unless the user asked for `all`. Stop when you have as many as they asked for.
+3. Read them newest first with the Read tool. Each has `transcript`, `screenshot` (a path to a PNG, or null for a plain dictation), `app`, `created_at`, and `kind`. If `reference` is a string, it is the user's correction: use it instead of `transcript`. Skip the ones with no screenshot unless the user asked for `all`. Stop when you have as many as they asked for.
 
 ## Then
 

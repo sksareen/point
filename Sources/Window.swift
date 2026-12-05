@@ -12,7 +12,8 @@ struct Capture: Identifiable, Hashable {
     let id: Int
     let date: Date
     let kind: String              // "dictation" | "circle" | "circle_failed" | "note"
-    let transcript: String
+    let transcript: String       // your correction if there is one, else what was heard
+    let corrected: Bool
     let screenshot: URL?
     let audio: URL?
     let app: String?
@@ -65,7 +66,8 @@ final class CaptureStore: ObservableObject {
                 out.append(Capture(
                     id: id, date: date,
                     kind: (obj["kind"] as? String) ?? (shot != nil ? "circle" : "dictation"),
-                    transcript: (obj["transcript"] as? String) ?? "",
+                    transcript: (obj["reference"] as? String) ?? (obj["transcript"] as? String) ?? "",
+                    corrected: obj["reference"] is String,
                     screenshot: shot, audio: audio,
                     app: obj["app"] as? String,
                     timings: (obj["timings_ms"] as? [String: Int]) ?? [:],
@@ -319,6 +321,8 @@ struct CaptureDetail: View {
     let capture: Capture
     @StateObject private var audio = AudioPlayback()
     @State private var image: NSImage?
+    /// Non-nil while editing the transcript.
+    @State private var draft: String?
 
     var body: some View {
         ScrollView {
@@ -346,11 +350,29 @@ struct CaptureDetail: View {
                 }
 
                 GroupBox {
-                    Text(capture.transcript.isEmpty ? "(no speech recognized)" : capture.transcript)
-                        .font(.body)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
+                    if let text = Binding($draft) {
+                        TextEditor(text: text)
+                            .font(.body)
+                            .frame(minHeight: 90)
+                    } else {
+                        Text(capture.transcript.isEmpty ? "(no speech recognized)" : capture.transcript)
+                            .font(.body)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(4)
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    if draft != nil {
+                        Button("Save Correction") { saveCorrection() }
+                        Button("Cancel") { draft = nil }
+                    } else {
+                        Button("Correct…") { draft = capture.transcript }
+                        if capture.corrected {
+                            Text("Corrected · kept during clean-up").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
                 HStack(spacing: 10) {
@@ -384,10 +406,22 @@ struct CaptureDetail: View {
         .task(id: capture.id) {
             audio.stop()
             image = nil
+            draft = nil
             guard let url = capture.screenshot else { return }
             image = await Task.detached(priority: .userInitiated) { NSImage(contentsOf: url) }.value
         }
         .onDisappear { audio.stop() }
+    }
+
+    private func saveCorrection() {
+        guard let text = draft else { return }
+        guard let added = Correction.save(text, metaURL: capture.metaURL) else {
+            showToast("Couldn't save the correction")
+            return
+        }
+        draft = nil
+        showToast(added.isEmpty ? "Saved" : "Saved · will replace " + added.map { "\($0.heard) → \($0.right)" }.joined(separator: ", "))
+        NotificationCenter.default.post(name: CaptureStore.didChange, object: nil)
     }
 
     private var timingSummary: String {
@@ -446,12 +480,13 @@ struct SettingsView: View {
     @State private var trigger = TriggerKey.current
     @State private var markStyle = MarkStyle.current
     @State private var launchAtLogin = LoginItem.isEnabled
-    @State private var vocab = ""
-    @State private var vocabSaved = true
+    @State private var muteWhileTalking = AudioMute.enabled
+    @State private var keepAudio = Retention.get(Retention.audioKey)
+    @State private var keepCaptures = Retention.get(Retention.captureKey)
+    @State private var replacements = ""
+    @State private var replacementsSaved = true
     @State private var perms = PermissionStatus.current()
     @State private var capturesPath = CAPTURES_DIR.path
-
-    private var vocabURL: URL { POINT_DIR.appendingPathComponent("vocab.txt") }
 
     private func chooseCapturesFolder() {
         let panel = NSOpenPanel()
@@ -487,6 +522,8 @@ struct SettingsView: View {
                     .onChange(of: launchAtLogin) { _, want in
                         if want != LoginItem.isEnabled { launchAtLogin = LoginItem.toggle() }
                     }
+                Toggle("Mute other audio while talking", isOn: $muteWhileTalking)
+                    .onChange(of: muteWhileTalking) { _, on in AudioMute.enabled = on }
                 LabeledContent("Welcome walkthrough") {
                     Button("Show again") { OnboardingController.shared.show() }
                 }
@@ -507,17 +544,17 @@ struct SettingsView: View {
                 Button("Re-check") { perms = PermissionStatus.current() }
             }
 
-            Section("Vocabulary") {
-                TextEditor(text: $vocab)
+            Section("Replacements") {
+                TextEditor(text: $replacements)
                     .font(.system(.body, design: .monospaced))
                     .frame(minHeight: 110)
-                    .onChange(of: vocab) { _, _ in vocabSaved = false }
+                    .onChange(of: replacements) { _, _ in replacementsSaved = false }
                 HStack {
-                    Text("Names and jargon to recognize, one per line. Used from your next recording.")
+                    Text("One per line, as heard => right. Corrections in Captures add these.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(vocabSaved ? "Saved" : "Save") { saveVocab() }
-                        .disabled(vocabSaved)
+                    Button(replacementsSaved ? "Saved" : "Save") { saveReplacements() }
+                        .disabled(replacementsSaved)
                 }
             }
 
@@ -543,6 +580,16 @@ struct SettingsView: View {
                         NSWorkspace.shared.open(CAPTURES_DIR)
                     }
                 }
+                Picker("Keep recordings", selection: $keepAudio) {
+                    ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .onChange(of: keepAudio) { _, new in Retention.set(new, Retention.audioKey); Retention.sweepNow() }
+                Picker("Keep captures", selection: $keepCaptures) {
+                    ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .onChange(of: keepCaptures) { _, new in Retention.set(new, Retention.captureKey); Retention.sweepNow() }
+                Text("Older files move to the Trash as soon as you choose a period. Corrected captures are kept.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("New captures are saved here. Captures already in the old folder stay there.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -553,6 +600,12 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: CaptureStore.didChange)) { _ in
+            if replacementsSaved {
+                replacements = (try? String(contentsOf: Replacements.url, encoding: .utf8)) ?? ""
+                DispatchQueue.main.async { replacementsSaved = true }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: MarkStyle.changed)) { _ in
             markStyle = MarkStyle.current
         }
@@ -561,15 +614,15 @@ struct SettingsView: View {
             markStyle = MarkStyle.current
             launchAtLogin = LoginItem.isEnabled
             perms = PermissionStatus.current()
-            vocab = (try? String(contentsOf: vocabURL, encoding: .utf8)) ?? ""
-            vocabSaved = true
+            replacements = (try? String(contentsOf: Replacements.url, encoding: .utf8)) ?? ""
+            replacementsSaved = true
         }
     }
 
-    private func saveVocab() {
+    private func saveReplacements() {
         try? FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
-        try? vocab.write(to: vocabURL, atomically: true, encoding: .utf8)
-        vocabSaved = true
+        try? replacements.write(to: Replacements.url, atomically: true, encoding: .utf8)
+        replacementsSaved = true
     }
 }
 

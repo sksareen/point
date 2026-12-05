@@ -115,7 +115,10 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitors: [Any] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AudioMute.restore()  // in case Point died mid-recording
         TriggerKey.keepKeyForExistingInstall()
+        Retention.sweepNow()
+        Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         OnboardingController.noteLaunch()
         AppPresence.installMainMenu()
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }
@@ -136,6 +139,10 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         if onboarding { OnboardingController.shared.show() }
         if CommandLine.arguments.contains("--feedback") { FeedbackController.shared.show() }
         NSLog("Point %@ launched from %@", APP_VERSION, Bundle.main.bundlePath)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AudioMute.restore()
     }
 
     private func setupMenuBar() {

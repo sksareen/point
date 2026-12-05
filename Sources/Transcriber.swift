@@ -19,20 +19,6 @@ protocol Transcriber: AnyObject {
     func cancel()
 }
 
-/// Custom vocabulary that biases recognition toward your jargon: a few generic defaults plus
-/// one term per line in ~/Library/Application Support/Point/vocab.txt ("#" lines ignored).
-func loadVocabulary() -> [String] {
-    var words = ["Claude", "Claude Code", "ChatGPT", "GitHub", "TypeScript", "JavaScript",
-                 "Python", "SwiftUI", "Xcode", "API", "MCP", "SQLite"]
-    let url = POINT_DIR.appendingPathComponent("vocab.txt")
-    if let text = try? String(contentsOf: url, encoding: .utf8) {
-        words += text.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-    }
-    return words
-}
-
 // ─── Apple on-device (macOS 26 SpeechAnalyzer) ──────────────────────────────
 
 final class AppleTranscriber: Transcriber {
@@ -71,7 +57,6 @@ final class AppleTranscriber: Transcriber {
     private var resultsTask: Task<String, Never>?
     private var recordFile: AVAudioFile?
     private var running = false
-
     func start(recordingTo url: URL?) {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
               let locale = Self.locale, let target = Self.format else {
@@ -157,9 +142,6 @@ final class AppleTranscriber: Transcriber {
         }
 
         Task {
-            let context = AnalysisContext()
-            context.contextualStrings = [.general: loadVocabulary()]
-            try? await analyzer.setContext(context)
             do {
                 try await analyzer.start(inputSequence: stream)
             } catch {
