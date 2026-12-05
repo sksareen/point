@@ -19,6 +19,8 @@ final class Countdown {
     /// Set while the stopwatch runs. The stopwatch and the timer share the ring, so only one runs.
     private(set) var stopwatchStart: Date?
     private var ticker: Timer?
+    /// What the timer is for, e.g. a to-do from the sticky's list ("Pray"). Nil for a plain timer.
+    private(set) var label: String?
 
     var running: Bool { end != nil || stopwatchStart != nil }
     var isStopwatch: Bool { stopwatchStart != nil }
@@ -31,6 +33,8 @@ final class Countdown {
     }
     /// What the dot and menu show: time left, or time elapsed.
     var displayText: String { isStopwatch ? Self.format(elapsed, roundUp: false) : Self.format(remaining) }
+    /// The dot's resting label: "Pray · 7:42", or just the time.
+    var labeledText: String { label.map { "\($0) · \(displayText)" } ?? displayText }
 
     /// The menu's lengths in minutes, from Settings, e.g. "5, 10, 25".
     static var presets: [Int] {
@@ -68,8 +72,10 @@ final class Countdown {
         changedNow()
     }
 
-    func start(minutes: Int) {
+    func start(minutes: Int, label: String? = nil) {
         stopwatchStart = nil
+        let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.label = trimmed.isEmpty ? nil : (trimmed.count > 28 ? String(trimmed.prefix(27)) + "…" : trimmed)
         total = TimeInterval(minutes * 60)
         end = Date().addingTimeInterval(total)
         startTicking()
@@ -95,9 +101,10 @@ final class Countdown {
     }
 
     private func finish() {
+        let what = label
         stop()
         NSSound(named: "Glass")?.play()
-        showToast("Timer done")
+        showToast(what.map { "\($0), now" } ?? "Timer done")
         CompanionDot.shared.flashTimerDone()
         changedNow()
     }
@@ -107,6 +114,7 @@ final class Countdown {
         ticker = nil
         end = nil
         stopwatchStart = nil
+        label = nil
     }
 
     private func changedNow() {
@@ -139,9 +147,9 @@ final class Countdown {
 
     /// Asks for a custom length. The app is a menu bar agent, so bring it forward or the alert opens behind.
     /// Invalid input asks again, keeping what was typed so it can be fixed.
-    static func askCustom(previous: String? = nil) {
+    static func askCustom(previous: String? = nil, label: String? = nil) {
         let alert = NSAlert()
-        alert.messageText = "Custom timer"
+        alert.messageText = label.map { "Remind me about “\($0)” in…" } ?? "Custom timer"
         alert.informativeText = previous.map { "“\($0)” isn't a time. Use minutes, like 20, or hours:minutes, like 1:30." }
             ?? "Minutes, like 20, or hours:minutes, like 1:30."
         alert.addButton(withTitle: "Start")
@@ -154,9 +162,9 @@ final class Countdown {
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         if let minutes = parseMinutes(field.stringValue) {
-            shared.start(minutes: minutes)
+            shared.start(minutes: minutes, label: label)
         } else {
-            askCustom(previous: field.stringValue)
+            askCustom(previous: field.stringValue, label: label)
         }
     }
 }

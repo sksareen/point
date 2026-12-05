@@ -189,12 +189,58 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             item.representedObject = [index, target?.rawValue ?? ""] as [Any]
             menu.addItem(item)
         }
+        // Remind me in… : starts the dot's timer named after the item (it replaces a running timer).
+        if let text = itemText(index) {
+            let remind = NSMenuItem(title: "Remind me in…", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for m in Countdown.presets {
+                let item = NSMenuItem(title: Countdown.menuTitle(minutes: m), action: #selector(remindIn(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = m
+                item.representedObject = text
+                sub.addItem(item)
+            }
+            sub.addItem(.separator())
+            let custom = NSMenuItem(title: "Custom…", action: #selector(remindIn(_:)), keyEquivalent: "")
+            custom.target = self
+            custom.tag = 0
+            custom.representedObject = text
+            sub.addItem(custom)
+            if Countdown.shared.running {
+                sub.addItem(.separator())
+                let note = NSMenuItem(title: "Replaces the running timer", action: nil, keyEquivalent: "")
+                note.isEnabled = false
+                sub.addItem(note)
+            }
+            remind.submenu = sub
+            menu.addItem(.separator())
+            menu.addItem(remind)
+        }
         menu.addItem(.separator())
         let del = NSMenuItem(title: "Delete", action: #selector(menuEdit(_:)), keyEquivalent: "")
         del.target = self
         del.representedObject = [index, "delete"] as [Any]
         menu.addItem(del)
         return menu
+    }
+
+    @objc private func remindIn(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        if sender.tag > 0 {
+            Countdown.shared.start(minutes: sender.tag, label: text)
+            showToast("\(text) in \(Countdown.menuTitle(minutes: sender.tag))")
+        } else {
+            DispatchQueue.main.async { Countdown.askCustom(label: text) }
+        }
+    }
+
+    /// The item's words, without its box.
+    private func itemText(_ index: Int) -> String? {
+        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        guard lines.indices.contains(index),
+              let r = lines[index].range(of: #"^\s*- \[[ xX-]\] "#, options: .regularExpression) else { return nil }
+        return String(lines[index][r.upperBound...]).trimmingCharacters(in: .whitespaces)
     }
 
     @objc private func menuEdit(_ sender: NSMenuItem) {

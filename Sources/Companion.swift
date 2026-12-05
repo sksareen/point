@@ -358,7 +358,7 @@ final class CompanionDot {
             CATransaction.commit()
             noteCursorMoved()   // a fresh timer waits for the cursor to rest before showing the text
         }
-        if let label, !label.isHidden { setLabel(c.displayText) }
+        if let label, !label.isHidden { setLabel(c.labeledText) }
     }
 
     /// The flash at the end. Sound and toast come from Countdown; with the dot off they're all there is.
@@ -436,7 +436,7 @@ final class CompanionDot {
             guard Countdown.shared.running, self.flashEnd == nil, self.ring != nil, self.pointGoal == nil else { return }
             let still = Date().timeIntervalSince(self.lastMove)
             if still >= 0.8 {
-                self.setLabel(Countdown.shared.displayText)
+                self.setLabel(Countdown.shared.labeledText)
                 self.label?.isHidden = false   // implicit fade in
             } else {
                 self.scheduleRestCheck(after: 0.8 - still)

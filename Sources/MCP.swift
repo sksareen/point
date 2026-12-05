@@ -61,7 +61,8 @@ enum PointMCP {
          "description": "Start or stop the timer or stopwatch shown on the dot. action: start (needs minutes), cancel, stopwatch_start, stopwatch_stop.",
          "inputSchema": ["type": "object", "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["start", "cancel", "stopwatch_start", "stopwatch_stop"]],
-            "minutes": ["type": "integer", "minimum": 1, "maximum": 1440]]]],
+            "minutes": ["type": "integer", "minimum": 1, "maximum": 1440],
+            "label": ["type": "string", "description": "What the timer is for; shown on the dot and when it ends"]]]],
         ["name": "point_transcribe",
          "description": "Run a saved audio file (e.g. a capture's .wav) through Point's dictation as if the user had spoken it. Returns what the engine heard and what Point would paste after replacements. Pastes nothing. Use it to test transcription changes.",
          "inputSchema": ["type": "object", "required": ["path"], "properties": [
