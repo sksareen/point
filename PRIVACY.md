@@ -27,7 +27,9 @@ Feedback is stored as an issue in a private GitHub repository that only the auth
 
 In Settings → AI agents you can connect agents on your Mac (Claude Code, Claude Desktop, Cursor, Codex, Gemini CLI, opencode). Connecting adds one entry named "point" to that agent's settings file, and keeps a copy of the original beside it (`<file>.point-backup`). Disconnect removes the entry.
 
-If you've approved traits with `/point:reflect`, connected agents also receive that short list when they start, so they can follow your preferences. It contains only what you approved; delete `~/Library/Application Support/Point/traits.md` to stop it.
+**Reflect** (menu bar → Reflect…, or `/point:reflect` in Claude Code) reads the words of your recent captures to find what you keep repeating. It runs through Claude Code on your Mac, so those words go to Claude the same way they do when you paste them. Screenshots and audio are not read. Only the preferences you tick are saved.
+
+If you've approved traits, connected agents also receive that short list when they start, so they can follow your preferences. It contains only what you approved; delete `~/Library/Application Support/Point/traits.md` to stop it.
 
 A connected agent can ask Point for your latest capture: what you said, the app you were in, when, and the screenshot. Point answers from files on your Mac and sends nothing itself. The agent then handles that capture like anything else you give it, which usually means sending it to its AI provider, under that provider's privacy policy. Agents only get a capture when they ask for one, typically because you said "this" or "what I circled".
 

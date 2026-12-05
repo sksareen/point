@@ -497,6 +497,8 @@ struct SettingsView: View {
 
             AgentsSettingsSection()
 
+            RememberedSettingsSection()
+
             Section("Permissions") {
                 PermissionRow(name: "Accessibility", detail: "to notice the trigger key",
                               granted: perms.accessibility, pane: "Privacy_Accessibility")
