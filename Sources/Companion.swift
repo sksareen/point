@@ -40,7 +40,7 @@ final class CompanionDot {
     }
 
     private let size: CGFloat = 36          // window; the dot itself is 10 pt, the rest is room to pulse
-    private let offset = CGPoint(x: 12, y: 22)    // where it rests: above the cursor tip, a little to the right
+    private let offset = CGPoint(x: 22, y: 13)    // where it rests: at 2 o'clock from the cursor tip
     private var panel: NSPanel?
     private var dot: CALayer?
     private var timer: Timer?
