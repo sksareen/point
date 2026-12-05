@@ -39,6 +39,58 @@ enum PointMCP {
         ],
     ]
 
+    /// Control tools: forwarded to the running app (Control.swift). They work only when the user has
+    /// turned on Settings → AI agents → Let agents control Point.
+    static let controlTools: [[String: Any]] = [
+        ["name": "point_state",
+         "description": "Point's current state: version and build, whether it's listening, the dot, timer or stopwatch, settings, open windows, recent crash reports. Use it to check a change took effect.",
+         "inputSchema": ["type": "object", "properties": [String: Any]()]],
+        ["name": "point_open",
+         "description": "Open a Point window so you can look at it or test it: captures, settings, sticky (the sticky pad), or close (closes them).",
+         "inputSchema": ["type": "object", "required": ["what"], "properties": [
+            "what": ["type": "string", "enum": ["captures", "settings", "sticky", "close"]]]]],
+        ["name": "point_window_screenshot",
+         "description": "A picture of Point's open Captures/Settings window, drawn by Point itself. Open it first with point_open.",
+         "inputSchema": ["type": "object", "properties": [String: Any]()]],
+        ["name": "point_set",
+         "description": "Change a Point setting. key: dot (true/false, the companion dot), mute_while_talking (true/false), mark (loop or rectangle), timer_presets (list of minutes for the Timer menu).",
+         "inputSchema": ["type": "object", "required": ["key", "value"], "properties": [
+            "key": ["type": "string", "enum": ["dot", "mute_while_talking", "mark", "timer_presets"]],
+            "value": ["description": "true/false, \"loop\"/\"rectangle\", or a list of minutes"]]]],
+        ["name": "point_timer",
+         "description": "Start or stop the timer or stopwatch shown on the dot. action: start (needs minutes), cancel, stopwatch_start, stopwatch_stop.",
+         "inputSchema": ["type": "object", "required": ["action"], "properties": [
+            "action": ["type": "string", "enum": ["start", "cancel", "stopwatch_start", "stopwatch_stop"]],
+            "minutes": ["type": "integer", "minimum": 1, "maximum": 1440]]]],
+        ["name": "point_transcribe",
+         "description": "Run a saved audio file (e.g. a capture's .wav) through Point's dictation as if the user had spoken it. Returns what the engine heard and what Point would paste after replacements. Pastes nothing. Use it to test transcription changes.",
+         "inputSchema": ["type": "object", "required": ["path"], "properties": [
+            "path": ["type": "string", "description": "Absolute path to an audio file"]]]],
+        ["name": "point_point_at",
+         "description": "Move Point's dot to a spot on the user's screen with a short label, to show them something. x and y are screen points from the top-left of the main display. It returns to the cursor after `seconds`.",
+         "inputSchema": ["type": "object", "required": ["x", "y"], "properties": [
+            "x": ["type": "number"], "y": ["type": "number"],
+            "label": ["type": "string", "maxLength": 28],
+            "seconds": ["type": "number", "minimum": 1, "maximum": 30]]]],
+        ["name": "point_say",
+         "description": "Show the user a short message on screen (a bubble near the bottom of the screen).",
+         "inputSchema": ["type": "object", "required": ["text"], "properties": [
+            "text": ["type": "string", "maxLength": 140]]]],
+    ]
+
+    static func callControl(_ name: String, _ args: [String: Any]) -> [[String: Any]] {
+        let cmd = String(name.dropFirst("point_".count))
+        let reply = AgentControl.request(cmd, args)
+        var out: [[String: Any]] = []
+        let text = (try? JSONSerialization.data(withJSONObject: reply, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        out.append(["type": "text", "text": text])
+        if cmd == "window_screenshot", let path = reply["path"] as? String, let png = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+            out.append(["type": "image", "data": png.base64EncodedString(), "mimeType": "image/png"])
+        }
+        return out
+    }
+
     static func run() -> Never {
         while let line = readLine(strippingNewline: true) {
             guard !line.isEmpty, let data = line.data(using: .utf8),
@@ -78,12 +130,16 @@ enum PointMCP {
         case "ping":
             return ok(id, [:])
         case "tools/list":
-            return ok(id, ["tools": [tool]])
+            return ok(id, ["tools": [tool] + controlTools])
         case "tools/call":
-            guard (params["name"] as? String) == "last_capture" else {
-                return fail(id, -32602, "Unknown tool: \(params["name"] as? String ?? "")")
-            }
+            let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
+            if controlTools.contains(where: { ($0["name"] as? String) == name }) {
+                return ok(id, ["content": callControl(name, args)])
+            }
+            guard name == "last_capture" else {
+                return fail(id, -32602, "Unknown tool: \(name)")
+            }
             let count = max(1, min(5, (args["count"] as? NSNumber)?.intValue ?? 1))
             let dictation = (args["include_dictation"] as? NSNumber)?.boolValue ?? false
             return ok(id, ["content": lastCaptures(count: count, includeDictation: dictation)])

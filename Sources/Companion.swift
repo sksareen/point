@@ -73,7 +73,7 @@ final class CompanionDot {
         shared.refresh()
     }
 
-    private let canvas: CGFloat = 200       // window size: the largest dot at full pulse plus glow, or ring plus countdown text
+    private let canvas: CGFloat = 360       // window size: the largest dot at full pulse plus glow, or ring plus countdown text
     private var panel: NSPanel?
     private var body: CALayer?              // drifts; carries the dot and the timer ring so they move as one
     private var dot: CALayer?
@@ -210,7 +210,35 @@ final class CompanionDot {
 
     /// Where the dot rests: `distance` points from the cursor tip, in the `clock` direction
     /// (12 is straight up, 3 is right).
+    // An agent pointing: the dot flies to `pointGoal` with a label, then comes back to the cursor.
+    private var pointGoal: CGPoint?
+    private var pointEnd: DispatchWorkItem?
+    private var shownForPoint = false
+
+    func point(at p: CGPoint, label text: String, seconds: Double) {
+        if panel == nil { shownForPoint = true; show() }
+        pointGoal = p
+        if !text.isEmpty {
+            setLabel(text)
+            label?.isHidden = false
+        }
+        wake()
+        pointEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pointGoal = nil
+            self.pointEnd = nil
+            self.label?.isHidden = true
+            if self.shownForPoint && !Self.enabled { self.hide() }
+            self.shownForPoint = false
+            self.wake()
+        }
+        pointEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: end)
+    }
+
     private func target() -> CGPoint {
+        if let pointGoal { return pointGoal }
         let m = NSEvent.mouseLocation
         let angle = Self.clock.value / 12 * 2 * Double.pi
         let r = Self.distance.value
@@ -391,6 +419,7 @@ final class CompanionDot {
     /// Any cursor movement hides the countdown text; it comes back after 0.8 s of rest.
     private func noteCursorMoved() {
         lastMove = Date()
+        guard pointGoal == nil else { return }   // the pointing label stays until it's done
         if let label, !label.isHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -404,7 +433,7 @@ final class CompanionDot {
         let check = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.restCheck = nil
-            guard Countdown.shared.running, self.flashEnd == nil, self.ring != nil else { return }
+            guard Countdown.shared.running, self.flashEnd == nil, self.ring != nil, self.pointGoal == nil else { return }
             let still = Date().timeIntervalSince(self.lastMove)
             if still >= 0.8 {
                 self.setLabel(Countdown.shared.displayText)

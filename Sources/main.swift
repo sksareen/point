@@ -148,6 +148,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         AudioMute.restore()  // in case Point died mid-recording
         TriggerKey.keepKeyForExistingInstall()
         Retention.sweepNow()
+        AgentControl.startServer()
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         OnboardingController.noteLaunch()
         AppPresence.installMainMenu()
@@ -275,6 +276,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
     /// Rebuilt when the presets change in Settings.
     private func buildTimerMenu() {
+        // These two items are kept across rebuilds; an item can't join a new menu while it's still
+        // in the old one (AppKit throws), so take them out first.
+        for item in [stopwatchItem, cancelTimerItem] { item.menu?.removeItem(item) }
         let menu = NSMenu()
         menu.autoenablesItems = false  // so Cancel can be greyed out while nothing runs
         for minutes in Countdown.presets {

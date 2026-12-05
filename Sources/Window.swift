@@ -111,6 +111,17 @@ final class PointWindowController {
     private var window: NSWindow?
     private let model = WindowModel()
 
+    func close() { window?.performClose(nil) }
+
+    /// The window as a PNG, drawn by the app itself, so agents can see it without screen recording.
+    func snapshotPNG() -> (data: Data, size: NSSize)? {
+        guard let view = window?.contentView, window?.isVisible == true,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        return (png, view.bounds.size)
+    }
+
     func show(_ tab: PointTab) {
         model.tab = tab
         if window == nil {
@@ -538,6 +549,8 @@ struct SettingsView: View {
 
             AgentsSettingsSection()
 
+            AgentControlSection()
+
             RememberedSettingsSection()
 
             Section("Permissions") {
@@ -737,7 +750,9 @@ struct CompanionDotSettingsSection: View {
 
 struct TimerSettingsSection: View {
     @State private var text = Countdown.presets.map(String.init).joined(separator: ", ")
+    @State private var saved = true
     @State private var problem: String?
+    @FocusState private var editing: Bool
 
     private func save() {
         let parts = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -746,10 +761,13 @@ struct TimerSettingsSection: View {
             problem = "“\(parts[i])” isn't a length. Use minutes (20) or hours:minutes (1:30)."
             return
         }
+        guard !minutes.isEmpty else { problem = "Add at least one length."; return }
         // Sorted and without repeats, so the menu reads shortest first.
         Countdown.presets = Array(Set(minutes.compactMap { $0 })).sorted()
         text = Countdown.presets.map(String.init).joined(separator: ", ")
         problem = nil
+        editing = false   // let go of the field once saved
+        DispatchQueue.main.async { saved = true }   // after the text rewrite above marks it changed
     }
 
     var body: some View {
@@ -758,12 +776,14 @@ struct TimerSettingsSection: View {
                 HStack {
                     TextField("", text: $text, prompt: Text("5, 10, 25"))
                         .frame(width: 220)
+                        .focused($editing)
+                        .onChange(of: text) { _, _ in saved = false }
                         .onSubmit(save)
-                    Button("Save", action: save)
+                    Button(saved ? "Saved" : "Save", action: save)
+                        .disabled(saved)
                     Button("Reset") {
-                        Countdown.presets = Countdown.defaultPresets
-                        text = Countdown.presets.map(String.init).joined(separator: ", ")
-                        problem = nil
+                        text = Countdown.defaultPresets.map(String.init).joined(separator: ", ")
+                        save()
                     }
                 }
             }
@@ -773,7 +793,21 @@ struct TimerSettingsSection: View {
         } header: {
             Text("Timer")
         } footer: {
-            Text("Minutes, separated by commas. These show in the menu bar under Timer, with Custom… and the stopwatch.")
+            Text("Minutes, separated by commas. Press Return or Save. These show in the menu bar under Timer, with Custom… and the stopwatch.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct AgentControlSection: View {
+    @State private var on = AgentControl.enabled
+
+    var body: some View {
+        Section {
+            Toggle("Let agents control Point", isOn: $on)
+                .onChange(of: on) { _, new in AgentControl.enabled = new }
+        } footer: {
+            Text("Connected agents can read Point's state, open its windows, change these settings, start timers, test a saved recording, and move the dot to point at things. They can't type into other apps or use the microphone. Every request is logged in agent-actions.log.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

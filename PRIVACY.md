@@ -34,6 +34,8 @@ If you've approved traits, connected agents also receive that short list when th
 
 A connected agent can ask Point for your latest capture: what you said, the app you were in, when, and the screenshot. Point answers from files on your Mac and sends nothing itself. The agent then handles that capture like anything else you give it, which usually means sending it to its AI provider, under that provider's privacy policy. Agents only get a capture when they ask for one, typically because you said "this" or "what I circled".
 
+**Agent control** (off by default, Settings → AI agents → Let agents control Point): a connected agent can also read Point's state, open its windows, change a few of its settings, start timers, run a saved recording through dictation, and move the dot to point at things on your screen. It talks to Point through a file in Point's folder that only your user account can open, never over the network. It can't type into other apps or use the microphone, and every request is logged in `agent-actions.log`.
+
 ## The Claude Code plugin
 
 The plugin only reads capture files Point already saved on your Mac, when you ask it to. It sends nothing to us.

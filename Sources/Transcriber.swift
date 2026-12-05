@@ -47,6 +47,25 @@ final class AppleTranscriber: Transcriber {
         }
     }
 
+    /// Transcribes a saved recording the same way a live one is, without the mic. Used by agent tests.
+    static func transcribeFile(_ url: URL) async throws -> String {
+        let module = SpeechTranscriber(locale: locale ?? Locale(identifier: "en-US"), preset: .progressiveTranscription)
+        let analyzer = SpeechAnalyzer(modules: [module])
+        let reading = Task { () -> String in
+            var text = ""
+            for try await r in module.results where r.isFinal { text += String(r.text.characters) }
+            return text
+        }
+        if let last = try await analyzer.analyzeSequence(from: AVAudioFile(forReading: url)) {
+            try await analyzer.finalizeAndFinish(through: last)
+        } else {
+            await analyzer.cancelAndFinishNow()
+        }
+        return try await reading.value
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     let engineName = "apple-speechtranscriber"
     var onPartial: ((String) -> Void)?
     var onFirstAudio: (() -> Void)?
