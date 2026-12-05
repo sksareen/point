@@ -1,6 +1,7 @@
-// The companion dot: a small red dot that trails the cursor. For now it's only a presence: it
+// The companion dot: a small dot that trails the cursor. For now it's only a presence: it
 // follows you, pulses while Point is listening, and steps out of the way of screenshots.
-// Off by default; turn it on from the menu bar (Companion dot).
+// Off by default; turn it on from the menu bar (Companion dot). Settings → Companion dot has the
+// colour and a Fine-tune group (position, size, pulse, follow, glow).
 
 import Cocoa
 import QuartzCore
@@ -8,12 +9,40 @@ import QuartzCore
 let CAPTURE_WILL_SHOOT = Notification.Name("PointCaptureWillShoot")
 let CAPTURE_DID_SHOOT = Notification.Name("PointCaptureDidShoot")
 
+/// One adjustable number for the dot, stored in UserDefaults.
+struct DotSetting {
+    let key: String
+    let fallback: Double
+    let range: ClosedRange<Double>
+
+    var value: Double {
+        get {
+            guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }
+            return min(max(UserDefaults.standard.double(forKey: key), range.lowerBound), range.upperBound)
+        }
+        nonmutating set {
+            UserDefaults.standard.set(min(max(newValue, range.lowerBound), range.upperBound), forKey: key)
+            CompanionDot.shared.refresh()
+        }
+    }
+
+    func reset() { UserDefaults.standard.removeObject(forKey: key) }
+}
+
 final class CompanionDot {
     static let shared = CompanionDot()
     private static let defaultsKey = "companionDot"
-
-    static let changed = Notification.Name("PointCompanionDotChanged")
     private static let colorKey = "companionDotColor"
+    static let changed = Notification.Name("PointCompanionDotChanged")
+
+    // Fine-tune settings.
+    static let clock = DotSetting(key: "dotClock", fallback: 2, range: 0...12)        // position, as on a clock face
+    static let distance = DotSetting(key: "dotDistance", fallback: 26, range: 8...80) // points from the cursor tip
+    static let size = DotSetting(key: "dotSize", fallback: 10, range: 4...24)         // diameter in points
+    static let pulse = DotSetting(key: "dotPulse", fallback: 1.7, range: 1...3)       // how big it grows while listening
+    static let follow = DotSetting(key: "dotFollow", fallback: 0.2, range: 0.04...1)  // 1 = glued to the cursor, low = floaty
+    static let glow = DotSetting(key: "dotGlow", fallback: 0.55, range: 0...1)
+    static let all = [clock, distance, size, pulse, follow, glow]
 
     static var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: defaultsKey) }
@@ -34,13 +63,16 @@ final class CompanionDot {
         set {
             let c = newValue.usingColorSpace(.sRGB) ?? LOOP_COLOR
             UserDefaults.standard.set("\(c.redComponent),\(c.greenComponent),\(c.blueComponent)", forKey: colorKey)
-            shared.dot?.backgroundColor = c.cgColor
-            shared.dot?.shadowColor = c.cgColor
+            shared.refresh()
         }
     }
 
-    private let size: CGFloat = 36          // window; the dot itself is 10 pt, the rest is room to pulse
-    private let offset = CGPoint(x: 22, y: 13)    // where it rests: at 2 o'clock from the cursor tip
+    static func resetFineTune() {
+        all.forEach { $0.reset() }
+        shared.refresh()
+    }
+
+    private let canvas: CGFloat = 120       // window size: room for the largest dot at full pulse, plus glow
     private var panel: NSPanel?
     private var dot: CALayer?
     private var timer: Timer?
@@ -48,14 +80,48 @@ final class CompanionDot {
     private var observers: [NSObjectProtocol] = []
     private var pos = CGPoint.zero
     private var hiddenForShot = false
+    private var listening = false
+    private var previewEnd: DispatchWorkItem?
 
     func apply() {
         if Self.enabled { show() } else { hide() }
     }
 
+    /// Re-read the settings and redraw. Called whenever one changes.
+    func refresh() {
+        guard let dot else { return }
+        let d = CGFloat(Self.size.value)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
+        dot.cornerRadius = d / 2
+        dot.backgroundColor = Self.color.cgColor
+        dot.shadowColor = Self.color.cgColor
+        dot.shadowOpacity = Float(Self.glow.value)
+        dot.shadowRadius = d / 2
+        CATransaction.commit()
+        if listening || previewEnd != nil { startPulse() }
+        pos = target()
+        place()
+    }
+
+    /// Show the pulse for a moment, so a change to it can be seen without talking.
+    func previewPulse() {
+        guard dot != nil else { return }
+        previewEnd?.cancel()
+        startPulse()
+        let end = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.previewEnd = nil
+            if !self.listening { self.dot?.removeAnimation(forKey: "pulse") }
+        }
+        previewEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: end)
+    }
+
     private func show() {
         guard panel == nil else { return }
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: size, height: size),
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: canvas, height: canvas),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.level = .statusBar
         p.isOpaque = false
@@ -67,24 +133,16 @@ final class CompanionDot {
         p.sharingType = .none
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: canvas, height: canvas))
         view.wantsLayer = true
         let d = CALayer()
-        d.bounds = CGRect(x: 0, y: 0, width: 10, height: 10)
-        d.position = CGPoint(x: size / 2, y: size / 2)
-        d.cornerRadius = 5
-        d.backgroundColor = Self.color.cgColor
-        d.shadowColor = Self.color.cgColor
-        d.shadowOpacity = 0.55
-        d.shadowRadius = 5
+        d.position = CGPoint(x: canvas / 2, y: canvas / 2)
         d.shadowOffset = .zero
         view.layer?.addSublayer(d)
         p.contentView = view
         dot = d
         panel = p
-
-        pos = target()
-        place()
+        refresh()
         p.orderFrontRegardless()
 
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
@@ -109,6 +167,8 @@ final class CompanionDot {
     private func hide() {
         timer?.invalidate()
         timer = nil
+        previewEnd?.cancel()
+        previewEnd = nil
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors = []
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -118,13 +178,17 @@ final class CompanionDot {
         dot = nil
     }
 
+    /// Where the dot rests: `distance` points from the cursor tip, in the `clock` direction
+    /// (12 is straight up, 3 is right).
     private func target() -> CGPoint {
         let m = NSEvent.mouseLocation
-        return CGPoint(x: m.x + offset.x, y: m.y + offset.y)
+        let angle = Self.clock.value / 12 * 2 * Double.pi
+        let r = Self.distance.value
+        return CGPoint(x: m.x + CGFloat(sin(angle) * r), y: m.y + CGFloat(cos(angle) * r))
     }
 
     private func place() {
-        panel?.setFrameOrigin(NSPoint(x: pos.x - size / 2, y: pos.y - size / 2))
+        panel?.setFrameOrigin(NSPoint(x: pos.x - canvas / 2, y: pos.y - canvas / 2))
     }
 
     /// The follow loop only runs while the dot is catching up, so an idle mouse costs nothing.
@@ -145,18 +209,23 @@ final class CompanionDot {
             timer = nil
             return
         }
-        pos.x += dx * 0.2     // ease toward the cursor: a short, soft trail
-        pos.y += dy * 0.2
+        let k = CGFloat(Self.follow.value)   // share of the gap closed each frame
+        pos.x += dx * k
+        pos.y += dy * k
         place()
     }
 
     private func setListening(_ on: Bool) {
+        listening = on
+        if on { startPulse() } else if previewEnd == nil { dot?.removeAnimation(forKey: "pulse") }
+    }
+
+    private func startPulse() {
         guard let dot else { return }
         dot.removeAnimation(forKey: "pulse")
-        guard on else { return }
         let pulse = CABasicAnimation(keyPath: "transform.scale")
         pulse.fromValue = 1.0
-        pulse.toValue = 1.7
+        pulse.toValue = Self.pulse.value
         pulse.duration = 0.55
         pulse.autoreverses = true
         pulse.repeatCount = .infinity
