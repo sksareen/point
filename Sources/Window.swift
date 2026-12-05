@@ -534,6 +534,8 @@ struct SettingsView: View {
 
             CompanionDotSettingsSection()
 
+            TimerSettingsSection()
+
             AgentsSettingsSection()
 
             RememberedSettingsSection()
@@ -730,5 +732,49 @@ struct CompanionDotSettingsSection: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onReceive(NotificationCenter.default.publisher(for: CompanionDot.changed)) { _ in on = CompanionDot.enabled }
+    }
+}
+
+struct TimerSettingsSection: View {
+    @State private var text = Countdown.presets.map(String.init).joined(separator: ", ")
+    @State private var problem: String?
+
+    private func save() {
+        let parts = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let minutes = parts.map { Countdown.parseMinutes($0) }
+        if let i = minutes.firstIndex(where: { $0 == nil }) {
+            problem = "“\(parts[i])” isn't a length. Use minutes (20) or hours:minutes (1:30)."
+            return
+        }
+        // Sorted and without repeats, so the menu reads shortest first.
+        Countdown.presets = Array(Set(minutes.compactMap { $0 })).sorted()
+        text = Countdown.presets.map(String.init).joined(separator: ", ")
+        problem = nil
+    }
+
+    var body: some View {
+        Section {
+            LabeledContent("Menu lengths") {
+                HStack {
+                    TextField("", text: $text, prompt: Text("5, 10, 25"))
+                        .frame(width: 220)
+                        .onSubmit(save)
+                    Button("Save", action: save)
+                    Button("Reset") {
+                        Countdown.presets = Countdown.defaultPresets
+                        text = Countdown.presets.map(String.init).joined(separator: ", ")
+                        problem = nil
+                    }
+                }
+            }
+            if let problem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Timer")
+        } footer: {
+            Text("Minutes, separated by commas. These show in the menu bar under Timer, with Custom… and the stopwatch.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

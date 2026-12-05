@@ -201,7 +201,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(dotItem)
         NotificationCenter.default.addObserver(forName: CompanionDot.changed, object: nil, queue: .main) { [weak self] _ in
             self?.dotItem.state = CompanionDot.enabled ? .on : .off
+            self?.refreshTimerLabels()
         }
+        menu.addItem(timerMenuItem())
         let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
         reflect.target = self
         menu.addItem(reflect)
@@ -253,6 +255,76 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     @objc func openReflect() { ReflectController.shared.show() }
     private let dotItem = NSMenuItem(title: "Companion dot", action: nil, keyEquivalent: "")
     @objc func toggleDot() { CompanionDot.enabled.toggle() }
+
+    // ─── Timer ───────────────────────────────────────────────────────────────
+
+    private let timerItem = NSMenuItem(title: "Timer", action: nil, keyEquivalent: "")
+    private let cancelTimerItem = NSMenuItem(title: "Cancel timer", action: nil, keyEquivalent: "")
+    private let stopwatchItem = NSMenuItem(title: "Start stopwatch", action: nil, keyEquivalent: "")
+
+    private func timerMenuItem() -> NSMenuItem {
+        buildTimerMenu()
+        NotificationCenter.default.addObserver(forName: Countdown.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshTimerLabels()
+        }
+        NotificationCenter.default.addObserver(forName: Countdown.presetsChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.buildTimerMenu()
+        }
+        return timerItem
+    }
+
+    /// Rebuilt when the presets change in Settings.
+    private func buildTimerMenu() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false  // so Cancel can be greyed out while nothing runs
+        for minutes in Countdown.presets {
+            let item = NSMenuItem(title: Countdown.menuTitle(minutes: minutes), action: #selector(startTimer(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = minutes
+            menu.addItem(item)
+        }
+        let custom = NSMenuItem(title: "Custom…", action: #selector(customTimer), keyEquivalent: "")
+        custom.target = self
+        menu.addItem(custom)
+        menu.addItem(.separator())
+        stopwatchItem.action = #selector(toggleStopwatch)
+        stopwatchItem.target = self
+        menu.addItem(stopwatchItem)
+        menu.addItem(.separator())
+        cancelTimerItem.action = #selector(cancelTimer)
+        cancelTimerItem.target = self
+        menu.addItem(cancelTimerItem)
+        timerItem.submenu = menu
+        refreshTimerLabels()
+    }
+
+    @objc func toggleStopwatch() {
+        let c = Countdown.shared
+        if c.isStopwatch { c.stopStopwatch() } else { c.startStopwatch() }
+    }
+
+    @objc func startTimer(_ sender: NSMenuItem) { Countdown.shared.start(minutes: sender.tag) }
+    @objc func cancelTimer() { Countdown.shared.cancel() }
+    // Let the menu finish closing before the alert takes over.
+    @objc func customTimer() { DispatchQueue.main.async { Countdown.askCustom() } }
+
+    /// Runs every tick, so the titles stay current even while the menu is open.
+    private func refreshTimerLabels() {
+        let c = Countdown.shared
+        let left = c.running ? c.displayText : nil
+        timerItem.title = left.map { c.isStopwatch ? "Stopwatch — \($0)" : "Timer — \($0) left" } ?? "Timer"
+        stopwatchItem.title = c.isStopwatch ? "Stop stopwatch (\(c.displayText))" : "Start stopwatch"
+        cancelTimerItem.isEnabled = c.running && !c.isStopwatch
+        // With the dot off, the menu bar is the only place the countdown can show.
+        guard let button = statusItem?.button, button.image != nil else { return }
+        if let left, !CompanionDot.enabled {
+            button.imagePosition = .imageLeading
+            button.font = .monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
+            button.title = " " + left
+        } else {
+            button.title = ""
+        }
+    }
 
     // ─── Trigger key setting ─────────────────────────────────────────────────
 

@@ -2,6 +2,7 @@
 // follows you, breathes and drifts a little on its own, pulses while Point is listening, and steps out of the way of screenshots.
 // Off by default; turn it on from the menu bar (Companion dot). Settings → Companion dot has the
 // colour and a Fine-tune group (position, size, pulse, follow, glow).
+// While a Countdown runs, a ring around the dot winds down, and the time left shows beside it when the cursor rests.
 
 import Cocoa
 import QuartzCore
@@ -72,9 +73,15 @@ final class CompanionDot {
         shared.refresh()
     }
 
-    private let canvas: CGFloat = 120       // window size: room for the largest dot at full pulse, plus glow
+    private let canvas: CGFloat = 200       // window size: the largest dot at full pulse plus glow, or ring plus countdown text
     private var panel: NSPanel?
+    private var body: CALayer?              // drifts; carries the dot and the timer ring so they move as one
     private var dot: CALayer?
+    private var ring: CAShapeLayer?
+    private var label: CALayer?             // countdown pill, its CATextLayer is the only sublayer
+    private var lastMove = Date()
+    private var restCheck: DispatchWorkItem?
+    private var flashEnd: DispatchWorkItem?
     private var timer: Timer?
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -108,11 +115,13 @@ final class CompanionDot {
         dot.shadowColor = Self.color.cgColor
         dot.shadowOpacity = Float(Self.glow.value)
         dot.shadowRadius = d / 2
+        if let ring { styleRing(ring) }   // the label follows the new ring size on the next tick
         CATransaction.commit()
         startIdleLife()
         if listening || previewEnd != nil { startPulse() }
         pos = target()
         place()
+        timerChanged()
     }
 
     /// Show the pulse for a moment, so a change to it can be seen without talking.
@@ -145,11 +154,15 @@ final class CompanionDot {
 
         let view = NSView(frame: NSRect(x: 0, y: 0, width: canvas, height: canvas))
         view.wantsLayer = true
+        let b = CALayer()
+        b.position = CGPoint(x: canvas / 2, y: canvas / 2)
+        view.layer?.addSublayer(b)
         let d = CALayer()
-        d.position = CGPoint(x: canvas / 2, y: canvas / 2)
+        d.position = .zero
         d.shadowOffset = .zero
-        view.layer?.addSublayer(d)
+        b.addSublayer(d)
         p.contentView = view
+        body = b
         dot = d
         panel = p
         refresh()
@@ -179,13 +192,20 @@ final class CompanionDot {
         timer = nil
         previewEnd?.cancel()
         previewEnd = nil
+        restCheck?.cancel()
+        restCheck = nil
+        flashEnd?.cancel()
+        flashEnd = nil
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors = []
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
         panel?.orderOut(nil)
         panel = nil
+        body = nil
         dot = nil
+        ring = nil
+        label = nil
     }
 
     /// Where the dot rests: `distance` points from the cursor tip, in the `clock` direction
@@ -203,6 +223,7 @@ final class CompanionDot {
 
     /// The follow loop only runs while the dot is catching up, so an idle mouse costs nothing.
     private func wake() {
+        noteCursorMoved()
         guard timer == nil, panel != nil, !hiddenForShot else { return }
         let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(t, forMode: .common)
@@ -233,10 +254,12 @@ final class CompanionDot {
     /// Breathing (size and glow) plus a slow drift around the resting spot. Core Animation runs
     /// these itself, so an idle dot costs Point no timer.
     private func startIdleLife() {
-        guard let dot else { return }
-        ["breathe", "glowSize", "glowStrength", "driftX", "driftY"].forEach { dot.removeAnimation(forKey: $0) }
+        guard let dot, let body else { return }
+        ["breathe", "glowSize", "glowStrength"].forEach { dot.removeAnimation(forKey: $0) }
+        ["driftX", "driftY"].forEach { body.removeAnimation(forKey: $0) }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        func loop(_ key: String, _ path: String, from: Double, to: Double, seconds: Double, additive: Bool = false) {
+        func loop(_ key: String, _ path: String, from: Double, to: Double, seconds: Double, additive: Bool = false,
+                  on layer: CALayer? = nil) {
             let a = CABasicAnimation(keyPath: path)
             a.fromValue = from
             a.toValue = to
@@ -245,15 +268,16 @@ final class CompanionDot {
             a.repeatCount = .infinity
             a.isAdditive = additive
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            dot.add(a, forKey: key)
+            (layer ?? dot).add(a, forKey: key)
         }
         let d = Self.size.value, glow = Self.glow.value
         loop("breathe", "transform.scale", from: 0.92, to: 1.18, seconds: 2.2)
         loop("glowSize", "shadowRadius", from: d * 0.3, to: d * 1.1, seconds: 2.2)
         loop("glowStrength", "shadowOpacity", from: glow * 0.5, to: min(1, glow * 1.6), seconds: 2.2)
         // Periods that don't divide into each other, so the path never visibly repeats.
-        loop("driftX", "position.x", from: -6, to: 6, seconds: 3.7, additive: true)
-        loop("driftY", "position.y", from: -5, to: 5, seconds: 2.9, additive: true)
+        // The drift is on the body, so the timer ring and text travel with the dot instead of the dot bumping into them.
+        loop("driftX", "position.x", from: -6, to: 6, seconds: 3.7, additive: true, on: body)
+        loop("driftY", "position.y", from: -5, to: 5, seconds: 2.9, additive: true, on: body)
     }
 
     private func startPulse() {
@@ -267,5 +291,165 @@ final class CompanionDot {
         pulse.repeatCount = .infinity
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         dot.add(pulse, forKey: "pulse")
+    }
+
+    // ─── Timer ───────────────────────────────────────────────────────────────
+
+    /// Clear of the dot at the top of its breath, so the ring never touches it.
+    private var ringRadius: CGFloat { CGFloat(Self.size.value) / 2 * 1.18 + 3.5 }
+
+    /// Called by Countdown on start, every tick, cancel and finish.
+    func timerChanged() {
+        guard let body else { return }
+        let c = Countdown.shared
+        guard c.running else {
+            if flashEnd == nil { clearTimer() }
+            return
+        }
+        if flashEnd != nil {   // a new timer started during the flash
+            endFlash()
+            noteCursorMoved()
+        }
+        if let ring {
+            // A one-second linear slide per tick, so the ring sweeps instead of stepping.
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(1)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+            // The stopwatch ring empties each minute: jump there instead of sweeping backwards.
+            if c.isStopwatch && CGFloat(c.fraction) < ring.strokeEnd { CATransaction.setDisableActions(true) }
+            ring.strokeEnd = CGFloat(c.fraction)
+            CATransaction.commit()
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let r = CAShapeLayer()
+            styleRing(r)
+            r.strokeEnd = CGFloat(c.fraction)
+            body.insertSublayer(r, below: dot)
+            ring = r
+            CATransaction.commit()
+            noteCursorMoved()   // a fresh timer waits for the cursor to rest before showing the text
+        }
+        if let label, !label.isHidden { setLabel(c.displayText) }
+    }
+
+    /// The flash at the end. Sound and toast come from Countdown; with the dot off they're all there is.
+    func flashTimerDone() {
+        guard let body else { return }
+        if ring == nil { timerChanged() }
+        guard let ring else { return }
+        label?.isHidden = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.removeAnimation(forKey: "strokeEnd")
+        ring.strokeEnd = 1
+        CATransaction.commit()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = 1
+            a.toValue = 0.15
+            a.duration = 0.25
+            a.autoreverses = true
+            a.repeatCount = 6   // 6 × 0.5 s = 3 s
+            body.add(a, forKey: "flash")
+        }
+        let end = DispatchWorkItem { [weak self] in
+            self?.endFlash()
+            if !Countdown.shared.running { self?.clearTimer() }
+        }
+        flashEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: end)
+    }
+
+    private func endFlash() {
+        flashEnd?.cancel()
+        flashEnd = nil
+        body?.removeAnimation(forKey: "flash")
+    }
+
+    private func clearTimer() {
+        restCheck?.cancel()
+        restCheck = nil
+        ring?.removeFromSuperlayer()
+        ring = nil
+        label?.removeFromSuperlayer()
+        label = nil
+    }
+
+    /// A circle from 12 o'clock drawn clockwise, so as strokeEnd falls the ring winds back toward 12
+    /// anticlockwise (the other way looked wrong).
+    private func styleRing(_ r: CAShapeLayer) {
+        let path = CGMutablePath()
+        path.addArc(center: .zero, radius: ringRadius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
+        r.path = path
+        r.fillColor = nil
+        r.strokeColor = Self.color.cgColor
+        r.lineWidth = 1.75
+        r.lineCap = .round
+    }
+
+    /// Any cursor movement hides the countdown text; it comes back after 0.8 s of rest.
+    private func noteCursorMoved() {
+        lastMove = Date()
+        if let label, !label.isHidden {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            label.isHidden = true
+            CATransaction.commit()
+        }
+        if restCheck == nil && ring != nil { scheduleRestCheck(after: 0.8) }
+    }
+
+    private func scheduleRestCheck(after seconds: TimeInterval) {
+        let check = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.restCheck = nil
+            guard Countdown.shared.running, self.flashEnd == nil, self.ring != nil else { return }
+            let still = Date().timeIntervalSince(self.lastMove)
+            if still >= 0.8 {
+                self.setLabel(Countdown.shared.displayText)
+                self.label?.isHidden = false   // implicit fade in
+            } else {
+                self.scheduleRestCheck(after: 0.8 - still)
+            }
+        }
+        restCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: check)
+    }
+
+    /// Small monospaced-digit text on a dark pill, to the right of the ring, so it reads on any background.
+    private func setLabel(_ text: String) {
+        guard let body else { return }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let scale = panel?.backingScaleFactor ?? 2
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let pill: CALayer
+        let textLayer: CATextLayer
+        if let label, let t = label.sublayers?.first as? CATextLayer {
+            pill = label
+            textLayer = t
+        } else {
+            pill = CALayer()
+            pill.backgroundColor = NSColor.black.withAlphaComponent(0.6).cgColor
+            pill.isHidden = true
+            textLayer = CATextLayer()
+            textLayer.font = font
+            textLayer.fontSize = font.pointSize
+            textLayer.foregroundColor = NSColor.white.cgColor
+            textLayer.alignmentMode = .center
+            pill.addSublayer(textLayer)
+            body.addSublayer(pill)
+            label = pill
+        }
+        textLayer.contentsScale = scale
+        textLayer.string = text
+        let w = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let lineH = ceil(font.ascender - font.descender + font.leading)
+        let h: CGFloat = lineH + 3
+        pill.frame = CGRect(x: ringRadius + 5, y: -h / 2, width: w + 10, height: h)
+        pill.cornerRadius = h / 2
+        textLayer.frame = CGRect(x: 5, y: (h - lineH) / 2, width: w, height: lineH)
+        CATransaction.commit()
     }
 }
