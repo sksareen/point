@@ -1,5 +1,5 @@
 // The companion dot: a small dot that trails the cursor. For now it's only a presence: it
-// follows you, pulses while Point is listening, and steps out of the way of screenshots.
+// follows you, breathes and drifts a little on its own, pulses while Point is listening, and steps out of the way of screenshots.
 // Off by default; turn it on from the menu bar (Companion dot). Settings → Companion dot has the
 // colour and a Fine-tune group (position, size, pulse, follow, glow).
 
@@ -96,10 +96,20 @@ final class CompanionDot {
         dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
         dot.cornerRadius = d / 2
         dot.backgroundColor = Self.color.cgColor
+        // A white edge with a dark hairline outside it, so one of the two contrasts with any background.
+        dot.borderWidth = 1
+        dot.borderColor = NSColor.white.withAlphaComponent(0.95).cgColor
+        let edge = dot.sublayers?.first ?? CALayer()
+        edge.frame = CGRect(x: -0.5, y: -0.5, width: d + 1, height: d + 1)
+        edge.cornerRadius = (d + 1) / 2
+        edge.borderWidth = 0.5
+        edge.borderColor = NSColor.black.withAlphaComponent(0.5).cgColor
+        if edge.superlayer == nil { dot.addSublayer(edge) }
         dot.shadowColor = Self.color.cgColor
         dot.shadowOpacity = Float(Self.glow.value)
         dot.shadowRadius = d / 2
         CATransaction.commit()
+        startIdleLife()
         if listening || previewEnd != nil { startPulse() }
         pos = target()
         place()
@@ -113,7 +123,7 @@ final class CompanionDot {
         let end = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.previewEnd = nil
-            if !self.listening { self.dot?.removeAnimation(forKey: "pulse") }
+            if !self.listening { self.dot?.removeAnimation(forKey: "pulse") }  // breathing shows again underneath
         }
         previewEnd = end
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: end)
@@ -218,6 +228,32 @@ final class CompanionDot {
     private func setListening(_ on: Bool) {
         listening = on
         if on { startPulse() } else if previewEnd == nil { dot?.removeAnimation(forKey: "pulse") }
+    }
+
+    /// Breathing (size and glow) plus a slow drift around the resting spot. Core Animation runs
+    /// these itself, so an idle dot costs Point no timer.
+    private func startIdleLife() {
+        guard let dot else { return }
+        ["breathe", "glowSize", "glowStrength", "driftX", "driftY"].forEach { dot.removeAnimation(forKey: $0) }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        func loop(_ key: String, _ path: String, from: Double, to: Double, seconds: Double, additive: Bool = false) {
+            let a = CABasicAnimation(keyPath: path)
+            a.fromValue = from
+            a.toValue = to
+            a.duration = seconds
+            a.autoreverses = true
+            a.repeatCount = .infinity
+            a.isAdditive = additive
+            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            dot.add(a, forKey: key)
+        }
+        let d = Self.size.value, glow = Self.glow.value
+        loop("breathe", "transform.scale", from: 0.92, to: 1.18, seconds: 2.2)
+        loop("glowSize", "shadowRadius", from: d * 0.3, to: d * 1.1, seconds: 2.2)
+        loop("glowStrength", "shadowOpacity", from: glow * 0.5, to: min(1, glow * 1.6), seconds: 2.2)
+        // Periods that don't divide into each other, so the path never visibly repeats.
+        loop("driftX", "position.x", from: -6, to: 6, seconds: 3.7, additive: true)
+        loop("driftY", "position.y", from: -5, to: 5, seconds: 2.9, additive: true)
     }
 
     private func startPulse() {
