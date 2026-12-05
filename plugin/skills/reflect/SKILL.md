@@ -18,9 +18,9 @@ Run this, with `N` set to the number of captures:
 N=200
 DIR="$(defaults read com.sksareen.point capturesFolderPath 2>/dev/null)"; [ -n "$DIR" ] || DIR="$HOME/Library/Application Support/Point/captures"
 TRAITS="$HOME/Library/Application Support/Point/traits.md"
-ls -d /Applications/Point.app 2>/dev/null
-echo "captures: $(ls "$DIR"/point_*.json 2>/dev/null | wc -l | tr -d ' ') in $DIR"
-ls "$DIR"/point_*.json 2>/dev/null | sort -r | head -n "$N" | tr '\n' '\0' \
+/bin/ls -d /Applications/Point.app 2>/dev/null
+echo "captures: $(/bin/ls "$DIR"/point_*.json 2>/dev/null | wc -l | tr -d ' ') in $DIR"
+/bin/ls "$DIR"/point_*.json 2>/dev/null | sort -r | head -n "$N" | tr '\n' '\0' \
   | xargs -0 jq -r 'select((.transcript // "") != "") | [(.id|tostring), (.created_at // "")[0:10], (.app // "-"), (.kind // "-"), (.transcript | gsub("\\s+"; " "))] | @tsv'
 echo "--- traits file: $TRAITS"; cat "$TRAITS" 2>/dev/null
 ```
