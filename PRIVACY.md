@@ -31,7 +31,9 @@ A connected agent can ask Point for your latest capture: what you said, the app 
 
 ## The Claude Code plugin
 
-The plugin only reads capture files Point already saved on your Mac, when you ask it to. It stores nothing and sends nothing to us. What Claude reads becomes part of your conversation with Claude, under Anthropic's privacy policy.
+The plugin only reads capture files Point already saved on your Mac, when you ask it to. It sends nothing to us.
+
+`/point:reflect` reads the words of your recent captures (200 unless you ask for more) to find what you keep repeating. It writes one file, `~/Library/Application Support/Point/traits.md`, with only the preferences you approve. Delete that file to remove them. What Claude reads becomes part of your conversation with Claude, under Anthropic's privacy policy.
 
 ## Contact
 

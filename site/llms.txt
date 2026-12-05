@@ -26,6 +26,7 @@ In Settings → AI agents, Point connects to Claude Code, Claude Desktop, Cursor
 
 - Install: `/plugin install point --marketplace sksareen/point`
 - `/point:last` pulls the user's most recent capture into the conversation without pasting. The plugin also teaches Claude how to read a capture: the red loop or rectangle marks what the user means by "this".
+- `/point:reflect` reads the user's recent captures, finds what they keep repeating to their agents, and saves the standing preferences they approve to `~/Library/Application Support/Point/traits.md`.
 
 ## Links
 

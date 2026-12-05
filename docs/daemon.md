@@ -148,7 +148,7 @@ silent, visible, and speaking only when asked or when it has one proposal.
 
 In order. Each is useful alone, and the first two need no Clicky code and no new permissions.
 
-1. **`/point:reflect`** in the plugin: read the last 200 capture JSONs, write proposed traits to
+1. **`/point:reflect`** in the plugin (built: `plugin/skills/reflect/SKILL.md`, not yet tried on real captures): read the last 200 capture JSONs, write proposed traits to
    a file. The question it answers: are the traits true, and would you want an agent to know them?
    If the answer is no, stop here.
 2. **Serve the accepted traits** through MCP and on paste. Measure: do you repeat yourself less?
