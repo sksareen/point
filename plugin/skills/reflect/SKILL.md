@@ -59,7 +59,15 @@ Show at most five proposals, strongest first. For each:
 - How many times and over what dates.
 - Two or three short quotes of what they actually said, so they can judge whether you read them right.
 
-Then ask which to keep. They can keep, drop, or reword each one. Do not write anything before they answer.
+Then ask which to keep. Do not write anything before they answer.
+
+**Ask with a checklist when you can.** If you have a tool for asking the user multiple-choice questions (in Claude Code, `AskUserQuestion`), use it instead of asking them to type:
+
+- One multi-select question, "Which of these should Point remember?", with one option per proposal. The label is the trait in a few words; the description is the full sentence. If the tool takes at most four options per question, split the proposals across two questions.
+- Ticked means keep. Not ticked means declined. If they type something in the free-text option, treat it as a rewording or an instruction and follow it.
+- If there are misheard words to report, add one more question: "Add these spellings to Point's vocabulary?" with options "Add them" and "Not now", and list the spellings in the description.
+
+If you have no such tool, ask in plain text: for each one, keep, drop, or reword.
 
 ## 4. Save
 
@@ -83,7 +91,9 @@ Standing preferences, found in my Point captures and approved by me. Edit freely
 - **Declined** holds what they dropped, one line each, so it is not proposed again.
 - **At most 12 traits.** If keeping a new one would make 13, show the list and ask which one it replaces.
 
-Finish with one or two lines: what was saved and where, and any words to add to Vocabulary. Then follow the saved traits yourself for the rest of this conversation.
+**Vocabulary.** If the user agreed to add the misheard words, append the correct spellings to `~/Library/Application Support/Point/vocab.txt`, one per line, skipping any already there (create the file if missing). Point reads it the next time they hold the key.
+
+Finish with one or two lines: what was saved and where, and which words were added to the vocabulary (or that they can add them in Point's Settings → Vocabulary). Tell them that agents connected to Point (Settings → AI agents) will see the saved traits the next time each one starts. Then follow the saved traits yourself for the rest of this conversation.
 
 ## If there is nothing to read
 

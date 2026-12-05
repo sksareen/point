@@ -73,7 +73,7 @@ enum PointMCP {
                 "protocolVersion": params["protocolVersion"] as? String ?? fallbackProtocol,
                 "capabilities": ["tools": [String: Any]()],
                 "serverInfo": ["name": "point", "version": version],
-                "instructions": instructions,
+                "instructions": instructions + traitsNote(),
             ])
         case "ping":
             return ok(id, [:])
@@ -90,6 +90,37 @@ enum PointMCP {
         default:
             return fail(id, -32601, "Method not found: \(method)")
         }
+    }
+
+    // ─── Traits the user approved (/point:reflect) ───────────────────────────
+
+    /// The "## Traits" bullets from traits.md, without the evidence in trailing parentheses.
+    /// Only what the user approved is in that file. Capped so it stays a short note.
+    static func approvedTraits() -> [String] {
+        let url = POINT_DIR.appendingPathComponent("traits.md")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        var inTraits = false
+        var out: [String] = []
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("## ") { inTraits = line.lowercased() == "## traits"; continue }
+            guard inTraits, line.hasPrefix("- ") else { continue }
+            var trait = String(line.dropFirst(2))
+            if trait.hasSuffix(")"), let open = trait.range(of: " (", options: .backwards) {
+                trait = String(trait[..<open.lowerBound])
+            }
+            trait = trait.trimmingCharacters(in: .whitespaces)
+            if !trait.isEmpty { out.append(String(trait.prefix(300))) }
+            if out.count == 12 { break }
+        }
+        return out
+    }
+
+    static func traitsNote() -> String {
+        let traits = approvedTraits()
+        guard !traits.isEmpty else { return "" }
+        return "\n\nStanding preferences this user approved in Point. Follow them unless they say otherwise:\n"
+            + traits.map { "- " + $0 }.joined(separator: "\n")
     }
 
     // ─── Reading captures ─────────────────────────────────────────────────────
