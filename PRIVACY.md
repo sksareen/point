@@ -42,6 +42,8 @@ A connected agent can ask Point for your latest capture: what you said, the app 
 
 **The activity log** (off unless you turn it on in Settings → What Point sees): Point notes which app is in front and for how long. Each stay is one line in `stays.jsonl` in Point's folder: the app's name, when you arrived, when you left. No window titles, no keys, nothing from your screen. Time away from the keyboard isn't counted. Lines older than 90 days are removed, and Settings has a button that deletes the file. Nothing is sent anywhere. With agent control on, a connected agent can read the log's summary and the list of stays.
 
+**What do you see?** (when you choose it from the menu): Point also reads the last two weeks of your captures' words to work out which subject each was about, the same way Reflect does: through Claude Code on your Mac, under your own Claude account. The subject names are kept in `subjects.json` in Point's folder so each capture is read once. This part works with the activity log off.
+
 **The sticky pad's List tab** shows `list.md` from Point's folder if another tool put one there. Point reads and edits that file and nothing else.
 
 ## The Claude Code plugin

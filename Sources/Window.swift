@@ -871,7 +871,7 @@ struct SeenSettingsSection: View {
         } header: {
             Text("What Point sees")
         } footer: {
-            Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No window titles, no keys, nothing from your screen. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Ask from the menu bar: What do you see?")
+            Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No window titles, no keys, nothing from your screen. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Menu bar: What do you see? also reads your last two weeks of captures through Claude Code, with or without this log.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear(perform: refresh)

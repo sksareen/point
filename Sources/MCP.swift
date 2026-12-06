@@ -75,9 +75,10 @@ enum PointMCP {
             "label": ["type": "string", "maxLength": 28],
             "seconds": ["type": "number", "minimum": 1, "maximum": 30]]]],
         ["name": "point_seen",
-         "description": "What Point's activity log says about how long the user stays in one app: typical stay, longest stay, share of time in blocks of 30 minutes or more, switches per hour. Only works if the user has turned the log on. Glances at another app under a minute are folded into the surrounding stay; time away from the keyboard isn't counted. Pair it with the user's captures (what they said, and when) to say how long they stay on one subject.",
+         "description": "How long the user stays on one thing, as Point sees it. by_subject_14_days: from what they said in their captures (typical stretch on one subject, longest, how often they return to an earlier subject). by_app: from the activity log, only if the user has turned it on (typical stay in one app, longest, share of time in blocks of 30 minutes or more, switches per hour; glances under a minute are folded in, time away from the keyboard isn't counted).",
          "inputSchema": ["type": "object", "properties": [
-            "days": ["type": "integer", "minimum": 1, "maximum": 90, "description": "1 = today. Default 7."],
+            "days": ["type": "integer", "minimum": 1, "maximum": 90, "description": "For by_app. 1 = today. Default 7."],
+            "read": ["type": "boolean", "description": "Label captures made since the last reading before answering. Slow (up to a minute or two)."],
             "stays": ["type": "boolean", "description": "Also return the list of stays (app, start, end as Unix seconds), latest 500."]]]],
         ["name": "point_say",
          "description": "Say something to the user: the words show beside the companion dot, by their cursor, for a few seconds.",

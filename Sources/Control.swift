@@ -159,13 +159,24 @@ enum AgentControl {
             return ["ok": true]
 
         case "seen":
-            guard StayLog.enabled else { throw Failure(description: "The activity log is off. The user turns it on in Settings > What Point sees.") }
-            let days = min(90, max(1, (a["days"] as? NSNumber)?.intValue ?? 7))
-            let stats = onMain { StayLog.stats(days: days) }
-            var out = stats.json
-            out["ok"] = true; out["days_asked"] = days
-            if a["stays"] as? Bool == true {
-                out["stay_list"] = stats.stays.suffix(500).map { ["app": $0.app, "start": $0.start, "end": $0.end] }
+            var out: [String: Any] = ["ok": true]
+            // By subject, from the user's captures. "read" labels any new captures first (slow: it runs Claude Code).
+            if a["read"] as? Bool == true {
+                do { out["by_subject_14_days"] = try SubjectReading.read().json }
+                catch { throw Failure(description: error.localizedDescription) }
+            } else if let subjects = SubjectReading.cachedStats() {
+                out["by_subject_14_days"] = subjects.json
+            }
+            // By app, from the activity log, if the user has turned it on.
+            if StayLog.enabled {
+                let days = min(90, max(1, (a["days"] as? NSNumber)?.intValue ?? 7))
+                let stats = onMain { StayLog.stats(days: days) }
+                out["by_app"] = stats.json; out["days_asked"] = days
+                if a["stays"] as? Bool == true {
+                    out["stay_list"] = stats.stays.suffix(500).map { ["app": $0.app, "start": $0.start, "end": $0.end] }
+                }
+            } else {
+                out["by_app"] = "The activity log is off. The user turns it on in Settings > What Point sees."
             }
             return out
 

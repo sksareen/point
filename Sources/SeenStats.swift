@@ -73,3 +73,71 @@ struct SeenStats {
          "longest": longest.map { ["app": $0.app, "minutes": $0.seconds / 60, "start": $0.start] as [String: Any] } ?? NSNull()]
     }
 }
+
+/// One thing you said, when, and the subject it was about (labelled by reading your captures).
+struct Said: Equatable {
+    var time: Int        // seconds since 1970
+    var subject: String
+}
+
+/// How long you stay on one subject, judged by what you said. A stretch is a run of captures on
+/// the same subject; it lasts until the first capture about something else. A break of 30
+/// minutes ends the sitting, and the stretch with it.
+struct SubjectStats {
+    static let sittingGap = 1800
+
+    struct Stretch: Equatable { var subject: String; var start: Int; var seconds: Int; var captures: Int }
+
+    var stretches: [Stretch] = []   // those with a known length
+    var typical = 0
+    var longest: Stretch?
+    var subjects = 0
+    var returns = 0                 // times you came back to a subject you'd left, within a sitting
+    var captures = 0
+
+    init(_ said: [Said]) {
+        let all = said.sorted { $0.time < $1.time }
+        captures = all.count
+        subjects = Set(all.map { $0.subject.lowercased() }).count
+        var sitting: [Said] = []
+        func close() {
+            guard !sitting.isEmpty else { return }
+            var seen = Set<String>()
+            var i = 0
+            while i < sitting.count {
+                var j = i
+                while j + 1 < sitting.count, sitting[j + 1].subject.lowercased() == sitting[i].subject.lowercased() { j += 1 }
+                let key = sitting[i].subject.lowercased()
+                if !seen.insert(key).inserted { returns += 1 }
+                // Until the next capture on something else; the last run of a sitting ends at its last capture.
+                let end = j + 1 < sitting.count ? sitting[j + 1].time : sitting[j].time
+                if end > sitting[i].time {
+                    stretches.append(Stretch(subject: sitting[i].subject, start: sitting[i].time, seconds: end - sitting[i].time, captures: j - i + 1))
+                }
+                i = j + 1
+            }
+            sitting = []
+        }
+        for s in all {
+            if let last = sitting.last, s.time - last.time > Self.sittingGap { close() }
+            sitting.append(s)
+        }
+        close()
+        let lengths = stretches.map(\.seconds).sorted()
+        if !lengths.isEmpty { typical = lengths[(lengths.count - 1) / 2] }
+        longest = stretches.max { $0.seconds < $1.seconds }
+    }
+
+    func sentence(period: String) -> String {
+        guard let longest, stretches.count >= 5 else { return "You haven't said enough \(period) for me to tell what you stay on." }
+        var s = "From what you said \(period): about \(SeenStats.span(typical)) on one subject before you move. Longest: \(SeenStats.span(longest.seconds)) on \(longest.subject)."
+        if returns > 0 { s += " \(subjects) subjects, and you came back to an earlier one \(returns) time\(returns == 1 ? "" : "s")." }
+        return s
+    }
+
+    var json: [String: Any] {
+        ["captures": captures, "subjects": subjects, "returns_to_earlier_subject": returns,
+         "stretches": stretches.count, "typical_stretch_seconds": typical,
+         "longest": longest.map { ["subject": $0.subject, "minutes": $0.seconds / 60, "start": $0.start, "captures": $0.captures] as [String: Any] } ?? NSNull()]
+    }
+}
