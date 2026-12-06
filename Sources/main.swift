@@ -154,6 +154,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         Retention.sweepNow()
         AgentControl.startServer()
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
+        StayLog.shared.apply()
         OnboardingController.noteLaunch()
         AppPresence.installMainMenu()
         CompanionDot.shared.apply()
@@ -179,6 +180,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AudioMute.restore()
+        StayLog.shared.flush()
     }
 
     private func setupMenuBar() {
@@ -210,6 +212,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(timerMenuItem())
         menu.addItem(FocusMenu.shared.item())
+        let seen = NSMenuItem(title: "What do you see?", action: #selector(whatDoYouSee), keyEquivalent: "")
+        seen.target = self
+        menu.addItem(seen)
         let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
         reflect.target = self
         menu.addItem(reflect)
@@ -314,6 +319,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func startTimer(_ sender: NSMenuItem) { Countdown.shared.start(minutes: sender.tag) }
     @objc func cancelTimer() { Countdown.shared.cancel() }
+    @objc func whatDoYouSee() { StayLog.tell() }
     // Let the menu finish closing before the alert takes over.
     @objc func customTimer() { DispatchQueue.main.async { Countdown.askCustom() } }
 

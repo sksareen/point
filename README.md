@@ -28,6 +28,7 @@ Also in 0.1.6:
 - **Clean-up.** Point can move old recordings or captures to the Trash after a number of days. Off by default; *Settings → Storage*.
 - **Timer and stopwatch.** Menu bar icon → *Timer*. The menu bar shows the time left; your own lengths go in *Settings → Timer*.
 - **Focus sessions (experimental).** Menu bar icon → *Focus*, or right-click a list item in the sticky → *Focus on this for…*. It's a timer that Point watches: the first app you type in becomes the task app, and if you leave it for a few minutes the dot asks you back (your task's words, then a bounce, then it flies to the app's window). In the app but not typing for a while gets one quiet line. No input at all gets nothing. Both waits are set in *Settings → Focus*; answer a nudge from the Focus menu (*Give me 10 minutes*, *this app counts too*, *Done*, *Stop watching*).
+- **What do you see? (experimental).** Turn on *Settings → What Point sees → Keep an activity log* and Point notes which app is in front and for how long (name and times only, on your Mac). Menu bar icon → *What do you see?* and the dot tells you how long you usually stay in one app, your longest stretch, and how much of your time is in blocks of 30 minutes or more.
 - **Reflect, in the app.** Menu bar icon → *Reflect…* finds what you keep telling your agents and lets you tick what to keep.
 
 ## Experimental: the companion dot
@@ -100,6 +101,7 @@ Off by default: **Settings → AI agents → Let agents control Point**. With it
 | `point_open` | Open Captures, Settings or the sticky pad, or close them |
 | `point_window_screenshot` | A picture of Point's own window (never the rest of your screen) |
 | `point_set` | Dot on/off, mute while talking, mark style, timer lengths |
+| `point_seen` | What the activity log says: typical stay, longest stretch, switches per hour (only if the user turned the log on) |
 | `point_timer` | Start a timer (optionally named), cancel it, run the stopwatch |
 | `point_transcribe` | Run an audio file through dictation and your replacements |
 | `point_point_at` | Fly the dot to a spot on screen with a short label |
@@ -178,6 +180,8 @@ Sources/
   Sticky.swift        the sticky pad and its List tab
   Companion.swift     the companion dot: follow, timer ring, messages, nudges
   Countdown.swift     timer and stopwatch
+  Seen.swift          the activity log (which app, how long) and "What do you see?"
+  SeenStats.swift     what the log says about your stretches (no AppKit, testable)
   Focus.swift         focus sessions: watches the front app and typing, nudges through the dot
   FocusBrain.swift    when to nudge (no AppKit, testable)
   Microphone.swift    which mic Point listens to

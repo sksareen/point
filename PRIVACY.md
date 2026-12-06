@@ -40,6 +40,8 @@ A connected agent can ask Point for your latest capture: what you said, the app 
 
 **Focus sessions** (only while one you started is running): Point checks every few seconds which app is in front and how long it has been since you last pressed a key or moved the mouse. macOS gives Point those as a name and a number of seconds. Point does not see which keys you press, what you type, window titles, or what is on your screen for this. It keeps the app's name and the clocks in memory until the session ends, and writes nothing to disk: no history, no counts, no report. Nothing is sent anywhere. When no session is running, none of this runs.
 
+**The activity log** (off unless you turn it on in Settings → What Point sees): Point notes which app is in front and for how long. Each stay is one line in `stays.jsonl` in Point's folder: the app's name, when you arrived, when you left. No window titles, no keys, nothing from your screen. Time away from the keyboard isn't counted. Lines older than 90 days are removed, and Settings has a button that deletes the file. Nothing is sent anywhere. With agent control on, a connected agent can read the log's summary and the list of stays.
+
 **The sticky pad's List tab** shows `list.md` from Point's folder if another tool put one there. Point reads and edits that file and nothing else.
 
 ## The Claude Code plugin

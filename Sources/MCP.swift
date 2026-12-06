@@ -74,6 +74,11 @@ enum PointMCP {
             "x": ["type": "number"], "y": ["type": "number"],
             "label": ["type": "string", "maxLength": 28],
             "seconds": ["type": "number", "minimum": 1, "maximum": 30]]]],
+        ["name": "point_seen",
+         "description": "What Point's activity log says about how long the user stays in one app: typical stay, longest stay, share of time in blocks of 30 minutes or more, switches per hour. Only works if the user has turned the log on. Glances at another app under a minute are folded into the surrounding stay; time away from the keyboard isn't counted. Pair it with the user's captures (what they said, and when) to say how long they stay on one subject.",
+         "inputSchema": ["type": "object", "properties": [
+            "days": ["type": "integer", "minimum": 1, "maximum": 90, "description": "1 = today. Default 7."],
+            "stays": ["type": "boolean", "description": "Also return the list of stays (app, start, end as Unix seconds), latest 500."]]]],
         ["name": "point_say",
          "description": "Say something to the user: the words show beside the companion dot, by their cursor, for a few seconds.",
          "inputSchema": ["type": "object", "required": ["text"], "properties": [

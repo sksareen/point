@@ -561,6 +561,8 @@ struct SettingsView: View {
 
             FocusSettingsSection()
 
+            SeenSettingsSection()
+
             AgentsSettingsSection()
 
             AgentControlSection()
@@ -841,6 +843,41 @@ struct FocusSettingsSection: View {
             Text("Start a focus session from the menu bar (Focus) or by right-clicking a list item in the sticky. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+struct SeenSettingsSection: View {
+    @State private var on = StayLog.enabled
+    @State private var summary = ""
+    @State private var confirmDelete = false
+
+    private func refresh() {
+        summary = on ? StayLog.stats(days: 7).sentence(period: "this week") : ""
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Keep an activity log", isOn: $on)
+                .onChange(of: on) { _, new in StayLog.enabled = new; refresh() }
+            if on {
+                Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                LabeledContent("The log") {
+                    HStack {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([StayLog.url]) }
+                        Button("Delete…") { confirmDelete = true }
+                    }
+                }
+            }
+        } header: {
+            Text("What Point sees")
+        } footer: {
+            Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No window titles, no keys, nothing from your screen. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Ask from the menu bar: What do you see?")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear(perform: refresh)
+        .confirmationDialog("Delete the activity log?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { StayLog.shared.deleteAll(); refresh() }
+        } message: { Text("This removes every stay Point has noted. It can't be undone.") }
     }
 }
 

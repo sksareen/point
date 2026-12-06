@@ -158,6 +158,17 @@ enum AgentControl {
             onMain { CompanionDot.shared.nudge(text, app: app) }
             return ["ok": true]
 
+        case "seen":
+            guard StayLog.enabled else { throw Failure(description: "The activity log is off. The user turns it on in Settings > What Point sees.") }
+            let days = min(90, max(1, (a["days"] as? NSNumber)?.intValue ?? 7))
+            let stats = onMain { StayLog.stats(days: days) }
+            var out = stats.json
+            out["ok"] = true; out["days_asked"] = days
+            if a["stays"] as? Bool == true {
+                out["stay_list"] = stats.stays.suffix(500).map { ["app": $0.app, "start": $0.start, "end": $0.end] }
+            }
+            return out
+
         case "say":
             let text = String((a["text"] as? String ?? "").prefix(140))
             guard !text.isEmpty else { throw Failure(description: "text is required") }
