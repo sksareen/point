@@ -27,6 +27,7 @@ Also in 0.1.6:
 - **Fix it once.** Correct a transcript in Captures and Point learns the swap ("Valenor" → "Valinor") and applies it from then on. The list is in *Settings → Replacements*.
 - **Clean-up.** Point can move old recordings or captures to the Trash after a number of days. Off by default; *Settings → Storage*.
 - **Timer and stopwatch.** Menu bar icon → *Timer*. The menu bar shows the time left; your own lengths go in *Settings → Timer*.
+- **Focus sessions (experimental).** Menu bar icon → *Focus*, or right-click a list item in the sticky → *Focus on this for…*. It's a timer that Point watches: the first app you type in becomes the task app, and if you leave it for a few minutes the dot asks you back (your task's words, then a bounce, then it flies to the app's window). In the app but not typing for a while gets one quiet line. No input at all gets nothing. Both waits are set in *Settings → Focus*; answer a nudge from the Focus menu (*Give me 10 minutes*, *this app counts too*, *Done*, *Stop watching*).
 - **Reflect, in the app.** Menu bar icon → *Reflect…* finds what you keep telling your agents and lets you tick what to keep.
 
 ## Experimental: the companion dot
@@ -177,6 +178,9 @@ Sources/
   Sticky.swift        the sticky pad and its List tab
   Companion.swift     the companion dot: follow, timer ring, messages, nudges
   Countdown.swift     timer and stopwatch
+  Focus.swift         focus sessions: watches the front app and typing, nudges through the dot
+  FocusBrain.swift    when to nudge (no AppKit, testable)
+  Microphone.swift    which mic Point listens to
   Control.swift       agent control: the socket, its commands, `--nudge`
   MCP.swift           `Point --mcp`: last_capture and the control tools
   Reflect.swift       Reflect: find what you repeat, save approved traits

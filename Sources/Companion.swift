@@ -257,7 +257,7 @@ final class CompanionDot {
         updateBeacon()
     }
 
-    private func bounce() {
+    func bounce() {
         guard let dot else { return }
         let a = CAKeyframeAnimation(keyPath: "transform.scale")
         a.values = [1, 1.9, 0.85, 1.4, 0.95, 1]

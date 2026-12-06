@@ -221,6 +221,18 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             remind.submenu = sub
             menu.addItem(.separator())
             menu.addItem(remind)
+            // Focus on this for… : the same timer, but Point watches and the dot brings you back if you drift.
+            let focus = NSMenuItem(title: "Focus on this for…", action: nil, keyEquivalent: "")
+            let focusSub = NSMenu()
+            for m in Countdown.presets {
+                let item = NSMenuItem(title: Countdown.menuTitle(minutes: m), action: #selector(focusOn(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = m
+                item.representedObject = text
+                focusSub.addItem(item)
+            }
+            focus.submenu = focusSub
+            menu.addItem(focus)
         }
         menu.addItem(.separator())
         let del = NSMenuItem(title: "Delete", action: #selector(menuEdit(_:)), keyEquivalent: "")
@@ -321,6 +333,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         } else {
             DispatchQueue.main.async { Countdown.askCustom(label: text) }
         }
+    }
+
+    @objc private func focusOn(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        FocusSession.shared.start(label: text, minutes: sender.tag)
     }
 
     /// The item's words, without its box.

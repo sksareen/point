@@ -559,6 +559,8 @@ struct SettingsView: View {
 
             TimerSettingsSection()
 
+            FocusSettingsSection()
+
             AgentsSettingsSection()
 
             AgentControlSection()
@@ -806,6 +808,37 @@ struct TimerSettingsSection: View {
             Text("Timer")
         } footer: {
             Text("Minutes, separated by commas. Press Return or Save. These show in the menu bar under Timer, with Custom… and the stopwatch.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct FocusSettingsSection: View {
+    @State private var away = FocusSession.awaySeconds
+    @State private var stalled = FocusSession.stalledSeconds
+
+    private func options(_ minutes: [Int], current: Int) -> [Int] {
+        Array(Set(minutes.map { $0 * 60 } + [current])).sorted()
+    }
+    private func title(_ seconds: Int) -> String {
+        seconds % 60 == 0 ? Countdown.menuTitle(minutes: seconds / 60) : "\(seconds) seconds"
+    }
+
+    var body: some View {
+        Section {
+            Picker("Nudge when away from the task app for", selection: $away) {
+                ForEach(options([1, 2, 3, 5, 10, 15], current: away), id: \.self) { Text(title($0)).tag($0) }
+            }
+            .onChange(of: away) { _, new in FocusSession.awaySeconds = new }
+            Picker("Nudge when not typing in it for", selection: $stalled) {
+                Text("Never").tag(0)
+                ForEach(options([2, 3, 5, 8, 10, 15, 20], current: stalled).filter { $0 > 0 }, id: \.self) { Text(title($0)).tag($0) }
+            }
+            .onChange(of: stalled) { _, new in FocusSession.stalledSeconds = new }
+        } header: {
+            Text("Focus")
+        } footer: {
+            Text("Start a focus session from the menu bar (Focus) or by right-clicking a list item in the sticky. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

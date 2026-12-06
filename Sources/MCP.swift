@@ -62,7 +62,8 @@ enum PointMCP {
          "inputSchema": ["type": "object", "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["start", "cancel", "stopwatch_start", "stopwatch_stop"]],
             "minutes": ["type": "integer", "minimum": 1, "maximum": 1440],
-            "label": ["type": "string", "description": "What the timer is for; shown on the dot and when it ends"]]]],
+            "label": ["type": "string", "description": "What the timer is for; shown on the dot and when it ends"],
+            "focus": ["type": "boolean", "description": "With start: a focus session. Point watches which app is in front and whether the user is typing, and the dot nudges them back if they drift."]]]],
         ["name": "point_transcribe",
          "description": "Run a saved audio file (e.g. a capture's .wav) through Point's dictation as if the user had spoken it. Returns what the engine heard and what Point would paste after replacements. Pastes nothing. Use it to test transcription changes.",
          "inputSchema": ["type": "object", "required": ["path"], "properties": [

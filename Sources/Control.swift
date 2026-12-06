@@ -129,7 +129,8 @@ enum AgentControl {
                 case "start":
                     guard let m = (a["minutes"] as? NSNumber)?.intValue, (1...1440).contains(m) else {
                         throw Failure(description: "minutes must be 1–1440") }
-                    c.start(minutes: m, label: a["label"] as? String)
+                    if a["focus"] as? Bool == true { FocusSession.shared.start(label: a["label"] as? String, minutes: m) }
+                    else { c.start(minutes: m, label: a["label"] as? String) }
                 case "cancel": c.cancel()
                 case "stopwatch_start": c.startStopwatch()
                 case "stopwatch_stop": c.stopStopwatch()
@@ -202,7 +203,9 @@ enum AgentControl {
     private static func timerState() -> [String: Any] {
         let c = Countdown.shared
         return ["running": c.running, "mode": c.isStopwatch ? "stopwatch" : (c.running ? "timer" : "none"),
-                "display": c.running ? c.displayText : "", "label": c.label ?? "", "presets": Countdown.presets]
+                "display": c.running ? c.displayText : "", "label": c.label ?? "", "presets": Countdown.presets,
+                "focus": ["active": FocusSession.shared.active, "watching": FocusSession.shared.watching,
+                          "apps": FocusSession.shared.taskAppNames]]
     }
 
     private static func state() -> [String: Any] {

@@ -209,6 +209,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshTimerLabels()
         }
         menu.addItem(timerMenuItem())
+        menu.addItem(FocusMenu.shared.item())
         let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
         reflect.target = self
         menu.addItem(reflect)
