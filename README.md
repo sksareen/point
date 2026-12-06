@@ -79,7 +79,7 @@ Each agent gets one tool, `last_capture`: your words, the app you were in, and t
 
 ## Claude Code plugin
 
-Point works in Claude Code with nothing extra: it pastes your words and the screenshot's path. The plugin adds three things on top.
+Point works in Claude Code with nothing extra: it pastes your words and the screenshot's path. The plugin adds four things on top.
 
 ```
 /plugin install point --marketplace sksareen/point
@@ -88,6 +88,7 @@ Point works in Claude Code with nothing extra: it pastes your words and the scre
 - **Claude reads captures properly.** It opens the screenshot first, treats your red loop or rectangle as "this", and allows for dictation mishearings.
 - **`/point:last`** pulls in your most recent capture without pasting. Circle something in any app, switch to Claude Code, and type `/point:last fix this`. `/point:last 3` reads the last three.
 - **`/point:reflect`** reads back over your captures and finds what you keep having to tell your agents ("make it smaller", "no emojis"). It proposes a few standing preferences with the quotes they came from, and saves the ones you approve to `traits.md`. An early experiment: see [docs/daemon.md](docs/daemon.md).
+- **`/point:focus`** answers "how long do I focus on something?" from the times and words of your captures: how long you stay on one subject, when, and what ends it. Also an experiment, and it says what it can't see.
 
 On Claude Code older than 2.1.275, run `/plugin marketplace add sksareen/point` and then `/plugin install point@point-mac`.
 
@@ -135,7 +136,7 @@ Sources/
   SauronHook.swift    optional: logs screenshots to Sauron if it's installed
 ```
 
-`plugin/` is the Claude Code plugin (three skills); `.claude-plugin/marketplace.json` lists it.
+`plugin/` is the Claude Code plugin (four skills); `.claude-plugin/marketplace.json` lists it.
 
 The speech engine sits behind the `Transcriber` protocol, so swapping in whisper.cpp or Parakeet is one new file.
 

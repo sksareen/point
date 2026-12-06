@@ -156,7 +156,32 @@ In order. Each is useful alone, and the first two need no Clicky code and no new
 4. **Point back.** Bring-your-own-key vision loop with `[POINT:...]`, after a bench run says
    the coordinates are good enough.
 
+## First question: how long do I focus on something?
+
+Built as `/point:focus` (`plugin/skills/focus/`), not yet run on real captures.
+
+**What Point can answer today.** Each capture has a time, an app, and words. Group captures that
+follow each other closely and read what was said, and you get threads: how long you keep asking
+about one subject before you move on, what time of day the long ones happen, and what ends them.
+
+**What it can't.** Point only exists at the moments you speak. The time between two captures is
+blank: forty minutes of reading looks the same as leaving the room. So this measures how long you
+stay on a subject while working with an agent, and it is a lower bound, not attention.
+
+**What would make it a real answer.** Two things macOS gives without any new permission:
+
+- which app is in front, and when that changes (`NSWorkspace.didActivateApplicationNotification`);
+- seconds since the last key or mouse event (`CGEventSource.secondsSinceLastEventType`).
+
+A log of those two, kept locally, fills in the blanks between captures: unbroken time in one app,
+how often you leave and how fast you come back, and real breaks. It records no content, only app
+names and times. It is also a change in what Point is: today it acts only while you hold the key,
+and this would run all day. That needs to be opt-in and stated on the privacy page. Sauron, where
+installed, may already hold this.
+
 ## Open decisions
+
+- Whether Point may keep an all-day log of the front app and idle time (see above).
 
 - Name.
 - Whether this is Point itself growing a character, or a second app that reads Point's captures.
