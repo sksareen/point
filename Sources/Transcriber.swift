@@ -99,6 +99,7 @@ final class AppleTranscriber: Transcriber {
         }
         let file = recordFile
 
+        Microphone.apply(to: engine)
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
         guard let converter = AVAudioConverter(from: inFormat, to: target) else { return }

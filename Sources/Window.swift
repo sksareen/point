@@ -492,6 +492,9 @@ struct SettingsView: View {
     @State private var markStyle = MarkStyle.current
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var muteWhileTalking = AudioMute.enabled
+    @State private var micUID = Microphone.chosenUID ?? ""
+    @State private var mics = Microphone.inputs()
+    @State private var defaultMic = Microphone.defaultName
     @State private var keepAudio = Retention.get(Retention.audioKey)
     @State private var keepCaptures = Retention.get(Retention.captureKey)
     @State private var replacements = ""
@@ -533,6 +536,15 @@ struct SettingsView: View {
                     .onChange(of: launchAtLogin) { _, want in
                         if want != LoginItem.isEnabled { launchAtLogin = LoginItem.toggle() }
                     }
+                Picker("Microphone", selection: $micUID) {
+                    Text("Same as the Mac" + (defaultMic.map { " (\($0))" } ?? "")).tag("")
+                    ForEach(mics) { Text($0.name).tag($0.uid) }
+                    if !micUID.isEmpty, !mics.contains(where: { $0.uid == micUID }) {
+                        Text("Not connected" + (defaultMic.map { ", using \($0)" } ?? "")).tag(micUID)
+                    }
+                }
+                .onChange(of: micUID) { _, new in Microphone.chosenUID = new }
+                .onAppear { mics = Microphone.inputs(); defaultMic = Microphone.defaultName }
                 Toggle("Mute other audio while talking", isOn: $muteWhileTalking)
                     .onChange(of: muteWhileTalking) { _, on in AudioMute.enabled = on }
                 LabeledContent("Welcome walkthrough") {
