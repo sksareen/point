@@ -82,7 +82,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         listTimer?.invalidate()
         listTimer = nil
         if list {
-            hint.stringValue = "⇧⇥ note · click to tick · right-click for more"
+            hint.stringValue = "⇧⇥ note · ⌘N add · click to tick · right-click for more"
             reloadList(force: true)
             // Cheap check of the file's date while the list is on screen, so updates show up live.
             listTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.reloadList(force: false) }
@@ -100,7 +100,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         listView.textStorage?.setAttributedString(Self.render(text))
         listView.scroll(NSPoint(x: 0, y: scrollY))
         if let stamp {
-            hint.stringValue = "⇧⇥ note · click to tick · right-click for more · \(stamp.formatted(date: .omitted, time: .shortened))"
+            hint.stringValue = "⇧⇥ note · ⌘N add · click to tick · right-click for more · \(stamp.formatted(date: .omitted, time: .shortened))"
         }
     }
 
@@ -179,6 +179,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private func listMenu(for index: Int) -> NSMenu {
         let menu = NSMenu()
         let state = currentState(index)
+        menu.addItem(addMenuItem(near: index))
         let edit = NSMenuItem(title: "Edit…", action: #selector(editText(_:)), keyEquivalent: "")
         edit.target = self
         edit.tag = index
@@ -227,6 +228,55 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         del.representedObject = [index, "delete"] as [Any]
         menu.addItem(del)
         return menu
+    }
+
+    private func addMenuItem(near index: Int?) -> NSMenuItem {
+        let add = NSMenuItem(title: "Add item…", action: #selector(addItem(_:)), keyEquivalent: "")
+        add.target = self
+        add.tag = index ?? -1
+        return add
+    }
+
+    /// ⌘N, or Add item… in the right-click menu. The new item joins the section that was
+    /// clicked (the top one otherwise), after its last open item.
+    @objc private func addItem(_ sender: Any?) {
+        let near = (sender as? NSMenuItem).map(\.tag).flatMap { $0 >= 0 ? $0 : nil }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let alert = NSAlert()
+            alert.messageText = "New item"
+            alert.addButton(withTitle: "Add")
+            alert.addButton(withTitle: "Cancel")
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            NSApp.activate(ignoringOtherApps: true)
+            let ok = alert.runModal() == .alertFirstButtonReturn
+            let new = field.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+            if ok, !new.isEmpty { self.insertItem(new, near: near) }
+            self.panel?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func insertItem(_ new: String, near: Int?) {
+        let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+        var lines = text.components(separatedBy: "\n")
+        let isHead = { (l: String) in l.hasPrefix("## ") }
+        // The section: from the heading above the clicked line (or the first heading) to the next heading.
+        let start = near.flatMap { n in lines.indices.contains(n) ? lines[...n].lastIndex(where: isHead) : nil }
+            ?? lines.firstIndex(where: isHead)
+        var at = lines.count
+        if let start {
+            let end = lines[(start + 1)...].firstIndex(where: isHead) ?? lines.count
+            let lastOpen = lines[start..<end].lastIndex { $0.trimmingCharacters(in: .whitespaces).hasPrefix("- [ ] ") }
+            at = (lastOpen ?? start) + 1
+        } else {
+            while at > 0, lines[at - 1].trimmingCharacters(in: .whitespaces).isEmpty { at -= 1 }
+        }
+        lines.insert("- [ ] \(new)", at: at)
+        do { try lines.joined(separator: "\n").write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+        catch { NSLog("Point: list edit failed: \(error)"); return }
+        reloadList(force: true)
     }
 
     /// Fix an item's words (e.g. misread from a photo). The box and its state stay as they are.
@@ -354,6 +404,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         p.onEscape = { [weak self] in self?.hide() }
         p.onToggleDone = { [weak self] in self?.toggleDone() }
         p.onShiftTab = { [weak self] in self?.switchTab() }
+        p.onNew = { [weak self] in
+            guard let self, self.showingList else { return false }
+            self.addItem(nil); return true
+        }
 
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         bg.autoresizingMask = [.width, .height]
@@ -420,7 +474,13 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             guard let self else { return }
             self.editListItem(i, to: self.currentState(i) == .open ? .done : .open)
         }
-        lv.onMenu = { [weak self] i in self?.listMenu(for: i) }
+        lv.onMenu = { [weak self] i in
+            guard let self else { return nil }
+            if let i { return self.listMenu(for: i) }
+            let menu = NSMenu()
+            menu.addItem(self.addMenuItem(near: nil))
+            return menu
+        }
         lv.autoresizingMask = [.width]
         lv.isEditable = false
         lv.isSelectable = true
@@ -447,7 +507,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         self.hint = hint
         hint.font = NSFont.systemFont(ofSize: 10)
         hint.textColor = .quaternaryLabelColor
-        hint.frame = NSRect(x: 18, y: 12, width: 300, height: 13)
+        hint.frame = NSRect(x: 18, y: 12, width: 400, height: 13)
         hint.autoresizingMask = [.maxYMargin]
         bg.addSubview(hint)
 
@@ -576,7 +636,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 final class ListTextView: NSTextView {
     static let lineKey = NSAttributedString.Key("pointListLine")
     var onTick: ((Int) -> Void)?
-    var onMenu: ((Int) -> NSMenu?)?
+    var onMenu: ((Int?) -> NSMenu?)?
 
     private func line(at event: NSEvent) -> Int? {
         let p = convert(event.locationInWindow, from: nil)
@@ -595,8 +655,7 @@ final class ListTextView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        if let i = line(at: event), let m = onMenu?(i) { return m }
-        return super.menu(for: event)
+        return onMenu?(line(at: event)) ?? super.menu(for: event)
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
@@ -606,6 +665,7 @@ final class StickyPanel: NSPanel {
     var onEscape: (() -> Void)?
     var onToggleDone: (() -> Void)?
     var onShiftTab: (() -> Void)?
+    var onNew: (() -> Bool)?
 
     override func sendEvent(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -626,6 +686,7 @@ final class StickyPanel: NSPanel {
         else { return super.performKeyEquivalent(with: event) }
         let shift = flags.contains(.shift)
         if key == "l" && !shift { onToggleDone?(); return true }
+        if key == "n" && !shift, onNew?() == true { return true }
         let action: Selector?
         switch key {
         case "v": action = #selector(NSText.paste(_:))
