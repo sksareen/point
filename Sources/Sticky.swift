@@ -337,7 +337,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     @objc private func focusOn(_ sender: NSMenuItem) {
         guard let text = sender.representedObject as? String else { return }
-        FocusSession.shared.start(label: text, minutes: sender.tag)
+        FocusSession.shared.start(label: text, minutes: sender.tag, fromList: true)
     }
 
     /// The item's words, without its box.

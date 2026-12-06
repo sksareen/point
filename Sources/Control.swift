@@ -167,6 +167,7 @@ enum AgentControl {
             } else if let subjects = SubjectReading.cachedStats() {
                 out["by_subject_14_days"] = subjects.json
             }
+            out["focus_sessions"] = FocusSession.sessions(last: 30)
             // By app, from the activity log, if the user has turned it on.
             if StayLog.enabled {
                 let days = min(90, max(1, (a["days"] as? NSNumber)?.intValue ?? 7))
@@ -227,7 +228,8 @@ enum AgentControl {
         return ["running": c.running, "mode": c.isStopwatch ? "stopwatch" : (c.running ? "timer" : "none"),
                 "display": c.running ? c.displayText : "", "label": c.label ?? "", "presets": Countdown.presets,
                 "focus": ["active": FocusSession.shared.active, "watching": FocusSession.shared.watching,
-                          "apps": FocusSession.shared.taskAppNames]]
+                          "apps": FocusSession.shared.taskAppNames,
+                          "on_task": FocusSession.shared.liveShare ?? ""]]
     }
 
     private static func state() -> [String: Any] {

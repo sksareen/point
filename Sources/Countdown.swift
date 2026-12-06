@@ -34,7 +34,11 @@ final class Countdown {
     /// What the dot and menu show: time left, or time elapsed.
     var displayText: String { isStopwatch ? Self.format(elapsed, roundUp: false) : Self.format(remaining) }
     /// The dot's resting label: "Stretch · 7:42", or just the time.
-    var labeledText: String { label.map { "\($0) · \(displayText)" } ?? displayText }
+    var labeledText: String {
+        let time = label.map { "\($0) · \(displayText)" } ?? displayText
+        // In a focus session: how much of it has been on the task so far.
+        return FocusSession.shared.liveShare.map { "\(time) · \($0)" } ?? time
+    }
 
     /// The menu's lengths in minutes, from Settings, e.g. "5, 10, 25".
     static var presets: [Int] {
@@ -100,9 +104,13 @@ final class Countdown {
         if !isStopwatch && remaining <= 0 { finish() } else { changedNow() }
     }
 
+    /// When the last timer ran out (as opposed to being cancelled or replaced).
+    private(set) var finishedAt: Date?
+
     private func finish() {
         let what = label
         stop()
+        finishedAt = Date()
         NSSound(named: "Glass")?.play()
         showToast(what.map { "\($0), now" } ?? "Timer done")
         CompanionDot.shared.flashTimerDone()
