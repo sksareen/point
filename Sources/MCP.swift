@@ -46,9 +46,9 @@ enum PointMCP {
          "description": "Point's current state: version and build, whether it's listening, the dot, timer or stopwatch, settings, open windows, recent crash reports. Use it to check a change took effect.",
          "inputSchema": ["type": "object", "properties": [String: Any]()]],
         ["name": "point_open",
-         "description": "Open a Point window so you can look at it or test it: captures, settings, sticky (the sticky pad), or close (closes them).",
+         "description": "Open a Point window so you can look at it or test it: captures, settings, sticky (the sticky pad), words (the one-by-one review of misheard words; it starts a Claude Code reading of recent captures), or close (closes them).",
          "inputSchema": ["type": "object", "required": ["what"], "properties": [
-            "what": ["type": "string", "enum": ["captures", "settings", "sticky", "close"]]]]],
+            "what": ["type": "string", "enum": ["captures", "settings", "sticky", "words", "close"]]]]],
         ["name": "point_window_screenshot",
          "description": "A picture of Point's open Captures/Settings window, drawn by Point itself. Open it first with point_open.",
          "inputSchema": ["type": "object", "properties": [String: Any]()]],
@@ -80,6 +80,10 @@ enum PointMCP {
             "days": ["type": "integer", "minimum": 1, "maximum": 90, "description": "For by_app. 1 = today. Default 7."],
             "read": ["type": "boolean", "description": "Label captures made since the last reading before answering. Slow (up to a minute or two)."],
             "stays": ["type": "boolean", "description": "Also return the list of stays (app, start, end as Unix seconds), latest 500."]]]],
+        ["name": "point_score",
+         "description": "How accurate dictation is on the user's own voice. Plays every capture the user has corrected (and still has a recording for) back through the speech engine and scores it against their correction. Returns word error rate for the engine alone, with their replacements applied, and as first heard at the time, plus the words still misheard most. Takes a second or two per clip. Captures the user hasn't corrected aren't scored.",
+         "inputSchema": ["type": "object", "properties": [
+            "limit": ["type": "integer", "minimum": 1, "maximum": 200, "description": "Most recent corrected captures to score. Default 60."]]]],
         ["name": "point_say",
          "description": "Say something to the user: the words show beside the companion dot, by their cursor, for a few seconds.",
          "inputSchema": ["type": "object", "required": ["text"], "properties": [

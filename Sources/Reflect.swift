@@ -250,36 +250,9 @@ enum Reflection {
     /// Runs Claude Code and parses its answer. Call off the main thread. `started` hands back the
     /// process so the caller can cancel it.
     static func read(started: (Process) -> Void) throws -> Result {
-        guard let bin = Agents.claudeBinary else { throw Failure.noClaude }
         let rows = transcripts()
         guard rows.count >= 20 else { throw Failure.tooFew(rows.count) }
-
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: bin)
-        p.arguments = ["-p", "--safe-mode", "--model", "sonnet", "--output-format", "json",
-                       "--no-session-persistence", "--allowedTools", ""]
-        p.currentDirectoryURL = FileManager.default.temporaryDirectory
-        let stdin = Pipe(), stdout = Pipe()
-        p.standardInput = stdin
-        p.standardOutput = stdout
-        p.standardError = Pipe()
-        try p.run()
-        started(p)
-        stdin.fileHandleForWriting.write(prompt(rows, stored: load()).data(using: .utf8)!)
-        try? stdin.fileHandleForWriting.close()
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-
-        guard let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failure.failed(p.terminationStatus == 15 ? "cancelled" : "no answer (exit \(p.terminationStatus))")
-        }
-        if (envelope["is_error"] as? Bool) == true {
-            throw Failure.failed(String(((envelope["result"] as? String) ?? "unknown error").prefix(200)))
-        }
-        var text = (envelope["result"] as? String) ?? ""
-        guard let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b else { throw Failure.unreadable }
-        text = String(text[a...b])
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw Failure.unreadable }
+        let obj = try ask(prompt(rows, stored: load()), started: started)
 
         let proposals: [TraitProposal] = ((obj["traits"] as? [[String: Any]]) ?? []).prefix(5).compactMap { t in
             guard let trait = (t["trait"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !trait.isEmpty else { return nil }
@@ -299,6 +272,38 @@ enum Reflection {
         }
         recordRepeats((obj["repeats"] as? [[String: Any]]) ?? [], traits: load().traits)
         return Result(proposals: proposals, misheard: Array(misheard.prefix(12)), read: rows.count)
+    }
+
+    /// One question to Claude Code on this Mac, answered as a JSON object. Call off the main thread.
+    static func ask(_ prompt: String, started: (Process) -> Void) throws -> [String: Any] {
+        guard let bin = Agents.claudeBinary else { throw Failure.noClaude }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = ["-p", "--safe-mode", "--model", "sonnet", "--output-format", "json",
+                       "--no-session-persistence", "--allowedTools", ""]
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        let stdin = Pipe(), stdout = Pipe()
+        p.standardInput = stdin
+        p.standardOutput = stdout
+        p.standardError = Pipe()
+        try p.run()
+        started(p)
+        stdin.fileHandleForWriting.write(prompt.data(using: .utf8)!)
+        try? stdin.fileHandleForWriting.close()
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+
+        guard let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw Failure.failed(p.terminationStatus == 15 ? "cancelled" : "no answer (exit \(p.terminationStatus))")
+        }
+        if (envelope["is_error"] as? Bool) == true {
+            throw Failure.failed(String(((envelope["result"] as? String) ?? "unknown error").prefix(200)))
+        }
+        var text = (envelope["result"] as? String) ?? ""
+        guard let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b else { throw Failure.unreadable }
+        text = String(text[a...b])
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw Failure.unreadable }
+        return obj
     }
 }
 
@@ -339,7 +344,7 @@ final class ReflectController: NSObject, NSWindowDelegate {
     }
 }
 
-private enum RF {
+enum RF {
     static let bg = Color(red: 0.102, green: 0.129, blue: 0.165)
     static let panel = Color(red: 0.063, green: 0.086, blue: 0.114)
     static let raised = Color(red: 0.145, green: 0.180, blue: 0.224)
@@ -357,10 +362,8 @@ final class ReflectModel: ObservableObject {
     @Published var phase: Phase = .reading
     @Published var proposals: [TraitProposal] = []
     @Published var misheard: [String] = []
-    @Published var fixWords = true
     @Published var read = 0
     @Published var remembered: [String] = []
-    @Published var wordsAdded = 0
     let onClose: () -> Void
     private var process: Process?
     private var run = 0
@@ -401,7 +404,6 @@ final class ReflectModel: ObservableObject {
     func save() {
         do {
             try Reflection.apply(proposals)
-            wordsAdded = fixWords ? Reflection.addReplacements(misheard) : 0
             remembered = Reflection.load().traits
             phase = .saved
         } catch {
@@ -489,14 +491,17 @@ struct ReflectView: View {
             }
             .padding(.top, 14)
             if !model.misheard.isEmpty {
-                Toggle(isOn: $model.fixWords) {
-                    (Text("Also fix \(model.misheard.count) word\(model.misheard.count == 1 ? "" : "s") Point keeps mishearing  ")
-                        + Text(model.misheard.joined(separator: ", ")).foregroundColor(RF.muted))
+                HStack(spacing: 12) {
+                    (Text("Point keeps mishearing \(model.misheard.count) word\(model.misheard.count == 1 ? "" : "s")  ")
+                        + Text(model.misheard.compactMap { Replacements.parse($0).first?.heard }.joined(separator: ", ")).foregroundColor(RF.muted))
                         .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Fix one by one…") {
+                        WordsController.shared.show(seed: model.misheard.compactMap { Replacements.parse($0).first })
+                    }
+                    .buttonStyle(.plain).font(.system(size: 13.5, weight: .bold)).foregroundStyle(RF.loop)
                 }
-                .toggleStyle(.checkbox)
                 .padding(.init(top: 12, leading: 16, bottom: 12, trailing: 16))
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 12).fill(RF.panel))
                 .padding(.top, 10)
             }
@@ -505,10 +510,10 @@ struct ReflectView: View {
                     Text("Unticked ones won't be suggested again.").font(.system(size: 13)).foregroundStyle(RF.muted)
                 }
                 Spacer()
-                if model.proposals.isEmpty && (model.misheard.isEmpty || !model.fixWords) {
+                if model.proposals.isEmpty {
                     Button("Done") { model.onClose() }.buttonStyle(RFPrimary())
                 } else {
-                    Button(model.proposals.isEmpty ? "Fix words" : "Remember \(model.keepCount)") { model.save() }.buttonStyle(RFPrimary())
+                    Button("Remember \(model.keepCount)") { model.save() }.buttonStyle(RFPrimary())
                 }
             }
             .padding(.top, 16)
@@ -541,11 +546,6 @@ struct ReflectView: View {
                         .padding(.vertical, 13)
                         Rectangle().fill(RF.line).frame(height: 1)
                     }
-                    if model.wordsAdded > 0 {
-                        Text("\(model.wordsAdded) replacement\(model.wordsAdded == 1 ? "" : "s") added. See Settings → Replacements.")
-                            .font(.system(size: 13.5)).foregroundStyle(RF.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 16)
-                    }
                 }
             }
             .padding(.top, 16)
@@ -573,7 +573,7 @@ struct ReflectView: View {
     }
 }
 
-private struct RFPrimary: ButtonStyle {
+struct RFPrimary: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
             .padding(.horizontal, 26).frame(minHeight: 44)
@@ -581,7 +581,7 @@ private struct RFPrimary: ButtonStyle {
     }
 }
 
-private struct RFQuiet: ButtonStyle {
+struct RFQuiet: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 15, weight: .medium)).foregroundStyle(RF.ink)
             .padding(.horizontal, 22).frame(minHeight: 44)

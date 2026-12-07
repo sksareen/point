@@ -29,6 +29,7 @@ Also in 0.1.6:
 - **Timer and stopwatch.** Menu bar icon → *Timer*. The menu bar shows the time left; your own lengths go in *Settings → Timer*.
 - **Focus sessions (experimental).** Menu bar icon → *Focus*, or right-click a list item in the sticky → *Focus on this for…*. It's a timer that Point watches: the first app you type in becomes the task app, and if you leave it for a few minutes the dot asks you back (your task's words, then a bounce, then it flies to the app's window). In the app but not typing for a while gets one quiet line. No input at all gets nothing. Both waits are set in *Settings → Focus*; answer a nudge from the Focus menu (*Give me 10 minutes*, *this app counts too*, *Done*, *Stop watching*). While it runs, the dot shows the share of the session spent on task. When the timer ends, the dot says how it went and the Focus menu asks: *Done*, *More time* or *Stopped*. Each session is kept as one line in `focus-sessions.jsonl` (time on task, where you went when you left, how it ended).
 - **What do you see? (experimental).** Menu bar icon → *What do you see?* and the dot tells you how long you stay on one thing. From your captures (read through Claude Code, like Reflect): how long you stay on one subject before moving, your longest stretch, and how often you come back to something you left. With *Settings → What Point sees → Keep an activity log* on (name of the app in front and times only, on your Mac), it also tells you how long you usually stay in one app and how much of your time is in blocks of 30 minutes or more.
+- **Fix misheard words.** Menu bar icon → *Fix misheard words…* finds the words dictation probably got wrong and asks you about each one in turn: you see the sentence, can play the recording, and type what you said. A fix becomes a replacement; "It was right" is remembered so it isn't asked again.
 - **Reflect, in the app.** Menu bar icon → *Reflect…* finds what you keep telling your agents and lets you tick what to keep.
 
 ## Experimental: the companion dot
@@ -104,6 +105,7 @@ Off by default: **Settings → AI agents → Let agents control Point**. With it
 | `point_seen` | What the activity log says: typical stay, longest stretch, switches per hour (only if the user turned the log on) |
 | `point_timer` | Start a timer (optionally named), cancel it, run the stopwatch |
 | `point_transcribe` | Run an audio file through dictation and your replacements |
+| `point_score` | Word error rate on your own voice: replays the captures you corrected through the speech engine |
 | `point_point_at` | Fly the dot to a spot on screen with a short label |
 | `point_say` | Show a few words beside the dot |
 
@@ -168,6 +170,7 @@ Everything lives in `~/Library/Application Support/Point/`:
 - `agent-actions.log`: what agents asked Point to do, if agent control is on
 - `traits.md`: standing preferences you approved in `/point:reflect` (only if you've run it). Plain text; edit or delete it freely.
 - `replacements.txt`: mishearings to swap after transcription, one `heard => right` per line. Corrections in Captures add them; edit it in *Settings → Replacements*.
+- `words-reviewed.txt`: words you told *Fix misheard words* were heard right, so it doesn't ask again. Delete it to be asked again.
 
 ## Layout
 
@@ -188,6 +191,8 @@ Sources/
   Control.swift       agent control: the socket, its commands, `--nudge`
   MCP.swift           `Point --mcp`: last_capture and the control tools
   Reflect.swift       Reflect: find what you repeat, save approved traits
+  Words.swift         Fix misheard words: find them, review one by one
+  Score.swift         Word error rate against your corrections
   Correction.swift    learn replacements from a corrected transcript
   Replacements.swift  apply them after transcription
   Retention.swift     clean-up of old recordings and captures

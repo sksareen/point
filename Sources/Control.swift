@@ -92,8 +92,9 @@ enum AgentControl {
                 case "captures": PointWindowController.shared.show(.captures)
                 case "settings": PointWindowController.shared.show(.settings)
                 case "sticky": StickyNoteController.shared.show()
+                case "words": WordsController.shared.show()
                 case "close": PointWindowController.shared.close(); StickyNoteController.shared.hide()
-                default: throw Failure(description: "what must be captures, settings, sticky or close")
+                default: throw Failure(description: "what must be captures, settings, sticky, words or close")
                 }
             }
             return ["ok": true, "opened": what]
@@ -202,6 +203,57 @@ enum AgentControl {
             let pasted = Replacements.apply(heard)
             return ["heard": heard, "would_paste": pasted, "replaced": heard != pasted,
                     "ms": Int(Date().timeIntervalSince(start) * 1000), "engine": "apple-speechtranscriber"]
+
+        case "score":
+            // Every capture the user corrected and still has audio for, played back through the
+            // engine as it is today, and scored against what they said they said.
+            let limit = min(200, max(1, (a["limit"] as? NSNumber)?.intValue ?? 60))
+            let files = ((try? FileManager.default.contentsOfDirectory(at: CAPTURES_DIR, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+            var set: [(id: String, audio: URL, reference: String, then: String, seconds: Double)] = []
+            var uncorrected = 0
+            for url in files {
+                guard let data = try? Data(contentsOf: url),
+                      let meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                      let path = meta["audio"] as? String, FileManager.default.fileExists(atPath: path) else { continue }
+                guard let reference = meta["reference"] as? String, !Score.words(reference).isEmpty else { uncorrected += 1; continue }
+                if set.count < limit {
+                    set.append((url.deletingPathExtension().lastPathComponent, URL(fileURLWithPath: path), reference,
+                                meta["heard"] as? String ?? meta["transcript"] as? String ?? "",
+                                (meta["audio_seconds"] as? NSNumber)?.doubleValue ?? 0))
+                }
+            }
+            guard !set.isEmpty else {
+                throw Failure(description: "No corrected captures with a recording yet. The user corrects one in Point > Captures > Correct… (\(uncorrected) recordings are waiting).") }
+            let pairs = Replacements.load()
+            var then = Score(), engine = Score(), pasted = Score()
+            var clips: [[String: Any]] = [], failed = 0
+            let start = Date()
+            for clip in set {
+                let sem = DispatchSemaphore(value: 0)
+                var heard: String?
+                Task {
+                    heard = try? await AppleTranscriber.transcribeFile(clip.audio)
+                    sem.signal()
+                }
+                guard sem.wait(timeout: .now() + 90) == .success, let heard else { failed += 1; continue }
+                let e = Score(heard: heard, reference: clip.reference)
+                let p = Score(heard: Replacements.apply(heard, pairs), reference: clip.reference)
+                then = then + Score(heard: clip.then, reference: clip.reference)
+                engine = engine + e; pasted = pasted + p
+                clips.append(["id": clip.id, "words": e.words, "errors": e.errors,
+                              "errors_after_replacements": p.errors, "seconds": clip.seconds])
+            }
+            clips.sort { ($0["errors_after_replacements"] as? Int ?? 0) > ($1["errors_after_replacements"] as? Int ?? 0) }
+            return ["engine": "apple-speechtranscriber", "clips": clips.count, "failed": failed,
+                    "audio_minutes": (set.reduce(0) { $0 + $1.seconds } / 6).rounded() / 10,
+                    "uncorrected_recordings": uncorrected,
+                    "engine_alone": engine.json,
+                    "with_replacements": pasted.json,
+                    "as_first_heard": then.json,
+                    "still_misheard": pasted.commonSwaps(),
+                    "worst_clips": Array(clips.prefix(10)),
+                    "ms": Int(Date().timeIntervalSince(start) * 1000)]
 
         case "window_screenshot":
             let path = NSTemporaryDirectory() + "point_window_\(Int(Date().timeIntervalSince1970)).png"

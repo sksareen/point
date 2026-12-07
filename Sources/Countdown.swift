@@ -77,6 +77,8 @@ final class Countdown {
     }
 
     func start(minutes: Int, label: String? = nil) {
+        chimes.forEach { $0.invalidate() }
+        chimes = []
         stopwatchStart = nil
         let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.label = trimmed.isEmpty ? nil : (trimmed.count > 28 ? String(trimmed.prefix(27)) + "…" : trimmed)
@@ -111,13 +113,30 @@ final class Countdown {
         let what = label
         stop()
         finishedAt = Date()
-        NSSound(named: "Glass")?.play()
+        chime()
         showToast(what.map { "\($0), now" } ?? "Timer done")
         CompanionDot.shared.flashTimerDone()
         changedNow()
     }
 
+    /// Three chimes, a breath, three more: one is easy to miss with your head down.
+    /// Starting or cancelling a timer cuts the rest short.
+    private var chimes: [Timer] = []
+    private func chime() {
+        chimes.forEach { $0.invalidate() }
+        chimes = [0, 0.7, 1.4, 3.0, 3.7, 4.4].map { delay in
+            let t = Timer(timeInterval: delay, repeats: false) { _ in
+                // A copy each time: one NSSound won't start again while it's still ringing.
+                (NSSound(named: "Glass")?.copy() as? NSSound)?.play()
+            }
+            RunLoop.main.add(t, forMode: .common)
+            return t
+        }
+    }
+
     private func stop() {
+        chimes.forEach { $0.invalidate() }
+        chimes = []
         ticker?.invalidate()
         ticker = nil
         end = nil
