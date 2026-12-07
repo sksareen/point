@@ -216,8 +216,8 @@ enum PointMCP {
         }
         if found == 0 {
             content.append(["type": "text", "text": includeDictation
-                ? "The user has no Point captures yet. To make one, they hold their trigger key (Left Control by default) and talk."
-                : "The user has no Point captures with a screenshot yet. To make one, they hold their trigger key (Left Control by default), talk, and draw a loop around something on screen."])
+                ? "The user has no Point captures yet. To make one, they hold their trigger key (Fn by default) and talk."
+                : "The user has no Point captures with a screenshot yet. To make one, they hold their trigger key (Fn by default), talk, and draw a loop around something on screen."])
         }
         return content
     }

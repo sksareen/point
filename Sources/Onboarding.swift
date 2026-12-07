@@ -279,6 +279,16 @@ struct OnboardingView: View {
             } else if !model.perms.accessibility || !model.perms.microphone {
                 Text("Point needs Accessibility and Microphone first. Go back to allow them.")
                     .font(.system(size: 14)).foregroundStyle(OB.muted)
+            } else if model.key == .fn && TriggerKey.globeKeyIsBusy {
+                HStack(spacing: 12) {
+                    Text("If emoji or dictation pops up when you let go, set “Press 🌐 key to” to Do Nothing.")
+                        .font(.system(size: 14)).foregroundStyle(OB.muted)
+                    Button("Keyboard settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }.buttonStyle(QuietButton())
+                }
             }
         }
         .padding(.horizontal, 24)

@@ -1,5 +1,5 @@
-// Which modifier key drives Point (hold = talk/circle, double-tap = sticky pad). Default: Left ⌃.
-// Chosen from the menu bar; persisted in UserDefaults.
+// Which modifier key drives Point (hold = talk/circle, double-tap = sticky pad). Default: Fn.
+// Chosen in Settings; persisted in UserDefaults.
 
 import Cocoa
 
@@ -11,7 +11,7 @@ enum TriggerKey: String, CaseIterable {
 
     static var current: TriggerKey {
         get {
-            UserDefaults.standard.string(forKey: defaultsKey).flatMap(TriggerKey.init(rawValue:)) ?? .leftControl
+            UserDefaults.standard.string(forKey: defaultsKey).flatMap(TriggerKey.init(rawValue:)) ?? .fn
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey)
@@ -19,13 +19,21 @@ enum TriggerKey: String, CaseIterable {
         }
     }
 
-    /// The default was Right ⌥ through 0.1.2 and is Left ⌃ after. Someone who installed an
-    /// earlier build and never picked a key keeps Right ⌥, so an update doesn't move their key.
+    /// The default has moved (Right ⌥, then Left ⌃, now Fn), so the key is written down on the
+    /// first launch and an update never moves it. An install that already has Point's folder
+    /// but no stored key gets Right ⌥, which is what builds through 0.1.6 gave it.
     /// Call once at launch, before anything creates Point's data folder.
     static func keepKeyForExistingInstall() {
-        guard UserDefaults.standard.string(forKey: defaultsKey) == nil,
-              FileManager.default.fileExists(atPath: POINT_DIR.path) else { return }
-        UserDefaults.standard.set(TriggerKey.rightOption.rawValue, forKey: defaultsKey)
+        guard UserDefaults.standard.string(forKey: defaultsKey) == nil else { return }
+        let existing = FileManager.default.fileExists(atPath: POINT_DIR.path)
+        UserDefaults.standard.set((existing ? TriggerKey.rightOption : .fn).rawValue, forKey: defaultsKey)
+    }
+
+    /// True when macOS does something of its own with the Fn / 🌐 key (emoji picker, input
+    /// source, dictation), which would fire alongside Point. "Do Nothing" is 0.
+    static var globeKeyIsBusy: Bool {
+        let v = CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, "com.apple.HIToolbox" as CFString)
+        return (v as? Int) != 0
     }
 
     /// Virtual key code reported in .flagsChanged events for this physical key.
@@ -83,9 +91,9 @@ enum TriggerKey: String, CaseIterable {
     var menuTitle: String {
         switch self {
         case .rightOption: return "Right ⌥ Option (never clashes with shortcuts)"
-        case .leftControl: return "Left ⌃ Control (default)"
+        case .leftControl: return "Left ⌃ Control"
         case .rightCommand: return "Right ⌘ Command"
-        case .fn: return "Fn / 🌐 (set 🌐 key to “Do Nothing” in Keyboard settings)"
+        case .fn: return "Fn / 🌐 (default; set 🌐 key to “Do Nothing” in Keyboard settings)"
         }
     }
 }

@@ -1,7 +1,7 @@
 {
   "name": "point",
   "displayName": "Point",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Read what you pointed at. Teaches Claude to interpret Point captures (your spoken words plus a screenshot with your red mark on it), adds /point:last to pull in your most recent capture, and /point:reflect to find what you keep repeating and save it as standing preferences.",
   "author": {
     "name": "Savar Sareen",

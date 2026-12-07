@@ -13,15 +13,15 @@ Hold a key, talk, and circle the thing on your screen. Point hands Claude Code, 
 
 | You do | Your agent gets |
 |---|---|
-| **Hold Left ⌃ (Control) and talk** | Your words, pasted at the text cursor of whatever app you're in. Plain dictation. |
+| **Hold Fn and talk** | Your words, pasted at the text cursor of whatever app you're in. Plain dictation. |
 | **…and circle something while holding**, in a terminal or code editor (Claude Code, Cursor, VS Code, Ghostty, iTerm, Warp, Zed) | Your words plus `[Screenshot: /path/to/point_….png]`, a full-screen screenshot with your circle drawn on it. The agent reads the file from disk. |
 | **…and circle something**, in a chat app or browser (claude.ai, ChatGPT, the Claude app, Slack, Messages) | Your words, then the screenshot itself as an image. It stays on your clipboard to paste again. |
 | **…and drag a box** instead (Settings → Mark → Rectangle) | The same, with a red rectangle instead of a loop. |
 | **Circle several things** in one hold | One screenshot with every mark on it. |
 | **Tap Space while holding**, then let go | Hands-free: Point keeps listening while you use your Mac. Press the key again to paste, or Esc to cancel. |
-| **Double-tap Left ⌃** (or ⌃⇧N) | A sticky pad that floats over everything. Autosaved, 1,440 characters, resizable. Hold the key while it's open to dictate into it. |
+| **Double-tap Fn** (or ⌃⇧N) | A sticky pad that floats over everything. Autosaved, 1,440 characters, resizable. Hold the key while it's open to dictate into it. |
 
-Also in 0.1.6:
+Since 0.1.6:
 
 - **Mute while talking.** Your Mac's sound goes quiet while you hold the key, so music or a call doesn't end up in the recording. On by default; *Settings → General*.
 - **Fix it once.** Correct a transcript in Captures and Point learns the swap ("Valenor" → "Valinor") and applies it from then on. The list is in *Settings → Replacements*.
@@ -48,7 +48,7 @@ By hand that's six or seven steps: take the screenshot, open it, draw on it, sav
 - **[Point and Yap](https://pointandyap.com)** records your voice and cursor position into a local queue that agents read over MCP. Point pastes straight into the app you're already in, so it also works with tools that don't speak MCP (claude.ai, ChatGPT, Slack) and needs no setup in the agent.
 - **[Assist](https://www.producthunt.com/r/HRQNZUNMW6OS3A)** turns your annotations and speech into a prompt with a local model, for you to copy into Codex or Claude Code. It's a one-time purchase. Point keeps your exact words, pastes for you, and is free and open source.
 
-Prefer another key? Pick **Left ⌃**, **Right ⌥**, **Right ⌘**, or **Fn** in *Settings → Trigger*. Left Control is the default; Right Option never clashes with shortcuts.
+Prefer another key? Pick **Fn**, **Left ⌃**, **Right ⌥**, or **Right ⌘** in *Settings → Trigger*. Fn is the default; if macOS opens emoji or dictation on that key, set *System Settings → Keyboard → Press 🌐 key to* to *Do Nothing*. Right Option never clashes with shortcuts.
 
 The first time you open Point, a short welcome walks you through permissions and one practice run. It's in the menu bar icon → *Help → Welcome to Point…* any time.
 
@@ -223,4 +223,4 @@ Ideas welcome in [issues](https://github.com/sksareen/point/issues).
 
 ## Status
 
-Early preview (0.1.6). Known: about 300–370 ms from key-down until the mic is live, so your first syllable can be clipped if you start talking instantly.
+Early preview (0.1.7). Known: about 300–370 ms from key-down until the mic is live, so your first syllable can be clipped if you start talking instantly.

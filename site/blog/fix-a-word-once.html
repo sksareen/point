@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fix a word once, and Point stops mishearing it · Point</title>
+<meta name="description" content="What&#x27;s new in Point 0.1.6. Correct a misheard word once and it stays fixed, your Mac goes quiet while you talk, you choose the microphone, and there&#x27;s a timer in the menu bar. Plus three experiments, and what a full review of the app turned up.">
+<link rel="canonical" href="https://www.pointandtell.app/blog/fix-a-word-once.html">
+<meta property="og:title" content="Fix a word once, and Point stops mishearing it · Point">
+<meta property="og:description" content="What&#x27;s new in Point 0.1.6. Correct a misheard word once and it stays fixed, your Mac goes quiet while you talk, you choose the microphone, and there&#x27;s a timer in the menu bar. Plus three experiments, and what a full review of the app turned up.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://www.pointandtell.app/blog/fix-a-word-once.html">
+<meta property="og:image" content="https://www.pointandtell.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="Point blog" href="https://www.pointandtell.app/blog/feed.xml">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem("point-theme");
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .post { max-width: 720px; padding-top: 32px; padding-bottom: 72px; }
+  .post h1 { font-size: clamp(2rem, 5vw, 2.8rem); letter-spacing: -0.03em; line-height: 1.08; margin: 0 0 12px; }
+  .post .meta { color: var(--muted); font-size: 0.95rem; margin: 0 0 36px; }
+  .post img.cover { display: block; width: 100%; margin: -12px 0 32px; }
+  .post h2 { font-size: 1.5rem; letter-spacing: -0.02em; margin: 44px 0 10px; }
+  .post h3 { font-size: 1.15rem; margin: 32px 0 8px; }
+  .post p, .post li { font-size: 1.08rem; }
+  .post img, .post video { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  .post pre { background: var(--term); color: var(--term-ink); padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 0.92rem; }
+  .post blockquote { margin: 20px 0; padding: 4px 0 4px 18px; border-left: 3px solid var(--loop); color: var(--muted); }
+  .post table { border-collapse: collapse; width: 100%; font-size: 0.98rem; }
+  .post th, .post td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .cta { margin-top: 48px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--window); }
+  .cta p { margin: 0 0 12px; }
+  .cta a.btn { display: inline-block; background: var(--loop); color: #fff; font-weight: 700; text-decoration: none; padding: 10px 16px; border-radius: 999px; }
+  .posts { list-style: none; padding: 0; margin: 24px 0 0; border-top: 1.5px solid var(--ink); }
+  .posts li { padding: 20px 0; border-bottom: 1px solid var(--line); }
+  .posts a { font-size: 1.25rem; font-weight: 700; text-decoration: none; }
+  .posts a:hover { text-decoration: underline; }
+  .posts p { margin: 4px 0 0; color: var(--muted); }
+  .posts time { color: var(--muted); font-size: 0.9rem; }
+</style>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Fix a word once, and Point stops mishearing it", "description": "What's new in Point 0.1.6. Correct a misheard word once and it stays fixed, your Mac goes quiet while you talk, you choose the microphone, and there's a timer in the menu bar. Plus three experiments, and what a full review of the app turned up.", "datePublished": "2026-12-06", "url": "https://www.pointandtell.app/blog/fix-a-word-once.html", "author": {"@type": "Person", "name": "Savar Sareen"}, "publisher": {"@type": "Organization", "name": "Point", "url": "https://www.pointandtell.app"}}</script>
+</head>
+<body>
+<header class="wrap nav">
+  <a class="brand" href="/">
+    <img src="/icon.png" alt="" width="28" height="28">
+    Point
+  </a>
+  <nav class="nav-links" aria-label="Primary">
+    <a href="/blog/">Blog</a>
+    <a href="/roadmap.html">Roadmap</a>
+    <a href="https://github.com/sksareen/point">GitHub</a>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="Toggle dark mode (⌘I)" title="Toggle dark mode (⌘I)">◐</button>
+  </nav>
+</header>
+<main class="wrap">
+<article class="post">
+<h1>Fix a word once, and Point stops mishearing it</h1>
+<p class="meta"><time datetime="2026-12-06">December 6, 2026</time></p>
+<p>Dictation gets the ordinary words right. It's the words that matter most to you that it gets wrong: the name of your product, your teammate, the tool you use forty times a day. "Claude Code" comes out as "cloud code". Every time.</p>
+<p>Point 0.1.6 is mostly about that.</p>
+<h2>Fix it once</h2>
+<p>Open a capture, press <strong>Correct…</strong>, and type what you said. Point works out which words changed and remembers the swap. Fix "KitHub" to "GitHub" once, and it's pasted as "GitHub" everywhere you dictate from then on.</p>
+<p>It only learns the swaps that look like mishearings: a word or three replaced by a word or three. If you rewrote the whole sentence, it leaves that alone. And it won't learn a swap made only of everyday words, because turning every "cloud" into "Claude" would wreck a sentence about the weather. Those go through the review below, where you say yes to each one.</p>
+<p>The list is plain text, in <strong>Settings → Replacements</strong>, one <code>heard =&gt; right</code> per line. Edit it however you like.</p>
+<p>This replaces the vocabulary box from earlier versions. We found out the speech engine ignored it.</p>
+<h2>Or let Point find them</h2>
+<p>Correcting captures one at a time works, but you have to notice the mistake first. So there's a second way in: menu bar icon → <strong>Fix misheard words…</strong></p>
+<p>Point reads back over what you've dictated lately and picks out the words it probably got wrong: a name spelled three different ways, a word that makes no sense where it sits, something that isn't a word at all. Then it asks you about them one at a time.</p>
+<p>Each one shows the sentence it came from, with the word marked, a button to play the recording, and a guess at what you meant. Fix the guess if it's off and press <strong>Fix</strong>. If Point heard it right after all, say so, and it won't ask about that word again.</p>
+<p><img alt="The word review: &quot;Niddy ship&quot; marked in its sentence, a button to play the recording, the guess &quot;Need you to ship&quot;, and Skip, It was right, and Fix" src="/blog-images/fix-misheard-words.png" /></p>
+<p>This is where "cloud code" gets fixed. It's two ordinary words, so Point asks for the pair and not for "cloud" alone, and it warns you when a fix would change an everyday word every time you say it.</p>
+<p>On our own captures the first run found sixteen. Going through them took a minute or two.</p>
+<p>The reading runs through Claude Code on your Mac, the same way Reflect does, so the words go to Claude like anything else you paste to it. Screenshots and audio aren't read. If you don't have Claude Code, correcting captures by hand still works.</p>
+<h2>Your Mac goes quiet while you talk</h2>
+<p>If music or a video was playing when you held the key, the microphone heard it too, and the transcript came out with someone else's words in it.</p>
+<p>Now your Mac's sound mutes while the key is down and comes back when you let go. It only undoes a mute it made, so if you were already muted, you stay muted. It's on by default; the switch is in <strong>Settings → General</strong>.</p>
+<h2>Choose the microphone</h2>
+<p>Point used whatever microphone the Mac was using, and didn't tell you which. Plug in a headset and it changed without a word.</p>
+<p><strong>Settings → General → Microphone</strong> now shows the one in use and lets you pin one. If the pinned mic isn't connected, Point says so and uses the Mac's default until it's back.</p>
+<h2>A timer in the menu bar</h2>
+<p>Menu bar icon → <strong>Timer</strong>, with a stopwatch beside it. Set your own lengths in <strong>Settings → Timer</strong>. When it ends it chimes three times, then three more, because one chime is easy to miss with your head down.</p>
+<h2>Three experiments</h2>
+<p>These are early, and two of them are off unless you turn them on.</p>
+<p><strong>The companion dot.</strong> A small dot that follows your cursor. It pulses while Point is listening and shows a running timer as a ring that winds down. Off by default; menu bar icon → <strong>Companion dot</strong>.</p>
+<p><strong>Focus sessions.</strong> Menu bar icon → <strong>Focus</strong>, pick a length, and start working. The first app you type in becomes the task. If you wander off for a few minutes, or stop typing, the dot comes and asks. When the time's up it tells you how much of the session you spent on the task and where you went instead, then asks how it went. How long it waits before nudging is yours to set, in <strong>Settings → Focus</strong>.</p>
+<p><strong>What do you see?</strong> Ask from the menu bar and the dot tells you how long you stay on one thing before you move to the next, worked out from the subjects of your own captures. There's also an activity log you can turn on, which notes which app is in front and for how long, and nothing else: no window titles, no keys, nothing from your screen. It's off until you switch it on, and it stays on your Mac.</p>
+<h2>What a full review turned up</h2>
+<p>Before this release we went through the whole app looking for what was broken, and then ran it the way a new user would, with no settings and nothing saved. About thirty things came out of it. The ones you might notice:</p>
+<ul>
+<li>Dictating again straight after a capture used to drop the second one. It doesn't now.</li>
+<li>The microphone used to open for a moment on every keyboard shortcut that used your trigger key. It now waits a tenth of a second to see whether you're holding or just pressing Control-C.</li>
+<li>"Didn't catch anything" now tells you why when the reason isn't silence: microphone access is off, or the speech model is still getting ready.</li>
+<li>Tapping Space to go hands-free no longer swallows the next Space you type.</li>
+<li>Cleaning up old captures asks before it moves anything to the Trash.</li>
+<li>The menu is shorter. Trigger key, mark style and launch at login live in Settings; the welcome and feedback are under <strong>Help</strong>.</li>
+</ul>
+<p>One we caught before it reached anyone: a change made during this release meant a brand-new install skipped the welcome and went straight to a permission prompt. Two lines were in the wrong order. Nobody building Point would ever have seen it, because we all had it installed already, which is the argument for testing as a stranger.</p>
+<h2>Get it</h2>
+<p>All of this is in <a href="https://github.com/sksareen/point/releases/latest">Point 0.1.6</a>. If a word still comes out wrong, you know what to do with it now.</p>
+<div class="cta">
+  <p><strong>Point</strong> is a free, open-source Mac app: hold a key, talk, and circle what you mean. Your agent gets your words plus a screenshot of exactly what you circled.</p>
+  <a class="btn" href="https://github.com/sksareen/point/releases/latest/download/Point.dmg">Download free for Mac</a>
+</div>
+</article>
+</main>
+<footer>
+  <div class="wrap">
+    <span>Point is free and open source under the MIT license.</span>
+    <a href="/blog/feed.xml">RSS</a>
+  </div>
+</footer>
+<script>
+(function () {
+  function currentTheme() {
+    var t = document.documentElement.getAttribute("data-theme");
+    if (t) return t;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  function toggleTheme() {
+    var next = currentTheme() === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem("point-theme", next); } catch (e) {}
+  }
+  document.getElementById("themeBtn").addEventListener("click", toggleTheme);
+  window.addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
+      e.preventDefault();
+      toggleTheme();
+    }
+  });
+})();
+</script>
+</body>
+</html>

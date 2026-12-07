@@ -4,7 +4,14 @@
     <title>Point blog</title>
     <link>https://www.pointandtell.app/blog/</link>
     <description>Notes on building Point, and on showing AI agents exactly what you mean.</description>
-    <lastBuildDate>Tue, 24 Nov 2026 08:23:01 +0000</lastBuildDate>
+    <lastBuildDate>Mon, 07 Dec 2026 06:12:53 +0000</lastBuildDate>
+    <item>
+      <title>Fix a word once, and Point stops mishearing it</title>
+      <link>https://www.pointandtell.app/blog/fix-a-word-once.html</link>
+      <guid>https://www.pointandtell.app/blog/fix-a-word-once.html</guid>
+      <pubDate>Sun, 06 Dec 2026 16:00:00 +0000</pubDate>
+      <description>What&#x27;s new in Point 0.1.6. Correct a misheard word once and it stays fixed, your Mac goes quiet while you talk, you choose the microphone, and there&#x27;s a timer in the menu bar. Plus three experiments, and what a full review of the app turned up.</description>
+    </item>
     <item>
       <title>Your AI agents can now ask Point what you circled</title>
       <link>https://www.pointandtell.app/blog/connect-your-ai-agents.html</link>
