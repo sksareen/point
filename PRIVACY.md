@@ -7,26 +7,26 @@ Point is a local app. It has no account, no server, and no analytics.
 - **Your voice is transcribed on your Mac** by Apple's on-device speech recognizer. Audio is not sent to us or to anyone else. The first time you use it, macOS may download Apple's speech model from Apple.
 - **Everything Point saves stays on your Mac**, in `~/Library/Application Support/Point/` or the captures folder you choose: screenshots, the audio of each capture, transcripts, and your sticky pad.
 - **Clean-up** (off by default, Settings → Storage): Point can move old recordings or captures to the Trash.
-- **Point makes no network requests on its own.** It contains no telemetry, crash reporting, or update checks. The one exception is feedback you choose to send (below).
+- **Point makes no network requests on its own.** It contains no telemetry, crash reporting, or update checks. The exceptions are things you start: feedback you choose to send, and the three readings that go through Claude Code (Reflect, Fix misheard words, What do you see?), all below.
 - **What leaves Point is what you paste.** Point puts your words and screenshot on the clipboard and pastes them into the app you were using. That app, and any AI service behind it, then handles them under its own privacy policy.
 - **Optional:** if you have separately installed Sauron, a local tool by the same author, Point registers each screenshot with it on your Mac. Nothing happens if Sauron is not installed.
 
-To delete your data, delete the folder above.
+To delete your data, delete the folder above, and the captures folder if you chose a different one. Two things live outside it: the `<file>.point-backup` copies beside the settings of agents you connected, and Point's preferences (`defaults delete com.sksareen.point`), which include the names of tasks you've run focus sessions on.
 
 ## Feedback you send
 
-The menu bar icon has **Send feedback…**. Nothing is sent until you press Send. When you do, Point sends one request to pointandtell.app with:
+The menu bar icon has **Help → Send feedback…**. Nothing is sent until you press Send. When you do, Point sends one request to pointandtell.app with:
 
 - your message, and your email address if you typed one;
 - Point's version, your macOS version, and which trigger key you use.
 
-If you click **Attach my last capture**, it also sends what the window shows you first: what Point heard, the app you were in, when, and how long each step took. The screenshot is included only if its checkbox is ticked, and it is your whole screen as it was at that moment. **The audio recording is never sent.**
+If you click **Attach my last capture**, it also sends what Point heard, the app you were in, when, how long the recording was and how long each step took, whether it was dictation or a circle, and the speech engine and language. The screenshot is included only if its checkbox is ticked, and it is your whole screen as it was at that moment. **The audio recording is never sent.**
 
 Feedback is stored as an issue in a private GitHub repository that only the author can read. To have yours deleted, open an issue or say so in a new feedback message.
 
 ## AI agents you connect
 
-In Settings → AI agents you can connect agents on your Mac (Claude Code, Claude Desktop, Cursor, Codex, Gemini CLI, opencode). Connecting adds one entry named "point" to that agent's settings file, and keeps a copy of the original beside it (`<file>.point-backup`). Disconnect removes the entry.
+In Settings → AI agents you can connect agents on your Mac (Claude Code, Claude Desktop, Cursor, Codex, Gemini CLI, opencode). Connecting adds one entry named "point" to that agent's settings file, and keeps a copy of the original beside it (`<file>.point-backup`). That copy is made once, stays after Disconnect, and holds whatever the settings file held, including other tools' keys; delete it if you don't want it. Claude Code is connected through its own `claude mcp` command instead, with no copy. Disconnect removes the entry.
 
 **Reflect** (menu bar → Reflect…, or `/point:reflect` in Claude Code) reads the words of your recent captures to find what you keep repeating. It runs through Claude Code on your Mac, so those words go to Claude the same way they do when you paste them. Screenshots and audio are not read. Only the preferences you tick are saved.
 
@@ -34,9 +34,9 @@ In Settings → AI agents you can connect agents on your Mac (Claude Code, Claud
 
 If you've approved traits, connected agents also receive that short list when they start, so they can follow your preferences. It contains only what you approved; delete `~/Library/Application Support/Point/traits.md` to stop it.
 
-A connected agent can ask Point for your latest capture: what you said, the app you were in, when, and the screenshot. Point answers from files on your Mac and sends nothing itself. The agent then handles that capture like anything else you give it, which usually means sending it to its AI provider, under that provider's privacy policy. Agents only get a capture when they ask for one, typically because you said "this" or "what I circled".
+A connected agent can ask Point for your latest capture, or up to five recent ones: what you said, the app you were in, when, and the screenshot. Point answers from files on your Mac and sends nothing itself. The agent then handles that capture like anything else you give it, which usually means sending it to its AI provider, under that provider's privacy policy. Agents only get a capture when they ask for one, typically because you said "this" or "what I circled".
 
-**Agent control** (off by default, Settings → AI agents → Let agents control Point): a connected agent can also read Point's state, open its windows, change a few of its settings, start timers, run a saved recording through dictation, and move the dot to point at things on your screen. It talks to Point through a file in Point's folder that only your user account can open, never over the network. It can't type into other apps or use the microphone, and every request is logged in `agent-actions.log`.
+**Agent control** (off by default, Settings → AI agents → Let agents control Point): an agent can also read Point's state, open its windows and take a picture of Point's own window (which, on Captures, shows a past screenshot and its words), change a few of its settings, start timers and focus sessions, run an audio file on your Mac through dictation, replay the captures you corrected to score accuracy, read your focus sessions and subject statistics, show text beside the dot, and move the dot to point at things on your screen. Two of these start a reading through Claude Code without you choosing it from the menu: opening the misheard-words review, and asking for a fresh subject reading. Both send the words of recent captures to Claude, as Reflect does. Control goes through a file in Point's folder that only your user account can open, never over the network; while it is on, any program running as you can use it, not only the agents you connected. It can't type into other apps or use the microphone. Requests are logged in `agent-actions.log` while control is on; the log is kept to about 2 MB, with the previous one as `agent-actions.old.log`.
 
 **Nudges** (only if you add the `Point --nudge` hook to Claude Code, and only with agent control on): when a Claude Code session finishes a turn or asks for a permission, Point reads the last line of that session's reply from its transcript file on your Mac and shows it beside the dot, with the project folder's name. That line is also written to `agent-actions.log`. Nothing is sent anywhere. The dot is hidden from screenshots and screen sharing.
 

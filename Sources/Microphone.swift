@@ -39,12 +39,6 @@ enum Microphone {
         defaultInput().flatMap { string($0, kAudioObjectPropertyName) }
     }
 
-    /// The mic the next recording will use.
-    static var currentName: String? {
-        if let uid = chosenUID, let d = inputs().first(where: { $0.uid == uid }) { return d.name }
-        return defaultName
-    }
-
     /// Point the engine at the chosen mic (call before reading the input format, engine stopped).
     static func apply(to engine: AVAudioEngine) {
         let chosen = chosenUID.flatMap { uid in allDevices().first { string($0, kAudioDevicePropertyDeviceUID) == uid && inputChannels($0) > 0 } }

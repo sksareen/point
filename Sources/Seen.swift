@@ -127,6 +127,7 @@ final class StayLog {
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         var out = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Stay.self, from: Data($0.utf8)) }
             .filter { $0.end >= since }
+            .map { Stay(app: $0.app, start: max($0.start, since), end: $0.end) }   // only the part inside the window
         if var now = shared.open { now.end = Int(Date().timeIntervalSince1970); out.append(now) }
         return out
     }
@@ -219,7 +220,7 @@ enum SubjectReading {
         }
         let fresh = sittings.filter { s in s.contains { cache[$0.id] == nil } }
         if !fresh.isEmpty {
-            guard let bin = Agents.claudeBinary else { throw Failure.noClaude }
+            guard Agents.claudeBinary != nil else { throw Failure.noClaude }
             // A few sittings per request (about 80 captures), several requests at once.
             var batches: [[[Capture]]] = []
             for s in fresh {
@@ -230,7 +231,7 @@ enum SubjectReading {
             let lock = NSLock()
             var labelled = 0
             DispatchQueue.concurrentPerform(iterations: batches.count) { k in
-                guard let names = label(batches[k], known: known, bin: bin) else { return }
+                guard let names = label(batches[k], known: known) else { return }
                 lock.lock()
                 for (id, name) in names { cache[id] = name; labelled += 1 }
                 lock.unlock()
@@ -248,7 +249,7 @@ enum SubjectReading {
     }
 
     /// One request: capture id → thread name, for the lines Claude answered. Nil if it couldn't be read.
-    private static func label(_ sittings: [[Capture]], known: String, bin: String) -> [String: String]? {
+    private static func label(_ sittings: [[Capture]], known: String) -> [String: String]? {
         let numbered = sittings.flatMap { $0 }
         var n = 0
         let clock = DateFormatter(); clock.dateFormat = "MMM d HH:mm"
@@ -267,23 +268,8 @@ enum SubjectReading {
 
         \(body)
         """
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: bin)
-        p.arguments = ["-p", "--safe-mode", "--model", "sonnet", "--output-format", "json",
-                       "--no-session-persistence", "--allowedTools", ""]
-        p.currentDirectoryURL = FileManager.default.temporaryDirectory
-        let stdin = Pipe(), stdout = Pipe()
-        p.standardInput = stdin; p.standardOutput = stdout; p.standardError = Pipe()
-        guard (try? p.run()) != nil else { return nil }
-        stdin.fileHandleForWriting.write(prompt.data(using: .utf8)!)
-        try? stdin.fileHandleForWriting.close()
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        guard let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (envelope["is_error"] as? Bool) != true, let text = envelope["result"] as? String,
-              let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b,
-              let map = try? JSONSerialization.jsonObject(with: Data(text[a...b].utf8)) as? [String: Any] else {
-            NSLog("Point: subject reading got no usable answer (exit \(p.terminationStatus)): \(String(data: data.prefix(300), encoding: .utf8) ?? "")")
+        guard let map = try? Reflection.ask(prompt, started: { _ in }) else {
+            NSLog("Point: subject reading got no usable answer for one batch")
             return nil
         }
         var out: [String: String] = [:]

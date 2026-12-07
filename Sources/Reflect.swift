@@ -49,9 +49,10 @@ enum Reflection {
     }
 
     /// A stored line without its trailing "(9 times, Nov 3 to Dec 2: point_…)" evidence.
+    /// Only that: a trait you wrote yourself ending in "(not Pointer)" keeps its brackets.
     static func plain(_ line: String) -> String {
-        guard line.hasSuffix(")"), let open = line.range(of: " (", options: .backwards) else { return line }
-        return String(line[..<open.lowerBound]).trimmingCharacters(in: .whitespaces)
+        guard let evidence = line.range(of: #" \(\d+ times[^()]*\)$"#, options: .regularExpression) else { return line }
+        return String(line[..<evidence.lowerBound]).trimmingCharacters(in: .whitespaces)
     }
 
     static func forget(_ line: String) {
@@ -70,7 +71,9 @@ enum Reflection {
         for p in proposals {
             let text = p.text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
             guard !text.isEmpty else { continue }
-            if p.keep && s.traits.count < maxTraits {
+            // Ticked but over the cap: left alone, so it can be suggested again once there's room.
+            if p.keep && s.traits.count >= maxTraits { continue }
+            if p.keep {
                 let ids = p.captureIDs.prefix(3).map { "point_" + $0 }.joined(separator: ", ")
                 let span = p.from == p.to || p.to.isEmpty ? p.from : "\(p.from) to \(p.to)"
                 s.traits.append("\(text) (\(p.count) times, \(span)\(ids.isEmpty ? "" : ": " + ids))")
@@ -97,6 +100,8 @@ enum Reflection {
         text += new.map { "\($0.heard) => \($0.right)\n" }.joined()
         try? FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
         guard (try? text.write(to: Replacements.url, atomically: true, encoding: .utf8)) != nil else { return 0 }
+        // Settings shows this file; let it know.
+        DispatchQueue.main.async { NotificationCenter.default.post(name: CaptureStore.didChange, object: nil) }
         return new.count
     }
 
@@ -285,10 +290,14 @@ enum Reflection {
         let stdin = Pipe(), stdout = Pipe()
         p.standardInput = stdin
         p.standardOutput = stdout
-        p.standardError = Pipe()
+        p.standardError = FileHandle.nullDevice   // nobody reads it; a full pipe would hang Claude Code
         try p.run()
         started(p)
-        stdin.fileHandleForWriting.write(prompt.data(using: .utf8)!)
+        // Throws, instead of crashing, if Claude Code quit or was cancelled before reading it all.
+        do { try stdin.fileHandleForWriting.write(contentsOf: Data(prompt.utf8)) } catch {
+            p.terminate()
+            throw Failure.failed(p.isRunning ? "it stopped reading" : "cancelled")
+        }
         try? stdin.fileHandleForWriting.close()
         let data = stdout.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
@@ -378,7 +387,8 @@ final class ReflectModel: ObservableObject {
         let mine = run
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let r = try Reflection.read { p in DispatchQueue.main.async { if mine == self.run { self.process = p } } }
+                // Cancelled before the process was handed over: stop it, or it reads everything anyway.
+                let r = try Reflection.read { p in DispatchQueue.main.async { if mine == self.run { self.process = p } else { p.terminate() } } }
                 DispatchQueue.main.async {
                     guard mine == self.run else { return }
                     self.proposals = r.proposals

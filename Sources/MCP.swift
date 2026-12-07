@@ -147,7 +147,9 @@ enum PointMCP {
             let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
             if controlTools.contains(where: { ($0["name"] as? String) == name }) {
-                return ok(id, ["content": callControl(name, args)])
+                let content = callControl(name, args)
+                let failed = (content.first?["text"] as? String)?.contains("\"error\"") == true
+                return ok(id, ["content": content, "isError": failed])
             }
             guard name == "last_capture" else {
                 return fail(id, -32602, "Unknown tool: \(name)")
@@ -173,11 +175,7 @@ enum PointMCP {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("## ") { inTraits = line.lowercased() == "## traits"; continue }
             guard inTraits, line.hasPrefix("- ") else { continue }
-            var trait = String(line.dropFirst(2))
-            if trait.hasSuffix(")"), let open = trait.range(of: " (", options: .backwards) {
-                trait = String(trait[..<open.lowerBound])
-            }
-            trait = trait.trimmingCharacters(in: .whitespaces)
+            let trait = Reflection.plain(String(line.dropFirst(2))).trimmingCharacters(in: .whitespaces)
             if !trait.isEmpty { out.append(String(trait.prefix(300))) }
             if out.count == 12 { break }
         }

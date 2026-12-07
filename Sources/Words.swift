@@ -26,7 +26,7 @@ enum WordReview {
     /// Words you've said were heard right, lowercased.
     static func reviewed() -> Set<String> {
         Set(((try? String(contentsOf: reviewedURL, encoding: .utf8)) ?? "")
-            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
+            .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
     }
 
     static func markRight(_ heard: String) {
@@ -123,7 +123,8 @@ enum WordReview {
     /// Asks Claude Code. Call off the main thread.
     static func find(started: (Process) -> Void) throws -> (items: [WordItem], read: Int) {
         let said = said()
-        guard said.count >= 10 else { throw Reflection.Failure.tooFew(said.count) }
+        guard said.count >= 10 else {
+            throw Reflection.Failure.failed("only \(said.count) captures have words so far. Come back after a few days of dictating.") }
         let handled = Replacements.load().map { $0.heard.lowercased() } + reviewed().sorted()
         let obj = try Reflection.ask(prompt(said, handled: handled), started: started)
         var seen = Set(handled)
@@ -132,7 +133,7 @@ enum WordReview {
                   let guess = (w["guess"] as? String)?.trimmingCharacters(in: .whitespaces),
                   !heard.isEmpty, !guess.isEmpty, heard.count <= 40, guess.count <= 60,
                   heard.lowercased() != guess.lowercased(),
-                  !heard.contains("=>"), !guess.contains("=>"), !guess.contains("\n"),
+                  !heard.contains("=>"), !guess.contains("=>"), !heard.contains("\n"), !guess.contains("\n"),
                   seen.insert(heard.lowercased()).inserted else { return nil }
             return item(heard: heard, guess: guess, in: said, prefer: (w["id"]).map { "\($0)" })
         }
@@ -187,11 +188,16 @@ final class WordsModel: ObservableObject {
     @Published var fixed: [(heard: String, right: String)] = []
     @Published var read = 0
     let audio = AudioPlayback()
+    private var audioChanges: Any?
     let onClose: () -> Void
     private var process: Process?
     private var run = 0
 
-    init(onClose: @escaping () -> Void) { self.onClose = onClose }
+    init(onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        // So the Play button turns into Stop, and back when the clip ends.
+        audioChanges = audio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+    }
 
     var current: WordItem? { items.indices.contains(index) ? items[index] : nil }
 
@@ -202,7 +208,7 @@ final class WordsModel: ObservableObject {
         let mine = run
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let r = try WordReview.find { p in DispatchQueue.main.async { if mine == self.run { self.process = p } } }
+                let r = try WordReview.find { p in DispatchQueue.main.async { if mine == self.run { self.process = p } else { p.terminate() } } }
                 DispatchQueue.main.async {
                     guard mine == self.run else { return }
                     self.read = r.read

@@ -3,7 +3,6 @@
 
 import SwiftUI
 import AVFoundation
-import ServiceManagement
 import UniformTypeIdentifiers
 
 // ─── Model ───────────────────────────────────────────────────────────────────
@@ -55,10 +54,11 @@ final class CaptureStore: ObservableObject {
             let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
             let iso = ISO8601DateFormatter()
             var out: [Capture] = []
-            for f in files where f.pathExtension == "json" {
+            // Only Point's own files: the folder can be one you chose, with other JSON in it.
+            for f in files where f.pathExtension == "json" && f.lastPathComponent.hasPrefix("point_") {
                 guard let data = try? Data(contentsOf: f),
-                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-                let id = (obj["id"] as? NSNumber)?.intValue ?? 0
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let id = (obj["id"] as? NSNumber)?.intValue else { continue }
                 let date = (obj["created_at"] as? String).flatMap(iso.date(from:))
                     ?? Date(timeIntervalSince1970: Double(id) / 1000)
                 let shot = Self.resolve(obj["screenshot"] as? String, in: dir)
@@ -498,7 +498,9 @@ struct SettingsView: View {
     @State private var keepAudio = Retention.get(Retention.audioKey)
     @State private var keepCaptures = Retention.get(Retention.captureKey)
     @State private var replacements = ""
-    @State private var replacementsSaved = true
+    /// The file as last read or saved. Save is live when the editor differs from it.
+    @State private var replacementsOnDisk = ""
+    private var replacementsSaved: Bool { replacements == replacementsOnDisk }
     @State private var perms = PermissionStatus.current()
     @State private var capturesPath = CAPTURES_DIR.path
 
@@ -583,7 +585,6 @@ struct SettingsView: View {
                 TextEditor(text: $replacements)
                     .font(.system(.body, design: .monospaced))
                     .frame(minHeight: 110)
-                    .onChange(of: replacements) { _, _ in replacementsSaved = false }
                 HStack {
                     Text("One per line, as heard => right. Corrections in Captures add these.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -618,12 +619,20 @@ struct SettingsView: View {
                 Picker("Keep recordings", selection: $keepAudio) {
                     ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .onChange(of: keepAudio) { _, new in Retention.set(new, Retention.audioKey); Retention.sweepNow() }
+                .onChange(of: keepAudio) { old, new in
+                    guard new != Retention.get(Retention.audioKey) else { return }
+                    if confirmSweep(audio: new, captures: keepCaptures) { Retention.set(new, Retention.audioKey); Retention.sweepNow() }
+                    else { keepAudio = old }
+                }
                 Picker("Keep captures", selection: $keepCaptures) {
                     ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .onChange(of: keepCaptures) { _, new in Retention.set(new, Retention.captureKey); Retention.sweepNow() }
-                Text("Older files move to the Trash as soon as you choose a period. Corrected captures are kept.")
+                .onChange(of: keepCaptures) { old, new in
+                    guard new != Retention.get(Retention.captureKey) else { return }
+                    if confirmSweep(audio: keepAudio, captures: new) { Retention.set(new, Retention.captureKey); Retention.sweepNow() }
+                    else { keepCaptures = old }
+                }
+                Text("Older files move to the Trash when you choose a period; Point asks first. Corrected captures are kept.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("New captures are saved here. Captures already in the old folder stay there.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -636,10 +645,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: CaptureStore.didChange)) { _ in
-            if replacementsSaved {
-                replacements = (try? String(contentsOf: Replacements.url, encoding: .utf8)) ?? ""
-                DispatchQueue.main.async { replacementsSaved = true }
-            }
+            loadReplacements()
         }
         .onReceive(NotificationCenter.default.publisher(for: MarkStyle.changed)) { _ in
             markStyle = MarkStyle.current
@@ -649,15 +655,35 @@ struct SettingsView: View {
             markStyle = MarkStyle.current
             launchAtLogin = LoginItem.isEnabled
             perms = PermissionStatus.current()
-            replacements = (try? String(contentsOf: Replacements.url, encoding: .utf8)) ?? ""
-            replacementsSaved = true
+            loadReplacements()
         }
+    }
+
+    /// Counts what a new period would move to the Trash right now, and asks. True to go ahead.
+    private func confirmSweep(audio: Retention, captures: Retention) -> Bool {
+        var files = 0
+        Retention.sweep(dir: CAPTURES_DIR, audio: audio, captures: captures, remove: { _ in files += 1 })
+        guard files > 0 else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Move \(files) file\(files == 1 ? "" : "s") to the Trash now?"
+        alert.informativeText = "That's every recording, screenshot and capture older than the period you chose. Captures you corrected are kept. You can put them back from the Trash."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func saveReplacements() {
         try? FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
-        try? replacements.write(to: Replacements.url, atomically: true, encoding: .utf8)
-        replacementsSaved = true
+        guard (try? replacements.write(to: Replacements.url, atomically: true, encoding: .utf8)) != nil else { return }
+        replacementsOnDisk = replacements
+    }
+
+    /// Picks up replacements added elsewhere (a correction, Fix misheard words), unless you're
+    /// in the middle of editing here.
+    private func loadReplacements() {
+        let disk = (try? String(contentsOf: Replacements.url, encoding: .utf8)) ?? ""
+        if replacementsSaved { replacements = disk }
+        replacementsOnDisk = disk
     }
 }
 

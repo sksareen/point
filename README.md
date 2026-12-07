@@ -26,7 +26,7 @@ Also in 0.1.6:
 - **Mute while talking.** Your Mac's sound goes quiet while you hold the key, so music or a call doesn't end up in the recording. On by default; *Settings → General*.
 - **Fix it once.** Correct a transcript in Captures and Point learns the swap ("Valenor" → "Valinor") and applies it from then on. The list is in *Settings → Replacements*.
 - **Clean-up.** Point can move old recordings or captures to the Trash after a number of days. Off by default; *Settings → Storage*.
-- **Timer and stopwatch.** Menu bar icon → *Timer*. The menu bar shows the time left; your own lengths go in *Settings → Timer*.
+- **Timer and stopwatch.** Menu bar icon → *Timer*. The dot shows the time left (the menu bar does, when the dot is off); your own lengths go in *Settings → Timer*.
 - **Focus sessions (experimental).** Menu bar icon → *Focus*, or right-click a list item in the sticky → *Focus on this for…*. It's a timer that Point watches: the first app you type in becomes the task app, and if you leave it for a few minutes the dot asks you back (your task's words, then a bounce, then it flies to the app's window). In the app but not typing for a while gets one quiet line. No input at all gets nothing. Both waits are set in *Settings → Focus*; answer a nudge from the Focus menu (*Give me 10 minutes*, *this app counts too*, *Done*, *Stop watching*). While it runs, the dot shows the share of the session spent on task. When the timer ends, the dot says how it went and the Focus menu asks: *Done*, *More time* or *Stopped*. Each session is kept as one line in `focus-sessions.jsonl` (time on task, where you went when you left, how it ended).
 - **What do you see? (experimental).** Menu bar icon → *What do you see?* and the dot tells you how long you stay on one thing. From your captures (read through Claude Code, like Reflect): how long you stay on one subject before moving, your longest stretch, and how often you come back to something you left. With *Settings → What Point sees → Keep an activity log* on (name of the app in front and times only, on your Mac), it also tells you how long you usually stay in one app and how much of your time is in blocks of 30 minutes or more.
 - **Fix misheard words.** Menu bar icon → *Fix misheard words…* finds the words dictation probably got wrong and asks you about each one in turn: you see the sentence, can play the recording, and type what you said. A fix becomes a replacement; "It was right" is remembered so it isn't asked again.
@@ -48,9 +48,9 @@ By hand that's six or seven steps: take the screenshot, open it, draw on it, sav
 - **[Point and Yap](https://pointandyap.com)** records your voice and cursor position into a local queue that agents read over MCP. Point pastes straight into the app you're already in, so it also works with tools that don't speak MCP (claude.ai, ChatGPT, Slack) and needs no setup in the agent.
 - **[Assist](https://www.producthunt.com/r/HRQNZUNMW6OS3A)** turns your annotations and speech into a prompt with a local model, for you to copy into Codex or Claude Code. It's a one-time purchase. Point keeps your exact words, pastes for you, and is free and open source.
 
-Prefer another key? Pick **Left ⌃**, **Right ⌥**, **Right ⌘**, or **Fn** from the menu bar icon → *Trigger key*. Left Control is the default; Right Option never clashes with shortcuts.
+Prefer another key? Pick **Left ⌃**, **Right ⌥**, **Right ⌘**, or **Fn** in *Settings → Trigger*. Left Control is the default; Right Option never clashes with shortcuts.
 
-The first time you open Point, a short welcome walks you through permissions and one practice run. It's in the menu bar icon → *Welcome to Point…* any time.
+The first time you open Point, a short welcome walks you through permissions and one practice run. It's in the menu bar icon → *Help → Welcome to Point…* any time.
 
 Prefer boxes to loops? *Settings → Mark → Rectangle* lets you drag a red box instead of drawing a circle.
 
@@ -90,30 +90,30 @@ A notarized download and a Homebrew cask are coming.
 
 Point can connect to the agents on your Mac so they can read your latest capture without you pasting anything: **Settings → AI agents** (also a step in the welcome). It works with Claude Code, Claude Desktop, Cursor, Codex, Gemini CLI, and opencode.
 
-Each agent gets one tool, `last_capture`: your words, the app you were in, and the screenshot with your mark. Point runs it as a small local MCP server (`Point.app/Contents/MacOS/Point --mcp`) that the agent starts itself, so Point doesn't need to be open. Connecting adds one entry named `point` to that agent's settings and keeps a backup of the file; Disconnect removes it. Restart an agent after connecting it.
+The tool they use is `last_capture`: your words, the app you were in, and the screenshot with your mark (your latest capture, or up to five recent ones). Point runs it as a small local MCP server (`Point.app/Contents/MacOS/Point --mcp`) that the agent starts itself, so Point doesn't need to be open. Connecting adds one entry named `point` to that agent's settings and keeps a backup of the file (`<file>.point-backup`; Claude Code is connected through its own `claude mcp` command, with no backup); Disconnect removes the entry and leaves the backup. Restart an agent after connecting it.
 
 ## Agent control (experimental)
 
-Off by default: **Settings → AI agents → Let agents control Point**. With it on, a connected agent gets more tools than `last_capture`, so it can test Point and use the dot as a body on your screen:
+Off by default: **Settings → AI agents → Let agents control Point**. With it on, the `point_*` tools below work, so an agent can test Point and use the dot as a body on your screen. (Agents always see them listed; with the setting off each one answers that control is off.)
 
 | Tool | What it does |
 |---|---|
-| `point_state` | Point's version, settings, timer, open windows |
-| `point_open` | Open Captures, Settings or the sticky pad, or close them |
-| `point_window_screenshot` | A picture of Point's own window (never the rest of your screen) |
+| `point_state` | Point's version, settings, trigger key, timer and focus session, open windows, whether it's listening, recent crash report names |
+| `point_open` | Open Captures, Settings, the sticky pad or the misheard-words review (which starts a Claude Code reading of recent captures), or close the main window and sticky |
+| `point_window_screenshot` | A picture of Point's own window, not your screen. On Captures that window shows a past capture's screenshot and words |
 | `point_set` | Dot on/off, mute while talking, mark style, timer lengths |
-| `point_seen` | What the activity log says: typical stay, longest stretch, switches per hour (only if the user turned the log on) |
-| `point_timer` | Start a timer (optionally named), cancel it, run the stopwatch |
-| `point_transcribe` | Run an audio file through dictation and your replacements |
+| `point_seen` | How long you stay on one thing: by subject from your captures (it can start a new Claude Code reading), your last 30 focus sessions, and, only if you turned the activity log on, by app, with the list of stays on request |
+| `point_timer` | Start a timer (optionally named, optionally as a focus session), cancel it, run the stopwatch |
+| `point_transcribe` | Run an audio file on this Mac (any path Point can read) through dictation and your replacements |
 | `point_score` | Word error rate on your own voice: replays the captures you corrected through the speech engine |
 | `point_point_at` | Fly the dot to a spot on screen with a short label |
 | `point_say` | Show a few words beside the dot |
 
-The agent's `Point --mcp` process talks to the running app through a socket in Point's folder that only your user account can open. Nothing listens on the network. Agents can't type into other apps, start the microphone, or turn agent control on themselves, and every request is written to `agent-actions.log`.
+The agent's `Point --mcp` process talks to the running app through a socket in Point's folder that only your user account can open. Nothing listens on the network. That means any program running as you can use it while agent control is on, not only the agents you connected. Agents can't type into other apps or start the microphone, and there is no command that turns agent control on; Point reads the setting once at launch and after that only the switch in Settings changes it. While control is on, every request is written to `agent-actions.log` (kept to about 2 MB, with the previous file as `agent-actions.old.log`).
 
 ### Know when Claude Code is waiting for you
 
-With agent control on, the dot can tell you when a Claude Code session finishes a turn or needs a permission: it bounces, flies to that app's window with a line like "myproject: Run the migration?", and keeps a pulsing ring until you switch to it. Add this to the `hooks` in `~/.claude/settings.json`:
+With agent control on, the dot can tell you when a Claude Code session finishes a turn or needs a permission: it bounces, flies to that app's window with a line like "myproject: Run the migration?", and, if the companion dot is on, keeps a pulsing ring until you switch to it. Add this to the `hooks` in `~/.claude/settings.json`:
 
 ```json
 "Stop":         [{ "hooks": [{ "type": "command", "command": "/Applications/Point.app/Contents/MacOS/Point --nudge", "timeout": 5 }] }],
@@ -150,24 +150,28 @@ git clone https://github.com/sksareen/point && cd point
 ./install.sh             # builds, installs to /Applications, launches
 ```
 
-On first run, grant **Accessibility** (to see the key), **Microphone**, and, the first time you draw a loop, **Screen Recording**. Turn on **Launch at login** from the menu bar icon.
+On first run, grant **Accessibility** (to see the key), **Microphone**, and, the first time you draw a loop, **Screen Recording**. Turn on **Launch at login** in *Settings → General*.
 
 **Why the signing cert?** macOS ties privacy permissions to an app's code signature. Ad-hoc signatures change on every build, so macOS silently forgets Point's permissions after each rebuild. A self-signed certificate keeps the identity stable. If `codesign` keeps asking for your keychain password, run the `security set-key-partition-list` command that `make-signing-cert.sh` prints.
 
 ## The Point window
 
-Menu bar icon → **Open Point…** shows every capture as a time machine: newest first, grouped by day, searchable, with ↑/↓ to move through time. Each capture shows the screenshot (click for full size), the transcript, and the recording you can play back. **Settings…** has the trigger key, launch at login, permission status with one-click fixes, replacements, clean-up, the timer's lengths, and the companion dot.
+Menu bar icon → **Open Point…** shows every capture as a time machine: newest first, grouped by day, searchable, with ↑/↓ to move through time. Each capture shows the screenshot (click for full size), the transcript, and the recording you can play back. **Settings…** has the trigger key and mark style, launch at login, the microphone, mute while talking, permission status with one-click fixes, replacements, where captures are kept and clean-up, the timer's lengths, the companion dot, focus nudges, the activity log, your connected agents and agent control, and what Point remembers.
 
 ## Your data
 
-Everything lives in `~/Library/Application Support/Point/`:
+Everything lives in `~/Library/Application Support/Point/` (captures go to another folder if you chose one in *Settings → Storage*):
 
 - `captures/point_<id>.png`: screenshots (only when you drew a loop)
 - `captures/point_<id>.wav`: exactly what the speech model heard (16 kHz mono)
-- `captures/point_<id>.json`: transcript, timings per stage, and an empty `reference` field. Fill in what you actually said to score accuracy.
+- `captures/point_<id>.json`: transcript, timings per stage, `heard` (the engine's own words, when a replacement changed them) and `reference` (what you really said, once you've used *Correct…* on it).
 - `sticky.txt`: the sticky pad
 - `list.md`: optional, written by another tool; shown on the sticky pad's List tab
-- `agent-actions.log`: what agents asked Point to do, if agent control is on
+- `agent-actions.log`, `agent-actions.old.log`: what agents asked Point to do, if agent control is on
+- `control.sock`: the socket agents talk to Point through
+- `focus-sessions.jsonl`: one line per focus session: the task, how long you were on it and away, which apps you drifted to, and your answer at the end.
+- `stays.jsonl`, `stays-open.json`: the activity log (app in front and times), only if you turned it on.
+- `subjects.json`: the subject Claude gave each recent capture, for *What do you see?*.
 - `traits.md`: standing preferences you approved in `/point:reflect` (only if you've run it). Plain text; edit or delete it freely.
 - `replacements.txt`: mishearings to swap after transcription, one `heard => right` per line. Corrections in Captures add them; edit it in *Settings → Replacements*.
 - `words-reviewed.txt`: words you told *Fix misheard words* were heard right, so it doesn't ask again. Delete it to be asked again.
@@ -177,7 +181,7 @@ Everything lives in `~/Library/Application Support/Point/`:
 ```
 Sources/
   main.swift          app entry, menu bar, Accessibility, ⌃⇧N
-  TriggerKey.swift    which modifier key drives Point (menu setting)
+  TriggerKey.swift    which modifier key drives Point, and the mark style
   Gesture.swift       trigger hold/double-tap, overlay, screenshot, paste
   Transcriber.swift   Transcriber protocol + Apple on-device implementation
   Sticky.swift        the sticky pad and its List tab
@@ -199,7 +203,7 @@ Sources/
   AudioMute.swift     mute while talking
   Onboarding.swift    first-launch welcome: permissions and a practice run
   Window.swift        the Point window: captures time machine + Settings (SwiftUI)
-  LoginItem.swift     launch at login, version, menu items
+  LoginItem.swift     launch at login, and the version line in the menu
   SauronHook.swift    optional: logs screenshots to Sauron if it's installed
 ```
 

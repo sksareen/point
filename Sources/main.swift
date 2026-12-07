@@ -165,10 +165,10 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         AudioMute.restore()  // in case Point died mid-recording
         TriggerKey.keepKeyForExistingInstall()
         Retention.sweepNow()
+        OnboardingController.noteLaunch()   // before anything below creates Point's folder
         AgentControl.startServer()
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         StayLog.shared.apply()
-        OnboardingController.noteLaunch()
         AppPresence.installMainMenu()
         CompanionDot.shared.apply()
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }
@@ -178,6 +178,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         setupMenuBar()
         NotificationCenter.default.addObserver(forName: TriggerKey.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshTriggerLabels()
+        }
+        NotificationCenter.default.addObserver(forName: MarkStyle.changed, object: nil, queue: .main) { [weak self] _ in
             self?.refreshTriggerLabels()
         }
         NotificationCenter.default.addObserver(forName: RECORDING_CHANGED, object: nil, queue: .main) { [weak self] note in
@@ -194,6 +197,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AudioMute.restore()
         StayLog.shared.flush()
+        FocusSession.shared.flush()
     }
 
     private func setupMenuBar() {
@@ -205,16 +209,24 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
             statusItem.button?.title = "☝︎"
         }
 
+        // Top to bottom: how to use it, the things you open, the things you run, what Point has
+        // noticed about you, then settings and help. Trigger key and mark style live in Settings.
         let menu = NSMenu()
-        let open = NSMenuItem(title: "Open Point…", action: #selector(openWindow), keyEquivalent: "o")
-        open.target = self
-        menu.addItem(open)
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        let welcome = NSMenuItem(title: "Welcome to Point…", action: #selector(openWelcome), keyEquivalent: "")
-        welcome.target = self
-        menu.addItem(welcome)
+        func add(_ title: String, _ action: Selector, key: String = "", to target: NSMenu? = nil) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = self
+            (target ?? menu).addItem(item)
+        }
+        howItem.isEnabled = false
+        menu.addItem(howItem)
+        add("Open Point…", #selector(openWindow), key: "o")
+        stickyItem.action = #selector(toggleSticky)
+        stickyItem.target = self
+        menu.addItem(stickyItem)
+        menu.addItem(.separator())
+
+        menu.addItem(timerMenuItem())
+        menu.addItem(FocusMenu.shared.item())
         dotItem.action = #selector(toggleDot)
         dotItem.target = self
         dotItem.state = CompanionDot.enabled ? .on : .off
@@ -223,52 +235,22 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
             self?.dotItem.state = CompanionDot.enabled ? .on : .off
             self?.refreshTimerLabels()
         }
-        menu.addItem(timerMenuItem())
-        menu.addItem(FocusMenu.shared.item())
-        let seen = NSMenuItem(title: "What do you see?", action: #selector(whatDoYouSee), keyEquivalent: "")
-        seen.target = self
-        menu.addItem(seen)
-        let reflect = NSMenuItem(title: "Reflect…", action: #selector(openReflect), keyEquivalent: "")
-        reflect.target = self
-        menu.addItem(reflect)
-        let words = NSMenuItem(title: "Fix misheard words…", action: #selector(openWords), keyEquivalent: "")
-        words.target = self
-        menu.addItem(words)
-        let feedback = NSMenuItem(title: "Send feedback…", action: #selector(openFeedback), keyEquivalent: "")
-        feedback.target = self
-        menu.addItem(feedback)
         menu.addItem(.separator())
-        howItem.isEnabled = false
-        menu.addItem(howItem)
-        stickyItem.action = #selector(toggleSticky)
-        stickyItem.target = self
-        menu.addItem(stickyItem)
 
-        let triggerMenu = NSMenu()
-        for key in TriggerKey.allCases {
-            let item = NSMenuItem(title: key.menuTitle, action: #selector(pickTrigger(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = key.rawValue
-            triggerMenu.addItem(item)
-            triggerItems.append(item)
-        }
-        let trigger = NSMenuItem(title: "Trigger key", action: nil, keyEquivalent: "")
-        trigger.submenu = triggerMenu
-        menu.addItem(trigger)
+        add("What do you see?", #selector(whatDoYouSee))
+        add("Reflect…", #selector(openReflect))
+        add("Fix misheard words…", #selector(openWords))
+        menu.addItem(.separator())
 
-        let markMenu = NSMenu()
-        for style in MarkStyle.allCases {
-            let item = NSMenuItem(title: style.title, action: #selector(pickMark(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = style.rawValue
-            markMenu.addItem(item)
-            markItems.append(item)
-        }
-        let mark = NSMenuItem(title: "Mark with", action: nil, keyEquivalent: "")
-        mark.submenu = markMenu
-        menu.addItem(mark)
+        add("Settings…", #selector(openSettings), key: ",")
+        let help = NSMenu()
+        add("Welcome to Point…", #selector(openWelcome), to: help)
+        add("Send feedback…", #selector(openFeedback), to: help)
+        let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        helpItem.submenu = help
+        menu.addItem(helpItem)
         refreshTriggerLabels()
-        addDevModeItems(to: menu)
+        addVersionItem(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Point", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
@@ -362,34 +344,11 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
     private let howItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let stickyItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private var triggerItems: [NSMenuItem] = []
-    private var markItems: [NSMenuItem] = []
-
-    @objc func pickTrigger(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let key = TriggerKey(rawValue: raw) else { return }
-        TriggerKey.current = key
-        refreshTriggerLabels()
-        NSLog("Point: trigger key → %@", key.symbol)
-    }
-
-    @objc func pickMark(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let style = MarkStyle(rawValue: raw) else { return }
-        MarkStyle.current = style
-        refreshTriggerLabels()
-        NSLog("Point: mark style → %@", style.rawValue)
-    }
 
     private func refreshTriggerLabels() {
         let key = TriggerKey.current
-        let style = MarkStyle.current
-        howItem.title = "Hold \(key.symbol): talk → dictate · \(style == .loop ? "draw" : "drag") → + screenshot"
-        for item in markItems {
-            item.state = (item.representedObject as? String) == style.rawValue ? .on : .off
-        }
+        howItem.title = "Hold \(key.symbol): talk → dictate · \(MarkStyle.current == .loop ? "draw" : "drag") → + screenshot"
         stickyItem.title = "Sticky pad  (double-tap \(key.symbol) · ⌃⇧N)"
-        for item in triggerItems {
-            item.state = (item.representedObject as? String) == key.rawValue ? .on : .off
-        }
     }
 
     // Global key monitoring needs Accessibility. Prompt once, then poll until granted.

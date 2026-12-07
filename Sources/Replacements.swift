@@ -7,7 +7,7 @@ enum Replacements {
     static var url: URL { POINT_DIR.appendingPathComponent("replacements.txt") }
 
     static func parse(_ text: String) -> [(heard: String, right: String)] {
-        text.split(separator: "\n").compactMap { line in
+        text.split(whereSeparator: \.isNewline).compactMap { line in
             let parts = line.components(separatedBy: "=>").map { $0.trimmingCharacters(in: .whitespaces) }
             guard !line.hasPrefix("#"), parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
             return (parts[0], parts[1])

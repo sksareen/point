@@ -23,7 +23,7 @@ enum SauronHook {
                           "--bundle-id", app?.bundleIdentifier ?? ""]
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
-        try? task.run()
+        guard (try? task.run()) != nil else { return }
         task.waitUntilExit()
     }
 }

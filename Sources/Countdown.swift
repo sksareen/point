@@ -25,11 +25,11 @@ final class Countdown {
     var running: Bool { end != nil || stopwatchStart != nil }
     var isStopwatch: Bool { stopwatchStart != nil }
     var remaining: TimeInterval { max(0, end?.timeIntervalSinceNow ?? 0) }
-    var elapsed: TimeInterval { stopwatchStart.map { -$0.timeIntervalSinceNow } ?? 0 }
+    var elapsed: TimeInterval { max(0, stopwatchStart.map { -$0.timeIntervalSinceNow } ?? 0) }  // max: the clock can be set back
     /// Timer: 1 at the start, 0 when time is up. Stopwatch: fills once a minute, like a second hand.
     var fraction: Double {
         if isStopwatch { return elapsed.truncatingRemainder(dividingBy: 60) / 60 }
-        return total > 0 ? remaining / total : 0
+        return total > 0 ? min(1, remaining / total) : 0
     }
     /// What the dot and menu show: time left, or time elapsed.
     var displayText: String { isStopwatch ? Self.format(elapsed, roundUp: false) : Self.format(remaining) }
@@ -114,7 +114,8 @@ final class Countdown {
         stop()
         finishedAt = Date()
         chime()
-        showToast(what.map { "\($0), now" } ?? "Timer done")
+        // A reminder says "Stretch, now"; a focus session's own summary follows, so just mark the time.
+        showToast(what.map { FocusSession.shared.active ? "\($0): time's up" : "\($0), now" } ?? "Timer done")
         CompanionDot.shared.flashTimerDone()
         changedNow()
     }

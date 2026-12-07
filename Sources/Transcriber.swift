@@ -11,6 +11,8 @@ protocol Transcriber: AnyObject {
     var onPartial: ((String) -> Void)? { get set }
     /// Fired once, on the main queue, when the first mic buffer arrives (start-latency probe).
     var onFirstAudio: (() -> Void)? { get set }
+    /// Why nothing will be transcribed, in words for the user. Nil when it's working.
+    var unavailable: String? { get }
     /// Begin capturing mic audio immediately; if `recordingTo` is set, also write it as WAV.
     func start(recordingTo url: URL?)
     /// Stop capturing and return the final transcript.
@@ -26,8 +28,13 @@ final class AppleTranscriber: Transcriber {
     private static var locale: Locale?
     private static var format: AVAudioFormat?
 
+    private static var warming = false
+
     static func prewarm() {
+        guard !warming, locale == nil else { return }
+        warming = true
         Task {
+            defer { warming = false }
             let loc = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current)
                 ?? Locale(identifier: "en-US")
             let module = SpeechTranscriber(locale: loc, preset: .progressiveTranscription)
@@ -76,10 +83,18 @@ final class AppleTranscriber: Transcriber {
     private var resultsTask: Task<String, Never>?
     private var recordFile: AVAudioFile?
     private var running = false
+    private(set) var unavailable: String?
+
     func start(recordingTo url: URL?) {
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-              let locale = Self.locale, let target = Self.format else {
-            NSLog("Point: transcription unavailable (mic permission or model not ready)")
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            unavailable = "Point can't hear you: microphone access is off (Settings → Permissions)"
+            NSLog("Point: transcription unavailable (mic permission)")
+            return
+        }
+        guard let locale = Self.locale, let target = Self.format else {
+            unavailable = "The speech model is still getting ready. Try again in a minute."
+            NSLog("Point: transcription unavailable (model not ready)")
+            Self.prewarm()   // a failed download isn't final: try again
             return
         }
 
@@ -102,7 +117,10 @@ final class AppleTranscriber: Transcriber {
         Microphone.apply(to: engine)
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: inFormat, to: target) else { return }
+        guard let converter = AVAudioConverter(from: inFormat, to: target) else {
+            unavailable = "Point couldn't use this microphone. Pick another in Settings → General."
+            return
+        }
 
         var sawAudio = false
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
@@ -131,6 +149,7 @@ final class AppleTranscriber: Transcriber {
             try engine.start()
         } catch {
             NSLog("Point: audio engine failed: \(error)")
+            unavailable = "Point couldn't start the microphone. Pick another in Settings → General."
             input.removeTap(onBus: 0)
             cont.finish()
             return
@@ -201,7 +220,13 @@ final class AppleTranscriber: Transcriber {
         _ = await finalize.value
         timeout.cancel()
 
+        // Finishing the analyzer ends the results; if it somehow doesn't, don't wait forever.
+        let giveUp = Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            results?.cancel()
+        }
         let text = await results?.value ?? ""
+        giveUp.cancel()
         return text
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)

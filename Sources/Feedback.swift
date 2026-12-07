@@ -220,8 +220,8 @@ struct FeedbackView: View {
             }
 
             HStack(spacing: 16) {
-                Text(model.attached ? "Sends what you see here. Never the audio."
-                                    : "Sends your message and Point's version. Nothing else.")
+                Text(model.attached ? "Sends this, plus the capture's app, time and timings. Never the audio."
+                                    : "Sends your message, Point's version, your macOS version and trigger key.")
                     .font(.system(size: 12.5)).foregroundStyle(FB.muted)
                 Spacer()
                 Button(model.phase == .sending ? "Sending…" : "Send") { model.send() }

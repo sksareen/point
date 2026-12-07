@@ -7,6 +7,7 @@ import Cocoa
 import AVFoundation
 
 let OVERLAY_DELAY: TimeInterval = 0.15         // avoid flashing on quick taps
+let MIC_DELAY: TimeInterval = 0.1              // the trigger is also a shortcut key (⌃C): don't open the mic for those
 let MIN_HOLD: TimeInterval = 0.4               // shorter holds with no drawing = ignored
 let LOOP_COLOR = NSColor(calibratedRed: 1.0, green: 0.18, blue: 0.25, alpha: 1.0)
 let LOOP_WIDTH: CGFloat = 5.0
@@ -26,17 +27,22 @@ func isLoop(_ stroke: [NSPoint]) -> Bool {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+/// Marks the ⌘V that Point types itself, so the key watcher doesn't take it for you pressing a
+/// key mid-hold (the last capture can paste while you've already started the next).
+let OWN_KEY_MARK: Int64 = 0x504F494E54   // "POINT"
+
 func postCommandV() {
     let src = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
         if let e = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: down) {
             e.flags = .maskCommand
+            e.setIntegerValueField(.eventSourceUserData, value: OWN_KEY_MARK)
             e.post(tap: .cghidEventTap)
         }
     }
 }
 
-// ─── Controller: watches Right Option ────────────────────────────────────────
+// ─── Controller: watches the trigger key ────────────────────────────────────────
 
 let TAP_MAX: TimeInterval = 0.25            // a press shorter than this is a "tap"
 let DOUBLE_TAP_WINDOW: TimeInterval = 0.45  // two taps within this → toggle sticky pad
@@ -49,6 +55,7 @@ final class CircleTalkController {
     private var otherKeyDuringHold = false
     private var session: CircleSession?
     private var pendingOverlay: DispatchWorkItem?
+    private var pendingMic: DispatchWorkItem?
     /// Hands-free: Space pressed while holding the trigger keeps listening after release,
     /// until the trigger is pressed again (like Wispr Flow's hands-free mode).
     private var locked = false
@@ -112,7 +119,7 @@ final class CircleTalkController {
             }
         case .keyDown:
             // Any key while holding means the trigger was part of a shortcut (or Esc) — bail out.
-            if held {
+            if held, event.cgEvent?.getIntegerValueField(.eventSourceUserData) != OWN_KEY_MARK {
                 // Space after a deliberate hold locks hands-free mode (handled in the key tap).
                 if event.keyCode == SPACE_KEY && (locked || Date().timeIntervalSince(downAt) >= HANDSFREE_MIN_HOLD) { return }
                 otherKeyDuringHold = true
@@ -135,13 +142,17 @@ final class CircleTalkController {
     }
 
     private func begin() {
+        // The last capture may still be transcribing and pasting; it finishes by itself.
+        if session?.isEnded == true { session = nil }
         guard session == nil else { return }
         let s = CircleSession(transcriber: AppleTranscriber())
         s.onDone = { [weak self, weak s] in
             if let s, self?.session === s { self?.session = nil }
         }
         session = s
-        s.start()
+        let mic = DispatchWorkItem { [weak s] in s?.start() }
+        pendingMic = mic
+        DispatchQueue.main.asyncAfter(deadline: .now() + MIC_DELAY, execute: mic)
         let work = DispatchWorkItem { [weak s] in s?.showOverlay() }
         pendingOverlay = work
         DispatchQueue.main.asyncAfter(deadline: .now() + OVERLAY_DELAY, execute: work)
@@ -150,12 +161,14 @@ final class CircleTalkController {
     private func finish() {
         locked = false
         pendingOverlay?.cancel()
+        pendingMic?.cancel()
         session?.finish()
     }
 
     private func cancel() {
         locked = false
         pendingOverlay?.cancel()
+        pendingMic?.cancel()
         session?.cancel()
         session = nil
     }
@@ -209,7 +222,10 @@ final class CircleTalkController {
                 swallowSpaceUp = true
                 return nil
             }
-            if held && locked { return nil }  // key repeat while still holding
+            if held && locked {  // key repeat while still holding, or Space let go before the trigger
+                if type == .keyUp { swallowSpaceUp = false }
+                return nil
+            }
             if type == .keyUp && swallowSpaceUp { swallowSpaceUp = false; return nil }
         }
         if code == ESC_KEY && locked && type == .keyDown {
@@ -235,6 +251,7 @@ final class CircleSession {
     private let targetApp = NSWorkspace.shared.frontmostApplication
     private var overlays: [OverlayPanel] = []
     private var ended = false
+    var isEnded: Bool { ended }
     private var marks: [String: Int] = [:]       // stage → ms since key down
 
     private(set) var strokes: [[NSPoint]] = []   // global (Cocoa) screen coordinates
@@ -268,6 +285,7 @@ final class CircleSession {
     }
 
     func start() {
+        guard !ended else { return }
         try? FileManager.default.createDirectory(at: CAPTURES_DIR, withIntermediateDirectories: true)
         transcriber.start(recordingTo: audioURL)
     }
@@ -349,11 +367,13 @@ final class CircleSession {
                 await MainActor.run {
                     if transcript.isEmpty {
                         try? FileManager.default.removeItem(at: self.audioURL)
-                        showToast("Didn't catch anything")
+                        showToast(self.transcriber.unavailable ?? "Didn't catch anything")
                         self.onDone?()
                         return
                     }
-                    if let hook = CAPTURE_INTERCEPT {  // onboarding practice: show it there, don't paste
+                    // Onboarding practice: show it there, don't paste. Only while the welcome is the
+                    // app in front; left open behind other work, it mustn't swallow real dictation.
+                    if let hook = CAPTURE_INTERCEPT, NSApp.isActive {
                         hook(transcript, nil)
                         self.writeMetadata(transcript: transcript, screenshot: nil, kind: "dictation")
                         self.onDone?()
@@ -380,7 +400,7 @@ final class CircleSession {
                     self.onDone?()
                     return
                 }
-                if let hook = CAPTURE_INTERCEPT {  // onboarding practice
+                if let hook = CAPTURE_INTERCEPT, NSApp.isActive {  // onboarding practice
                     hook(transcript, path)
                     self.writeMetadata(transcript: transcript, screenshot: path, kind: "circle")
                     self.onDone?()
@@ -421,7 +441,7 @@ final class CircleSession {
         meta["heard"] = heard
         do {
             let data = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: metaURL)
+            try data.write(to: metaURL, options: .atomic)
             DispatchQueue.main.async { NotificationCenter.default.post(name: CaptureStore.didChange, object: nil) }
         } catch {
             NSLog("Point: metadata write failed: \(error)")
@@ -492,7 +512,7 @@ func captureAndCompose(screen screenFrame: NSRect, strokes: [[NSPoint]], id: Int
 
     try? FileManager.default.createDirectory(at: CAPTURES_DIR, withIntermediateDirectories: true)
     let dest = CAPTURES_DIR.appendingPathComponent("point_\(id).png")
-    do { try png.write(to: dest) } catch {
+    do { try png.write(to: dest, options: .atomic) } catch {
         NSLog("Point: write failed: \(error)")
         return nil
     }

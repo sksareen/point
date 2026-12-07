@@ -33,27 +33,11 @@ enum LoginItem {
     }
 }
 
-extension PointAppDelegate: NSMenuDelegate {
-    /// Adds the dev-mode section to the status menu (call after the base items are added).
-    func addDevModeItems(to menu: NSMenu) {
-        menu.addItem(.separator())
-
-        let login = NSMenuItem(title: "Launch at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
-        login.tag = 9001
-        menu.addItem(login)
-
+extension PointAppDelegate {
+    /// The version, greyed out, at the foot of the status menu. Launch at login is in Settings.
+    func addVersionItem(to menu: NSMenu) {
         let version = NSMenuItem(title: "Point \(APP_VERSION)", action: nil, keyEquivalent: "")
         version.isEnabled = false
         menu.addItem(version)
-
-        menu.delegate = self
-    }
-
-    func menuWillOpen(_ menu: NSMenu) {
-        menu.item(withTag: 9001)?.state = LoginItem.isEnabled ? .on : .off
-    }
-
-    @objc func toggleLogin(_ sender: NSMenuItem) {
-        sender.state = LoginItem.toggle() ? .on : .off
     }
 }

@@ -15,7 +15,13 @@ enum AudioMute {
     }
 
     static func mute() {
-        guard enabled, UserDefaults.standard.string(forKey: mutedKey) == nil,
+        // A mute left over from a device that has since gone (AirPods taken out mid-sentence):
+        // undo it if the device is back, and either way stop it blocking every later mute.
+        if UserDefaults.standard.string(forKey: mutedKey) != nil {
+            restore()
+            UserDefaults.standard.removeObject(forKey: mutedKey)
+        }
+        guard enabled,
               let device = defaultOutput(), let uid = uid(of: device),
               isMuted(device) == false else { return }  // nil: this output has no mute switch
         if setMuted(device, true) { UserDefaults.standard.set(uid, forKey: mutedKey) }

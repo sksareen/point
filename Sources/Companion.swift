@@ -200,6 +200,13 @@ final class CompanionDot {
         monitors = []
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
+        // With the observers gone these would never be set back, and the next show would
+        // start out pulsing, or frozen.
+        listening = false
+        hiddenForShot = false
+        sayEnd?.cancel(); sayEnd = nil
+        pointEnd?.cancel(); pointEnd = nil
+        pointGoal = nil
         panel?.orderOut(nil)
         panel = nil
         body = nil
@@ -343,9 +350,12 @@ final class CompanionDot {
             guard let self else { return }
             self.pointGoal = nil
             self.pointEnd = nil
-            self.label?.isHidden = true
-            if self.shownForPoint && !Self.enabled { self.hide() }
-            self.shownForPoint = false
+            // A message that arrived while pointing stays until its own time is up.
+            if !self.saying {
+                self.label?.isHidden = true
+                if self.shownForPoint && !Self.enabled { self.hide() }
+                self.shownForPoint = false
+            }
             self.wake()
         }
         pointEnd = end
@@ -362,6 +372,23 @@ final class CompanionDot {
 
     private func place() {
         panel?.setFrameOrigin(NSPoint(x: pos.x - canvas / 2, y: pos.y - canvas / 2))
+        // Keep a showing label on whichever side of the dot has room.
+        if let label, !label.isHidden {
+            let x = labelX(width: label.frame.width)
+            if x != label.frame.origin.x {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                label.frame.origin.x = x
+                CATransaction.commit()
+            }
+        }
+    }
+
+    /// Right of the dot, or left of it when that would run off the screen's right edge.
+    private func labelX(width: CGFloat) -> CGFloat {
+        let gap = ringRadius + 5
+        let edge = NSScreen.screens.first { $0.frame.contains(pos) }?.frame.maxX ?? .greatestFiniteMagnitude
+        return pos.x + gap + width <= edge - 4 ? gap : -gap - width
     }
 
     /// The follow loop only runs while the dot is catching up, so an idle mouse costs nothing.
@@ -515,6 +542,8 @@ final class CompanionDot {
         restCheck = nil
         ring?.removeFromSuperlayer()
         ring = nil
+        // The label may be busy with a message (the focus summary lands as the timer clears).
+        guard !saying, pointGoal == nil else { return }
         label?.removeFromSuperlayer()
         label = nil
     }
@@ -603,7 +632,7 @@ final class CompanionDot {
         let textH = message ? ceil(size.height) : lineH
         let pad: CGFloat = message ? 8 : 5
         let h: CGFloat = textH + (message ? 10 : 3)
-        pill.frame = CGRect(x: ringRadius + 5, y: -h / 2, width: w + pad * 2, height: h)
+        pill.frame = CGRect(x: labelX(width: w + pad * 2), y: -h / 2, width: w + pad * 2, height: h)
         pill.cornerRadius = min(h / 2, 10)
         textLayer.frame = CGRect(x: pad, y: (h - textH) / 2, width: w + 1, height: textH)
         CATransaction.commit()

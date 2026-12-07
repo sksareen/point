@@ -51,6 +51,7 @@ final class FocusSession {
     func start(label: String?, minutes: Int, fromList: Bool = false, continuing: Int? = nil, apps: [String] = []) {
         endSession(why: "replaced")
         asking = nil
+        let label = label.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         Countdown.shared.start(minutes: minutes, label: label)
         end = Countdown.shared.end
         began = Date(); planned = minutes
@@ -85,11 +86,16 @@ final class FocusSession {
         showToast("\(what) · \(Countdown.menuTitle(minutes: minutes))\(watchingLine)")
     }
 
+    /// Point is quitting: keep what the session had so far.
+    func flush() { endSession(why: "quit") }
+
     /// Stop nudging; the timer keeps running and the record keeps counting.
     func stopWatching() { brain?.stop() }
 
     /// Finished before the timer: end it, and that answers the question too.
     func done() {
+        // The menu was open when the timer ran out: this is now the answer to "how did it go?".
+        guard active else { answer("done"); return }
         let id = endSession(why: "early")
         Countdown.shared.cancel()
         if let id { asking = nil; Self.setOutcome("done", for: id) }
@@ -140,7 +146,7 @@ final class FocusSession {
         var record: [String: Any] = [
             "id": id, "start": id, "end": Int(Date().timeIntervalSince1970),
             "task": item ?? NSNull(), "from_list": fromList, "planned_minutes": planned,
-            "ended": why,                       // finished (timer ran out), early, cancelled, replaced
+            "ended": why,                       // finished (timer ran out), early, cancelled, replaced, quit
             "outcome": NSNull(),                // your answer: done, more_time, stopped
             "task_apps": b.taskApps.map(name),
             "on_task_seconds": Int(b.onTaskSeconds), "away_seconds": Int(b.awaySeconds),
@@ -157,7 +163,7 @@ final class FocusSession {
         ]
         if let continues { record["continues"] = continues }
         // A session too short to mean anything (started by mistake) isn't kept.
-        guard Date().timeIntervalSince(began) >= 60 else { item = nil; return nil }
+        guard why == "finished" || Date().timeIntervalSince(began) >= 60 else { item = nil; return nil }
         Self.append(record)
         if let task = item, let app = b.taskApps.first {
             var saved = UserDefaults.standard.dictionary(forKey: Self.taskAppsKey) as? [String: String] ?? [:]
@@ -167,7 +173,7 @@ final class FocusSession {
         if why == "finished" {
             asking = (id, item, fromList, b.taskApps)
             // After the timer's own "now" has had its moment.
-            let line = Self.summary(b, task: Countdown.shared.label ?? item) + " Done? Tell me in the Focus menu."
+            let line = Self.summary(b, task: item) + " Done? Tell me in the Focus menu."
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { CompanionDot.shared.say(line) }
         }
         item = nil
@@ -183,7 +189,9 @@ final class FocusSession {
         if trips.isEmpty {
             s += " You never left for more than a minute."
         } else {
-            if let first = b.firstDrift { s += " First drift at \(Int((first / 60).rounded())) min." }
+            if let first = b.firstDrift {
+                s += first < 90 ? " First drift in the first minute." : " First drift at \(Int((first / 60).rounded())) min."
+            }
             var by: [String: Double] = [:]
             for t in trips { for (app, sec) in t.apps { by[app, default: 0] += sec } }
             let top = by.max { $0.value < $1.value }?.key ?? ""

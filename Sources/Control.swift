@@ -7,16 +7,18 @@
 // apps or start the microphone through this.
 
 import Cocoa
-import AVFoundation
 
 enum AgentControl {
     static let settingKey = "agentControl"
     static var socketPath: String { POINT_DIR.appendingPathComponent("control.sock").path }
     static var logURL: URL { POINT_DIR.appendingPathComponent("agent-actions.log") }
 
+    /// Read once, at launch, and after that changed only by the switch in Settings: a process
+    /// that edits Point's preferences from outside can't turn control on under a running Point.
+    private static var on = UserDefaults.standard.bool(forKey: settingKey)
     static var enabled: Bool {
-        get { UserDefaults.standard.bool(forKey: settingKey) }
-        set { UserDefaults.standard.set(newValue, forKey: settingKey) }
+        get { on }
+        set { on = newValue; UserDefaults.standard.set(newValue, forKey: settingKey) }
     }
 
     private static var recording = false
@@ -24,6 +26,7 @@ enum AgentControl {
     // ─── App side: the server ────────────────────────────────────────────────
 
     static func startServer() {
+        _ = enabled
         NotificationCenter.default.addObserver(forName: RECORDING_CHANGED, object: nil, queue: .main) { note in
             recording = (note.object as? Bool) ?? false
         }
@@ -32,6 +35,14 @@ enum AgentControl {
         signal(SIGPIPE, SIG_IGN)
         try? FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
         let path = socketPath
+        // Another Point (the installed one, while a dev build runs) is already answering here:
+        // leave its socket alone, or it goes deaf and agents think Point quit.
+        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
+        if probe >= 0 {
+            let taken = connect(probe, path) == 0
+            close(probe)
+            if taken { NSLog("Point: another Point is already serving agents; this one won't"); return }
+        }
         unlink(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         // Owner-only from the moment it exists: no window between bind and chmod.
@@ -44,7 +55,7 @@ enum AgentControl {
         Thread.detachNewThread {
             while true {
                 let client = accept(fd, nil, nil)
-                if client < 0 { continue }
+                if client < 0 { usleep(50_000); continue }   // out of file handles: don't spin
                 DispatchQueue.global(qos: .userInitiated).async { serve(client) }
             }
         }
@@ -189,7 +200,9 @@ enum AgentControl {
             return ["ok": true]
 
         case "transcribe":
-            guard let path = a["path"] as? String, FileManager.default.fileExists(atPath: path) else {
+            var isDir: ObjCBool = false
+            guard let path = a["path"] as? String, FileManager.default.fileExists(atPath: path, isDirectory: &isDir),
+                  !isDir.boolValue, ["wav", "m4a", "caf", "aiff", "aif", "mp3", "mp4", "flac"].contains((path as NSString).pathExtension.lowercased()) else {
                 throw Failure(description: "path must be an audio file on this Mac") }
             let start = Date()
             let sem = DispatchSemaphore(value: 0)
@@ -230,6 +243,8 @@ enum AgentControl {
             var clips: [[String: Any]] = [], failed = 0
             let start = Date()
             for clip in set {
+                // The caller stops listening after 100 s: answer with what's done rather than nothing.
+                if Date().timeIntervalSince(start) > 75 { break }
                 let sem = DispatchSemaphore(value: 0)
                 var heard: String?
                 Task {
@@ -246,6 +261,7 @@ enum AgentControl {
             }
             clips.sort { ($0["errors_after_replacements"] as? Int ?? 0) > ($1["errors_after_replacements"] as? Int ?? 0) }
             return ["engine": "apple-speechtranscriber", "clips": clips.count, "failed": failed,
+                    "corrected_captures": set.count,   // more than clips: it ran out of time; ask with a smaller limit
                     "audio_minutes": (set.reduce(0) { $0 + $1.seconds } / 6).rounded() / 10,
                     "uncorrected_recordings": uncorrected,
                     "engine_alone": engine.json,

@@ -49,7 +49,7 @@ struct SeenStats {
         shareLong = activeSeconds > 0 ? Double(long.map(\.seconds).reduce(0, +)) / Double(activeSeconds) : 0
         switchesPerHour = activeSeconds > 0 ? Double(merged.count - 1) / (Double(activeSeconds) / 3600) : 0
         longest = merged.max { $0.seconds < $1.seconds }
-        days = Set(merged.map { $0.start / 86400 }).count
+        days = Set(merged.map { Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Double($0.start))) }).count
     }
 
     static func span(_ seconds: Int) -> String {

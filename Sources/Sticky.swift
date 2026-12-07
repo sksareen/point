@@ -91,11 +91,27 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         }
     }
 
+    /// list.md as last drawn. Clicks and menus carry line numbers from this text.
+    private var listShown = ""
+
+    /// list.md, but only if it's still what's on screen. Something else may have rewritten it
+    /// since (the notebook does), and then a line number points at a different item: redraw instead.
+    private func listIfUnchanged() -> String? {
+        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return nil }
+        guard text == listShown else {
+            reloadList(force: true)
+            showToast("The list just changed. Try again.")
+            return nil
+        }
+        return text
+    }
+
     private func reloadList(force: Bool) {
         let stamp = (try? FileManager.default.attributesOfItem(atPath: LIST_FILE.path))?[.modificationDate] as? Date
         guard force || stamp != listStamp else { return }
         listStamp = stamp
         let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+        listShown = text
         let scrollY = listScroll.contentView.bounds.origin.y
         listView.textStorage?.setAttributedString(Self.render(text))
         listView.scroll(NSPoint(x: 0, y: scrollY))
@@ -111,8 +127,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let head = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
         let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
-        for (index, raw) in text.components(separatedBy: .newlines).enumerated() {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+        // Split exactly as the edits do ("\n"), so a line's number means the same in both.
+        for (index, raw) in text.components(separatedBy: "\n").enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("# ") { continue }
             if line.hasPrefix("## ") {
                 out.append(NSAttributedString(string: String(line.dropFirst(3)).uppercased() + "\n", attributes: [
@@ -151,7 +168,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     /// Rewrites one item's box in list.md (nil deletes the line). Whatever keeps the list
     /// (e.g. the notebook mirror) reads the file back, so the change sticks.
     private func editListItem(_ index: Int, to state: ItemState?) {
-        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return }
+        guard let text = listIfUnchanged() else { return }
         var lines = text.components(separatedBy: "\n")
         guard lines.indices.contains(index) else { return }
         let line = lines[index]
@@ -306,16 +323,16 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             alert.accessoryView = field
             alert.window.initialFirstResponder = field
             NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            let ok = alert.runModal() == .alertFirstButtonReturn
+            defer { self.panel?.makeKeyAndOrderFront(nil) }   // or Esc and ⌘N stop reaching the pad
             let new = field.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-            guard !new.isEmpty, new != old else { return }
+            guard ok, !new.isEmpty, new != old else { return }
             self.replaceItemText(index, with: new)
-            self.panel?.makeKeyAndOrderFront(nil)
         }
     }
 
     private func replaceItemText(_ index: Int, with new: String) {
-        guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return }
+        guard let text = listIfUnchanged() else { return }
         var lines = text.components(separatedBy: "\n")
         guard lines.indices.contains(index),
               let r = lines[index].range(of: #"^\s*- \[[ xX-]\] "#, options: .regularExpression) else { return }
@@ -589,7 +606,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     /// Toggle done on every line touched by the selection (or the caret's line).
     func toggleDone() {
-        guard let tv = textView else { return }
+        guard !showingList, let tv = textView else { return }   // ⌘L is for the note, not the list
         let text = tv.string as NSString
         var lines: [NSRange] = []
         var loc = text.lineRange(for: tv.selectedRange()).location

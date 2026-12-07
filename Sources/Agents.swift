@@ -124,6 +124,11 @@ enum Agents {
 
     /// If Point moved since an agent was connected, point that agent at the new location.
     static func refreshMovedEntries() {
+        // Only an installed Point: a dev build, or one run from a disk image, would point every
+        // agent at a path that's about to disappear.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let here = Bundle.main.bundlePath
+        guard here.hasPrefix("/Applications/") || here.hasPrefix(home + "/Applications/") else { return }
         for id in AgentID.allCases where connected(id) && !entryMatchesCurrentPath(id) {
             try? connect(id)
         }
