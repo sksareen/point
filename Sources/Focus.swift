@@ -307,6 +307,12 @@ final class FocusMenu: NSObject, NSMenuDelegate {
             menu.addItem(.separator())
         }
         guard s.active else {
+            if case .item(let item)? = Offers.shared.pending {
+                add("Start: \(Offers.tryMinutes) minutes on “\(item.count > 32 ? String(item.prefix(31)) + "…" : item)”", #selector(acceptOffer))
+            } else {
+                add("Suggest something from my list", #selector(suggest))
+            }
+            menu.addItem(.separator())
             add("Watch me for…", nil, enabled: false)
             for m in Countdown.presets { add(Countdown.menuTitle(minutes: m), #selector(start(_:)), tag: m) }
             return
@@ -332,6 +338,8 @@ final class FocusMenu: NSObject, NSMenuDelegate {
     @objc private func addApp() { FocusSession.shared.addFrontApp() }
     @objc private func done() { FocusSession.shared.done() }
     @objc private func stop() { FocusSession.shared.stopWatching() }
+    @objc private func acceptOffer() { Offers.shared.accept() }
+    @objc private func suggest() { Offers.shared.suggest() }
     @objc private func answerDone() { FocusSession.shared.answer("done") }
     @objc private func answerMore() { FocusSession.shared.answer("more_time") }
     @objc private func answerStopped() { FocusSession.shared.answer("stopped") }

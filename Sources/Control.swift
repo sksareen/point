@@ -151,6 +151,36 @@ enum AgentControl {
             }
             return ["ok": true, "timer": onMain { timerState() }]
 
+        case "offer":
+            // The dot's to-do suggestions. "ask" makes it offer now; "accept" and "decline" answer it.
+            let action = a["action"] as? String ?? "state"
+            var did: String?
+            try onMain {
+                switch action {
+                case "ask": Offers.shared.suggest()
+                case "accept": did = Offers.shared.accept()
+                case "decline": Offers.shared.decline()
+                case "state": break
+                default: throw Failure(description: "action must be ask, accept, decline or state")
+                }
+            }
+            let pending: String? = onMain {
+                switch Offers.shared.pending {
+                case .item(let i)?: return i
+                case .anything?: return "(anything)"
+                case nil: return nil
+                }
+            }
+            return ["ok": true, "enabled": Offers.enabled, "pending": pending ?? NSNull(), "did": did ?? NSNull(),
+                    "open_items": onMain { Offers.openItems().count }, "timer": onMain { timerState() }]
+
+        case "voice_command":
+            // What a dictation of `text` would do: run it if it's a spoken command. For testing the
+            // phrases without a microphone; nothing is pasted either way.
+            let text = a["text"] as? String ?? ""
+            let ran = onMain { VoiceCommands.run(text, target: nil) }
+            return ["ok": true, "ran": ran, "timer": onMain { timerState() }]
+
         case "point_at":
             guard let x = (a["x"] as? NSNumber)?.doubleValue, let y = (a["y"] as? NSNumber)?.doubleValue else {
                 throw Failure(description: "x and y are required: screen points from the top-left of the main display") }

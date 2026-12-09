@@ -76,13 +76,15 @@ final class Countdown {
         changedNow()
     }
 
-    func start(minutes: Int, label: String? = nil) {
+    func start(minutes: Int, label: String? = nil) { start(seconds: minutes * 60, label: label) }
+
+    func start(seconds: Int, label: String? = nil) {
         chimes.forEach { $0.invalidate() }
         chimes = []
         stopwatchStart = nil
         let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.label = trimmed.isEmpty ? nil : (trimmed.count > 28 ? String(trimmed.prefix(27)) + "…" : trimmed)
-        total = TimeInterval(minutes * 60)
+        total = TimeInterval(seconds)
         end = Date().addingTimeInterval(total)
         startTicking()
         changedNow()

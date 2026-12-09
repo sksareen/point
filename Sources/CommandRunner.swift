@@ -1,0 +1,67 @@
+// Acts on a spoken command (Commands.swift reads the words). For a few seconds afterwards Esc
+// undoes it and pastes the words as ordinary dictation: Point guessed, so the guess must be cheap to refuse.
+
+import Cocoa
+
+enum VoiceCommands {
+    private static let settingKey = "voiceCommands"
+    static var enabled: Bool {
+        get { UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: settingKey) }
+    }
+
+    private static let graceSeconds: TimeInterval = 5
+    private static var pending: (text: String, target: NSRunningApplication?, undo: () -> Void, until: Date)?
+
+    /// Esc right now means "that was dictation". The key tap asks, and swallows the Esc if so.
+    static var escArmed: Bool { pending.map { $0.until > Date() } ?? false }
+
+    /// Runs `text` if all of it is a command. False means it's dictation: paste it.
+    static func run(_ text: String, target: NSRunningApplication?) -> Bool {
+        guard enabled, let command = VoiceCommand.parse(
+            text, timerRunning: Countdown.shared.running, focusActive: FocusSession.shared.active,
+            offerPending: Offers.shared.pending != nil, canSuggest: Offers.enabled) else { return false }
+        var undo: () -> Void = {}
+        let did: String
+        switch command {
+        case .timer(let seconds):
+            Countdown.shared.start(seconds: seconds)
+            undo = { Countdown.shared.cancel() }
+            did = "Timer · \(VoiceCommand.spoken(seconds: seconds))"
+        case .stopTimer:
+            Countdown.shared.isStopwatch ? Countdown.shared.stopStopwatch() : Countdown.shared.cancel()
+            did = "Timer stopped"
+        case .focus(let label, let minutes, let here):
+            let app = here ? target?.bundleIdentifier : nil
+            FocusSession.shared.start(label: label, minutes: minutes, apps: app.map { [$0] } ?? [])
+            undo = { Countdown.shared.cancel() }
+            let on = label ?? (here ? target?.localizedName : nil)
+            did = "Focus\(on.map { ": \($0)" } ?? "") · \(Countdown.menuTitle(minutes: minutes))"
+        case .done:
+            FocusSession.shared.done()
+            did = "Focus done"
+        case .acceptOffer:
+            let starts = Offers.shared.pending.map { if case .item = $0 { return true } else { return false } } ?? false
+            guard let what = Offers.shared.accept() else { return false }
+            if starts { undo = { Countdown.shared.cancel() } }
+            did = what
+        case .declineOffer:
+            guard Offers.shared.decline() else { return false }
+            did = "Not now"
+        case .suggest:
+            Offers.shared.suggest()
+            did = "Asking the dot"
+        }
+        pending = (text, target, undo, Date().addingTimeInterval(graceSeconds))
+        showToast("\(did)  ·  esc to paste instead", seconds: graceSeconds)
+        return true
+    }
+
+    /// Esc inside the grace period: take the command back and paste what was said.
+    static func pasteInstead() {
+        guard let p = pending else { return }
+        pending = nil
+        p.undo()
+        pasteText(p.text, target: p.target) {}
+    }
+}

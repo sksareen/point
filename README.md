@@ -19,6 +19,8 @@ Hold a key, talk, and circle the thing on your screen. Point hands Claude Code, 
 | **…and drag a box** instead (Settings → Mark → Rectangle) | The same, with a red rectangle instead of a loop. |
 | **Circle several things** in one hold | One screenshot with every mark on it. |
 | **Tap Space while holding**, then let go | Hands-free: Point keeps listening while you use your Mac. Press the key again to paste, or Esc to cancel. |
+| **Say a command**: "set a timer for two minutes", "I'm going to focus on the deck for 25 minutes" | Point does it and pastes nothing. The whole sentence has to be the command; anything else is dictation as usual. Esc within five seconds pastes the words instead. Also "stop the timer" and, in a focus session, "I'm done". Turn it off in *Settings → General*. |
+| **Let the dot suggest a to-do** (off by default; *Settings → Focus*) | Once in a while, when nothing is running, the dot offers 3 minutes on the next unticked item in your list. Hold the key and say "yes" or "not now". It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say "what should I do?" to ask it yourself. |
 | **Double-tap Fn** (or ⌃⇧N) | A sticky pad that floats over everything. Autosaved, 1,440 characters, resizable. Hold the key while it's open to dictate into it. |
 
 Since 0.1.6:
@@ -124,7 +126,7 @@ If Point isn't running or agent control is off, the hook does nothing.
 
 ### A list in the sticky pad
 
-If a file named `list.md` exists in Point's folder, the sticky pad gains a **List** tab (Shift-Tab switches). Any tool can write it: `## ` headings and `- [ ]`, `- [x]`, `- [-]` items. Click an item to tick it; right-click to edit, drop or delete it, or to start a timer named after it. Point writes your changes back to the same file.
+If a file named `list.md` exists in Point's folder, the sticky pad gains a **List** tab (Shift-Tab switches). Any tool can write it: `## ` headings and `- [ ]`, `- [x]`, `- [-]` items. Click an item to tick it; drag it onto another day to move it there (there is always a Today heading to drop on); right-click to edit, drop or delete it, or to start a timer named after it. To add an item, type in the field under the list and press Return: it goes under today's date. **Plan today** (top of the List tab) builds today's section: tick the open items from earlier days to carry over, add what's new, and they go under a heading with today's date at the top. A carried item moves; what you leave stays where it was. Point writes your changes back to the same file.
 
 ## Claude Code plugin
 
@@ -187,6 +189,10 @@ Sources/
   Sticky.swift        the sticky pad and its List tab
   Companion.swift     the companion dot: follow, timer ring, messages, nudges
   Countdown.swift     timer and stopwatch
+  Commands.swift      spoken commands: reading the words
+  CommandRunner.swift spoken commands: doing them, and Esc to paste instead
+  Offer.swift         when the dot may suggest a to-do (rules only)
+  OfferRunner.swift   the dot's suggestions: reading the Mac, speaking, starting the session
   Seen.swift          the activity log (which app, how long) and "What do you see?"
   SeenStats.swift     what the log says about your stretches (no AppKit, testable)
   Focus.swift         focus sessions: watches the front app and typing, nudges through the dot

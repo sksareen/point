@@ -30,6 +30,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private var listScroll: NSScrollView!
     private var listView: NSTextView!
     private var tabs: NSSegmentedControl!
+    private var planButton: NSButton!
+    private var addField: NSTextField!
     private var listTimer: Timer?
     private var listStamp: Date?
     private static let tabKey = "stickyTab"
@@ -76,19 +78,76 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     private func applyTab() {
         let list = showingList
+        planButton?.isHidden = !list
+        addField?.isHidden = !list
         noteScroll.isHidden = list
         listScroll.isHidden = !list
         if list { counter.isHidden = true } else { updateCounter() }
         listTimer?.invalidate()
         listTimer = nil
         if list {
-            hint.stringValue = "⇧⇥ note · ⌘N add · click to tick · right-click for more"
+            hint.stringValue = Self.listHint
             reloadList(force: true)
             // Cheap check of the file's date while the list is on screen, so updates show up live.
             listTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.reloadList(force: false) }
         } else {
             hint.stringValue = tabs.isHidden ? "⌘L done · esc to hide · double-tap \(TriggerKey.current.symbol)" : "⌘L done · ⇧⇥ list · esc to hide"
         }
+    }
+
+    @objc private func planToday() { PlanTodayController.shared.show() }
+
+    private static let listHint = "click to tick · drag to another day · right-click for more"
+
+    /// For testing (`--sticky-list-shot=<png path>`): open the List tab, add one item through the
+    /// field, optionally move a line to a section ("line>section"), save a picture, quit.
+    func selfTest(savingTo path: String, move: String?) {
+        showList()
+        addField.stringValue = "Typed in the field"
+        addTyped()
+        if let parts = move?.components(separatedBy: ">"), parts.count == 2, let line = Int(parts[0]) {
+            moveItem(line, to: parts[1])
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            if let view = self?.panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+            exit(0)
+        }
+    }
+
+    /// Enter in the field under the list: the words become an open item under today's date.
+    /// The field keeps the cursor, so several can go in one after another.
+    @objc private func addTyped() {
+        let new = addField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        guard !new.isEmpty else { return }
+        let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+        let out = ListPlan.build(text, today: ListPlan.heading(for: Date()), carry: [], new: [new])
+        do { try out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+        catch { NSLog("Point: list edit failed: \(error)"); return }
+        addField.stringValue = ""
+        reloadList(force: true)
+        listView.scroll(.zero)
+    }
+
+    /// An item dragged onto another day: its line moves there (and the day is created if it was
+    /// only the stand-in "Today" heading).
+    private func moveItem(_ index: Int, to section: String) {
+        guard let text = listIfUnchanged() else { return }
+        let out = ListPlan.build(text, today: section, carry: [index], new: [])
+        guard out != text else { return }
+        do { try out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+        catch { NSLog("Point: list edit failed: \(error)"); return }
+        reloadList(force: true)
+    }
+
+    /// Open the pad on its List tab, freshly read (after Plan today rewrites the file).
+    func showList() {
+        show()
+        guard !tabs.isHidden else { return }
+        tabs.selectedSegment = 1
+        tabChanged()
     }
 
     /// list.md as last drawn. Clicks and menus carry line numbers from this text.
@@ -116,27 +175,38 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         listView.textStorage?.setAttributedString(Self.render(text))
         listView.scroll(NSPoint(x: 0, y: scrollY))
         if let stamp {
-            hint.stringValue = "⇧⇥ note · ⌘N add · click to tick · right-click for more · \(stamp.formatted(date: .omitted, time: .shortened))"
+            hint.stringValue = "\(Self.listHint) · \(stamp.formatted(date: .omitted, time: .shortened))"
         }
     }
 
     /// Minimal markdown: headings, and items marked open, done (struck through) or dropped (faded).
     private static func render(_ text: String) -> NSAttributedString {
         let out = NSMutableAttributedString()
+        let today = ListPlan.heading(for: Date())
+        var section = ""
         let body = NSFont.systemFont(ofSize: 14)
         let head = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
         let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
+        let heading = { (name: String) -> NSAttributedString in
+            NSAttributedString(string: (name == today ? "Today" : name).uppercased() + "\n", attributes: [
+                .font: head, .kern: 1.0, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: headPara,
+                ListTextView.headKey: name, ListTextView.sectionKey: name])
+        }
+        // No section for today yet: a stand-in heading, so there's somewhere to drag things to.
+        // Dropping on it (or adding an item) creates the real one.
+        if !text.isEmpty, !ListPlan.hasSection(text, today: today) { out.append(heading(today)) }
         // Split exactly as the edits do ("\n"), so a line's number means the same in both.
         for (index, raw) in text.components(separatedBy: "\n").enumerated() {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("# ") { continue }
             if line.hasPrefix("## ") {
-                out.append(NSAttributedString(string: String(line.dropFirst(3)).uppercased() + "\n", attributes: [
-                    .font: head, .kern: 1.0, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: headPara]))
+                section = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                out.append(heading(section))
                 continue
             }
-            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: NSColor.labelColor, .paragraphStyle: para,
+                                                        ListTextView.sectionKey: section]
             var shown = line
             for (prefix, mark) in [("- [ ] ", "○  "), ("- [x] ", "✓  "), ("- [X] ", "✓  "), ("- [-] ", "–  "), ("- ", "•  ")] where line.hasPrefix(prefix) {
                 shown = mark + line.dropFirst(prefix.count)
@@ -440,7 +510,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         p.onShiftTab = { [weak self] in self?.switchTab() }
         p.onNew = { [weak self] in
             guard let self, self.showingList else { return false }
-            self.addItem(nil); return true
+            self.panel?.makeFirstResponder(self.addField); return true
         }
 
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
@@ -508,6 +578,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             guard let self else { return }
             self.editListItem(i, to: self.currentState(i) == .open ? .done : .open)
         }
+        lv.onMove = { [weak self] i, section in self?.moveItem(i, to: section) }
         lv.onMenu = { [weak self] i in
             guard let self else { return nil }
             if let i { return self.listMenu(for: i) }
@@ -524,6 +595,22 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         listScroll.isHidden = true
         bg.addSubview(listScroll)
         self.listScroll = listScroll
+
+        // Under the list: type, Enter, and it's on today's list.
+        let add = NSTextField(frame: NSRect(x: 16, y: 32, width: size.width - 32, height: 24))
+        add.placeholderString = "Add to today, then ↩"
+        add.font = NSFont.systemFont(ofSize: 13)
+        add.bezelStyle = .roundedBezel
+        add.focusRingType = .none
+        add.target = self
+        add.action = #selector(addTyped)
+        add.cell?.sendsActionOnEndEditing = false
+        add.autoresizingMask = [.width, .maxYMargin]
+        add.isHidden = true
+        bg.addSubview(add)
+        addField = add
+        listScroll.frame = NSRect(x: scroll.frame.minX, y: scroll.frame.minY + 30,
+                                  width: scroll.frame.width, height: scroll.frame.height - 30)
         listView = lv
 
         let tabs = NSSegmentedControl(labels: ["Note", "List"], trackingMode: .selectOne,
@@ -536,6 +623,18 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
         bg.addSubview(tabs)
         self.tabs = tabs
+
+        // List tab only: build today's section from earlier days' open items plus new ones.
+        let plan = NSButton(title: "Plan today", target: self, action: #selector(planToday))
+        plan.bezelStyle = .accessoryBarAction
+        plan.controlSize = .mini
+        plan.font = NSFont.systemFont(ofSize: 10)
+        plan.sizeToFit()
+        plan.frame.origin = NSPoint(x: tabs.frame.minX - plan.frame.width - 8, y: size.height - 30)
+        plan.autoresizingMask = [.minXMargin, .minYMargin]
+        plan.isHidden = true
+        bg.addSubview(plan)
+        planButton = plan
 
         let hint = NSTextField(labelWithString: "")
         self.hint = hint
@@ -669,8 +768,67 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 /// The List tab's text: a click on an item ticks it, a right-click offers drop and delete.
 final class ListTextView: NSTextView {
     static let lineKey = NSAttributedString.Key("pointListLine")
+    /// On every line: the heading it sits under. `headKey` marks the heading lines themselves.
+    static let sectionKey = NSAttributedString.Key("pointListSection")
+    static let headKey = NSAttributedString.Key("pointListHead")
     var onTick: ((Int) -> Void)?
+    var onMove: ((Int, String) -> Void)?
     var onMenu: ((Int?) -> NSMenu?)?
+
+    // A press on an item is a tick if the mouse stays put, and a drag to another day if it moves.
+    private var press: (line: Int, section: String, at: NSPoint, range: NSRange)?
+    private var dragging = false
+    private var target: String?
+
+    private func charIndex(at event: NSEvent) -> Int? {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let lm = layoutManager, let tc = textContainer, let storage = textStorage, storage.length > 0 else { return nil }
+        let glyph = lm.glyphIndex(for: NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y), in: tc)
+        return min(lm.characterIndexForGlyph(at: glyph), storage.length - 1)
+    }
+
+    private func clearMarks() {
+        guard let lm = layoutManager, let storage = textStorage else { return }
+        let all = NSRange(location: 0, length: storage.length)
+        lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+        lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: all)
+    }
+
+    /// While dragging: the picked-up line fades and the day under the pointer lights up.
+    private func mark(target section: String?) {
+        guard let lm = layoutManager, let storage = textStorage, let press else { return }
+        clearMarks()
+        lm.addTemporaryAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, forCharacterRange: press.range)
+        guard let section, section != press.section else { return }
+        storage.enumerateAttribute(Self.headKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard value as? String == section else { return }
+            lm.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.35), forCharacterRange: range)
+            lm.addTemporaryAttribute(.foregroundColor, value: NSColor.labelColor, forCharacterRange: range)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press else { super.mouseDragged(with: event); return }
+        let p = convert(event.locationInWindow, from: nil)
+        if !dragging {
+            guard hypot(p.x - press.at.x, p.y - press.at.y) > 5 else { return }
+            dragging = true
+            NSCursor.closedHand.set()
+        }
+        autoscroll(with: event)
+        target = charIndex(at: event).flatMap { textStorage?.attribute(Self.sectionKey, at: $0, effectiveRange: nil) as? String }
+        mark(target: target)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let press else { super.mouseUp(with: event); return }
+        let moved = dragging, to = target
+        self.press = nil; dragging = false; target = nil
+        clearMarks()
+        NSCursor.pointingHand.set()
+        if !moved { onTick?(press.line) }
+        else if let to, to != press.section { onMove?(press.line, to) }
+    }
 
     private func line(at event: NSEvent) -> Int? {
         let p = convert(event.locationInWindow, from: nil)
@@ -685,7 +843,14 @@ final class ListTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if let i = line(at: event) { onTick?(i) } else { super.mouseDown(with: event) }
+        guard let i = line(at: event), let c = charIndex(at: event), let storage = textStorage else {
+            super.mouseDown(with: event); return
+        }
+        var range = NSRange()
+        _ = storage.attribute(Self.lineKey, at: c, effectiveRange: &range)
+        let section = storage.attribute(Self.sectionKey, at: c, effectiveRange: nil) as? String ?? ""
+        press = (i, section, convert(event.locationInWindow, from: nil), range)
+        dragging = false; target = nil
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

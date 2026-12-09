@@ -46,6 +46,10 @@ A connected agent can ask Point for your latest capture, or up to five recent on
 
 **What do you see?** (when you choose it from the menu): Point also reads the last two weeks of your captures' words to work out which subject each was about, the same way Reflect does: through Claude Code on your Mac, under your own Claude account. The subject names are kept in `subjects.json` in Point's folder so each capture is read once. This part works with the activity log off.
 
+**Spoken commands** (on by default, Settings → General): when a whole dictation is an instruction to Point, such as "set a timer for two minutes", Point runs it and pastes nothing. The words are matched on your Mac against a short fixed list of phrasings. Nothing is sent anywhere, and the dictation is saved as a capture like any other.
+
+**The dot's suggestions** (off by default, Settings → Focus): while this is on and nothing is running, Point checks every 30 seconds how long it has been since your last key press or mouse move, whether another app is using the microphone, and whether the screen is asleep, so it can stay quiet when you're away or on a call. It reads your unticked list items to pick one to offer. None of this is written to disk or sent anywhere.
+
 **The sticky pad's List tab** shows `list.md` from Point's folder if another tool put one there. Point reads and edits that file and nothing else.
 
 ## The Claude Code plugin

@@ -232,6 +232,12 @@ final class CircleTalkController {
             cancel()
             return nil
         }
+        // Just after a spoken command, Esc means "that was dictation": paste it, and keep the Esc
+        // from the app in front.
+        if code == ESC_KEY && type == .keyDown && VoiceCommands.escArmed {
+            DispatchQueue.main.async { VoiceCommands.pasteInstead() }
+            return nil
+        }
         return Unmanaged.passUnretained(event)
     }
 }
@@ -376,6 +382,12 @@ final class CircleSession {
                     if let hook = CAPTURE_INTERCEPT, NSApp.isActive {
                         hook(transcript, nil)
                         self.writeMetadata(transcript: transcript, screenshot: nil, kind: "dictation")
+                        self.onDone?()
+                        return
+                    }
+                    // All of it was an instruction to Point ("set a timer for two minutes"): do it, paste nothing.
+                    if VoiceCommands.run(transcript, target: target) {
+                        self.writeMetadata(transcript: transcript, screenshot: nil, kind: "command")
                         self.onDone?()
                         return
                     }
@@ -589,7 +601,7 @@ func pasteText(_ text: String, target: NSRunningApplication?, onPasted: @escapin
 private var activeToast: NSPanel?
 
 /// Small non-activating pill at the bottom of the screen under the cursor; fades after ~1.6s.
-func showToast(_ message: String) {
+func showToast(_ message: String, seconds: TimeInterval = 1.6) {
     activeToast?.orderOut(nil)
 
     let label = NSTextField(labelWithString: message)
@@ -621,7 +633,7 @@ func showToast(_ message: String) {
     panel.orderFrontRegardless()
     activeToast = panel
 
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; panel.animator().alphaValue = 0 }) {
             panel.orderOut(nil)
             if activeToast === panel { activeToast = nil }

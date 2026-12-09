@@ -169,6 +169,14 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         AgentControl.startServer()
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         StayLog.shared.apply()
+        Offers.shared.apply()
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--sticky-list-shot=") }) {
+            let move = CommandLine.arguments.first { $0.hasPrefix("--move=") }.map { String($0.dropFirst("--move=".count)) }
+            StickyNoteController.shared.selfTest(savingTo: String(arg.dropFirst("--sticky-list-shot=".count)), move: move)
+        }
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--plan-today-shot=") }) {
+            PlanTodayController.shared.selfTest(savingTo: String(arg.dropFirst("--plan-today-shot=".count)))
+        }
         AppPresence.installMainMenu()
         CompanionDot.shared.apply()
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }

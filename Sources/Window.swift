@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct Capture: Identifiable, Hashable {
     let id: Int
     let date: Date
-    let kind: String              // "dictation" | "circle" | "circle_failed" | "note"
+    let kind: String              // "dictation" | "circle" | "circle_failed" | "note" | "command"
     let transcript: String       // your correction if there is one, else what was heard
     let corrected: Bool
     let screenshot: URL?
@@ -24,6 +24,7 @@ struct Capture: Identifiable, Hashable {
         case "circle": return "camera.viewfinder"
         case "circle_failed": return "exclamationmark.triangle"
         case "note": return "note.text"
+        case "command": return "timer"
         default: return "waveform"
         }
     }
@@ -492,6 +493,7 @@ struct SettingsView: View {
     @State private var markStyle = MarkStyle.current
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var muteWhileTalking = AudioMute.enabled
+    @State private var voiceCommands = VoiceCommands.enabled
     @State private var micUID = Microphone.chosenUID ?? ""
     @State private var mics = Microphone.inputs()
     @State private var defaultMic = Microphone.defaultName
@@ -549,6 +551,9 @@ struct SettingsView: View {
                 .onAppear { mics = Microphone.inputs(); defaultMic = Microphone.defaultName }
                 Toggle("Mute other audio while talking", isOn: $muteWhileTalking)
                     .onChange(of: muteWhileTalking) { _, on in AudioMute.enabled = on }
+                Toggle("Spoken commands", isOn: $voiceCommands)
+                    .onChange(of: voiceCommands) { _, on in VoiceCommands.enabled = on }
+                    .help("Say “set a timer for two minutes” or “focus on the deck for 25 minutes” and Point does it. Esc right after pastes the words instead.")
                 LabeledContent("Welcome walkthrough") {
                     Button("Show again") { OnboardingController.shared.show() }
                 }
@@ -844,6 +849,8 @@ struct TimerSettingsSection: View {
 struct FocusSettingsSection: View {
     @State private var away = FocusSession.awaySeconds
     @State private var stalled = FocusSession.stalledSeconds
+    @State private var offers = Offers.enabled
+    @State private var offerEvery = Offers.everyMinutes
 
     private func options(_ minutes: [Int], current: Int) -> [Int] {
         Array(Set(minutes.map { $0 * 60 } + [current])).sorted()
@@ -863,10 +870,18 @@ struct FocusSettingsSection: View {
                 ForEach(options([2, 3, 5, 8, 10, 15, 20], current: stalled).filter { $0 > 0 }, id: \.self) { Text(title($0)).tag($0) }
             }
             .onChange(of: stalled) { _, new in FocusSession.stalledSeconds = new }
+            Toggle("Let the dot suggest a to-do", isOn: $offers)
+                .onChange(of: offers) { _, on in Offers.enabled = on }
+            if offers {
+                Picker("At most every", selection: $offerEvery) {
+                    ForEach(Array(Set([20, 30, 45, 60, 90, 120, offerEvery])).sorted(), id: \.self) { Text(Countdown.menuTitle(minutes: $0)).tag($0) }
+                }
+                .onChange(of: offerEvery) { _, new in Offers.everyMinutes = new }
+            }
         } header: {
             Text("Focus")
         } footer: {
-            Text("Start a focus session from the menu bar (Focus) or by right-clicking a list item in the sticky. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair.")
+            Text("Start a focus session from the menu bar (Focus) or by right-clicking a list item in the sticky. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair. Suggestions: when nothing is running, the dot offers \(Offers.tryMinutes) minutes on the next unticked list item. Hold the key and say “yes”, or “not now”. It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say “what should I do?” to ask it yourself.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
