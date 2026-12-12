@@ -495,6 +495,7 @@ struct SettingsView: View {
     @State private var muteWhileTalking = AudioMute.enabled
     @State private var voiceCommands = VoiceCommands.enabled
     @State private var askPoint = Ask.enabled
+    @State private var askFloat = Ask.floats
     @State private var askMemory = AskMemory.enabled
     @State private var micUID = Microphone.chosenUID ?? ""
     @State private var mics = Microphone.inputs()
@@ -538,6 +539,9 @@ struct SettingsView: View {
             }
 
             Section("General") {
+                Toggle("Answer window floats above other windows", isOn: $askFloat)
+                    .onChange(of: askFloat) { _, on in Ask.floats = on }
+                    .disabled(!askPoint)
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, want in
                         if want != LoginItem.isEnabled { launchAtLogin = LoginItem.toggle() }

@@ -25,6 +25,16 @@ enum Ask {
     /// Let the Ask chat route memory lookups and deep analysis to specialized subagents.
     static var subagentsOn: Bool { UserDefaults.standard.object(forKey: "askSubagents") as? Bool ?? true }
 
+    /// Keep each conversation as a Claude Code chat on this Mac instead of deleting it when it ends.
+    /// Off unless set: defaults write com.sksareen.point askKeepChats -bool true
+    static var keepChats: Bool { UserDefaults.standard.bool(forKey: "askKeepChats") }
+
+    /// The answer window stays above other windows (default), or sits among them like any window.
+    static var floats: Bool {
+        get { UserDefaults.standard.object(forKey: "askFloat") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "askFloat"); AskController.shared.applyFloat() }
+    }
+
     /// Text size in the answer window: ⌘+ and ⌘− step it, ⌘0 puts it back. Remembered.
     static let textScaleKey = "askTextScale"
     static func stepTextScale(_ direction: Int) {
@@ -125,7 +135,7 @@ extension Ask {
     /// Remove one saved chat, or with nil all of them (at launch: whatever a crash or quit left).
     static func forgetSaved(chat id: String?) {
         let fm = FileManager.default
-        guard savedChats.lastPathComponent.hasSuffix("point-ask") else { return }
+        guard !keepChats, savedChats.lastPathComponent.hasSuffix("point-ask") else { return }
         if let id {
             try? fm.removeItem(at: savedChats.appendingPathComponent("\(id).jsonl"))
             try? fm.removeItem(at: savedChats.appendingPathComponent(id, isDirectory: true))
@@ -271,6 +281,8 @@ final class AskSession: ObservableObject {
         process?.terminate()
     }
 
+    static let lostChat = "The conversation to continue was not found."
+
     /// The conversation is over: stop, and remove what Claude Code saved of it. It keeps a chat
     /// on disk so follow-ups can continue it; Point's promise is that nothing outlives the window.
     func end() {
@@ -314,13 +326,33 @@ final class AskSession: ObservableObject {
                                     memory: plan.memory ? AskMemory.promptSection() : nil,
                                     subagents: subagentsOn, resumed: resuming)
             let halted = DispatchQueue.main.sync { self?.stopped ?? true }
-            let failure = halted ? "Stopped." : self?.stream(prompt, picture: plan.document && context.screenshot != nil,
-                                                             memory: plan.memory, subagents: subagentsOn, resuming: resuming) { piece in
-                DispatchQueue.main.async { self?.update(id) { $0.answer += piece } }
-            } again: {
-                DispatchQueue.main.async { self?.update(id) { $0.answer = "" } }
-            } final: { whole in
-                DispatchQueue.main.async { self?.update(id) { if !whole.isEmpty { $0.answer = whole } } }
+            func attempt(_ prompt: String, resuming: Bool) -> String? {
+                self?.stream(prompt, picture: plan.document && context.screenshot != nil,
+                             memory: plan.memory, subagents: subagentsOn, resuming: resuming) { piece in
+                    DispatchQueue.main.async { self?.update(id) { $0.answer += piece } }
+                } again: {
+                    DispatchQueue.main.async { self?.update(id) { $0.answer = "" } }
+                } final: { whole in
+                    DispatchQueue.main.async { self?.update(id) { if !whole.isEmpty { $0.answer = whole } } }
+                }
+            }
+            var failure = halted ? "Stopped." : attempt(prompt, resuming: resuming)
+            // The chat to continue is gone (deleted, or Claude Code lost it): start a new one with
+            // the document and the conversation so far, and the user never sees the gap.
+            if resuming, let f = failure, f != "Stopped.", f.hasPrefix(AskSession.lostChat) || f == "Claude Code reported an error." {
+                let fresh = DispatchQueue.main.sync { () -> Bool in
+                    guard let self, !self.stopped else { return false }
+                    self.chatID = UUID().uuidString.lowercased()
+                    self.update(id) { $0.answer = "" }
+                    return true
+                }
+                if fresh {
+                    let whole = Ask.prompt(context: context, turns: asked,
+                                           material: plan.document || (route == nil && !context.hasMaterial),
+                                           memory: plan.memory ? AskMemory.promptSection() : nil,
+                                           subagents: subagentsOn, resumed: false)
+                    failure = attempt(whole, resuming: false)
+                }
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -403,7 +435,10 @@ final class AskSession: ObservableObject {
                 case "result":
                     gotResult = true
                     let text = obj["result"] as? String ?? ""
-                    if obj["is_error"] as? Bool == true { error = String(text.prefix(300)) } else { final(text) }
+                    if obj["is_error"] as? Bool == true {
+                        // A chat that can't be found ends with an empty error; say which it was.
+                        error = text.isEmpty && obj["num_turns"] as? Int == 0 && resuming ? Self.lostChat : String(text.prefix(300))
+                    } else { final(text) }
                 default: break
                 }
             }
@@ -537,6 +572,7 @@ final class AskController: NSObject, NSWindowDelegate {
 
     /// The window shows it if it's open; otherwise the dot does, until it gets long.
     private func presented() {
+        applyFloat()
         if isOpen {
             panel?.orderFrontRegardless()
         } else {
@@ -545,6 +581,12 @@ final class AskController: NSObject, NSWindowDelegate {
             CompanionDot.shared.say("Thinking…", seconds: 180)
         }
     }
+
+    func applyFloat() {
+        panel?.isFloatingPanel = Ask.floats
+        panel?.level = Ask.floats ? .floating : .normal
+    }
+    var level: Int { panel?.level.rawValue ?? -1 }
 
     /// A picture of the answer window, for checking it without a person looking.
     func snapshot(to path: String) -> Bool {
@@ -571,7 +613,7 @@ final class AskController: NSObject, NSWindowDelegate {
 
     private func show(_ s: AskSession) {
         let host = NSHostingController(rootView: AskView(session: s, close: { [weak self] in self?.panel?.close() }))
-        if let panel { panel.contentViewController = host; return }
+        if let panel { panel.contentViewController = host; applyFloat(); return }
         // Beside your work, not over it, and it doesn't take the keyboard until you click in it.
         let p = AskPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
                          styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
@@ -580,8 +622,8 @@ final class AskController: NSObject, NSWindowDelegate {
         p.title = "Ask Point"
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
-        p.isFloatingPanel = true
-        p.level = .floating
+        p.isFloatingPanel = Ask.floats
+        p.level = Ask.floats ? .floating : .normal
         p.hidesOnDeactivate = false
         p.becomesKeyOnlyIfNeeded = true
         p.isMovableByWindowBackground = true

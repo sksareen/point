@@ -194,7 +194,7 @@ enum AgentControl {
             return onMain {
                 let s = AskController.shared.session
                 return ["ok": true, "open": AskController.shared.isOpen, "live": AskController.shared.isLive,
-                        "by_dot": AskController.shared.lastDotText ?? NSNull(), "busy": s?.busy ?? false, "source": s?.source ?? "",
+                        "by_dot": AskController.shared.lastDotText ?? NSNull(), "level": AskController.shared.level, "busy": s?.busy ?? false, "source": s?.source ?? "",
                         "chat_id": s?.chatID ?? NSNull(), "memory": AskMemory.report(), "router": Ask.routerOn, "subagents": Ask.subagentsOn,
                         "turns": (s?.turns ?? []).map { ["question": $0.question, "answer": $0.answer, "done": $0.done,
                                                         "failed": $0.failed ?? NSNull(), "route": $0.route,
