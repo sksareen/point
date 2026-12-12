@@ -58,6 +58,11 @@ enum LookSettings {
     }
 
     static let all: [Setting] = [
+        Setting(name: "weather_place", help: "the city Point checks the weather for",
+                get: { LiveFacts.place?.name ?? "not set" },
+                set: { v in
+                    DispatchQueue.global().async { if let p = LiveFacts.geocode(v) { LiveFacts.place = p } }
+                    return true }),
         Setting(name: "dot_shown", help: "show the dot beside the cursor: on/off",
                 get: { CompanionDot.enabled ? "on" : "off" },
                 set: { v in guard let b = bool(v) else { return false }; CompanionDot.enabled = b; return true }),

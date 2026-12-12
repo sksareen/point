@@ -63,7 +63,9 @@ enum Ask {
         https://api.open-meteo.com/v1/forecast?latitude=LAT&longitude=LON&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=2 \
         using their city (from their notes, or ask; get coordinates from \
         https://geocoding-api.open-meteo.com/v1/search?name=CITY&count=1 if you don't know them). \
-        Answer in one or two plain sentences: now, and the rest of today.
+        Answer in one or two plain sentences: now, and the rest of today. \
+        \(LiveFacts.place.map { "Their place for weather is \($0.name)." } ?? "Point has no place saved for weather: once you know their city, add ⟦set: weather_place = City⟧ so next time is instant.") \
+        If they say they are somewhere else now, add that line with the new city.
 
         
         """
@@ -463,16 +465,25 @@ final class AskSession: ObservableObject {
                 }
                 took = Date().timeIntervalSince(began)
             }
-            let plan = AskRoute.plan(route, material: context.hasMaterial, memoryOn: memoryOn)
+            let routed = AskRoute.plan(route, material: context.hasMaterial, memoryOn: memoryOn)
             DispatchQueue.main.async {
                 self?.update(id) { $0.route = route?.rawValue ?? "default"; $0.routeSeconds = took }
             }
+            // Something Point can fetch itself (the weather): get it now, so Claude answers in one run.
+            let question = asked.last?.question ?? ""
+            if let line = LiveFacts.status(for: question) {
+                DispatchQueue.main.async { self?.update(id) { $0.status = line } }
+            }
+            let live = LiveFacts.fetch(for: question)
+            // With the answer in hand, the window's picture and the notes only slow it down.
+            let plan = live == nil ? routed : AskRoute.Plan(document: false, memory: false)
             // Nothing could be read and nobody chose to leave it out: the answer says so, as before.
-            let prompt = Ask.prompt(context: context, turns: asked,
-                                    material: plan.document || (route == nil && !context.hasMaterial),
+            let prompt = (live ?? "") + Ask.prompt(context: context, turns: asked,
+                                    material: live == nil && (plan.document || (route == nil && !context.hasMaterial)),
                                     memory: plan.memory ? AskMemory.promptSection() : nil,
-                                    subagents: subagentsOn, resumed: resuming)
-            let opening = AskStatus.opening(document: context.document, hasText: plan.document && context.text != nil,
+                                    subagents: subagentsOn && live == nil, resumed: resuming)
+            let opening = live != nil ? "Checking the weather…"
+                : AskStatus.opening(document: context.document, hasText: plan.document && context.text != nil,
                                             selection: plan.document && context.selection != nil,
                                             picture: plan.document && context.screenshot != nil, memory: plan.memory,
                                             followUp: resuming)

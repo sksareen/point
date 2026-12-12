@@ -40,15 +40,18 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     enum Tab: Int, CaseIterable { case chat, list, note, status }
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
-    private(set) var tab: Tab = .chat
+    /// Kept between openings and launches.
+    private(set) var tab: Tab = Tab(rawValue: UserDefaults.standard.integer(forKey: "hubTab")) ?? .chat {
+        didSet { UserDefaults.standard.set(tab.rawValue, forKey: "hubTab") }
+    }
     private var showingList: Bool { tab == .list }
 
     var isVisible: Bool { panel?.isVisible == true }
     var isKey: Bool { panel?.isKeyWindow == true }
     var frame: NSRect { panel?.frame ?? .zero }
 
-    /// Double-tap: open on the conversation, or put the window away.
-    func toggle() { isVisible ? hide() : show(.chat) }
+    /// Double-tap: open on the tab you left it on, or put the window away.
+    func toggle() { isVisible ? hide() : show(tab) }
 
     func show() { show(tab) }
 
@@ -113,6 +116,22 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         }
     }
 
+    // Text that stays readable on the glass, a tint, or a see-through window: plain white (or
+    // near-black on a light tint) at fixed strengths, not the system's faint label greys.
+    static var ink: NSColor {
+        guard let t = tint?.usingColorSpace(.sRGB) else { return .white }
+        let light = 0.299 * t.redComponent + 0.587 * t.greenComponent + 0.114 * t.blueComponent
+        return light > 0.62 ? NSColor(white: 0.08, alpha: 1) : .white
+    }
+    static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
+    static var inkDone: NSColor { ink.withAlphaComponent(0.55) }
+    static var inkFaint: NSColor { ink.withAlphaComponent(0.6) }
+    /// The system font's rounded cut: easier to read at list sizes over a busy background.
+    static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
+        return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+    }
+
     private var tintView: NSView?
     private var hiding = false
 
@@ -125,6 +144,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         } else {
             tintView?.isHidden = true
         }
+        rescaleText()   // the text colour follows the tint
         NotificationCenter.default.post(name: Self.changed, object: nil)
     }
 
@@ -303,13 +323,13 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let today = ListPlan.heading(for: Date())
         var section = ""
         let z = CGFloat(Ask.textScale)
-        let body = NSFont.systemFont(ofSize: 14 * z)
-        let head = NSFont.systemFont(ofSize: 10.5 * z, weight: .semibold)
+        let body = font(14 * z, .medium)
+        let head = font(11.5 * z, .bold)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
         let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
         let heading = { (name: String) -> NSAttributedString in
             NSAttributedString(string: (name == today ? "Today" : name).uppercased() + "\n", attributes: [
-                .font: head, .kern: 1.0, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: headPara,
+                .font: head, .kern: 1.0, .foregroundColor: inkHead, .paragraphStyle: headPara,
                 ListTextView.headKey: name, ListTextView.sectionKey: name])
         }
         // No section for today yet: a stand-in heading, so there's somewhere to drag things to.
@@ -324,30 +344,32 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                 out.append(heading(section))
                 continue
             }
-            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: NSColor.labelColor, .paragraphStyle: para,
+            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: ink, .paragraphStyle: para,
                                                         ListTextView.sectionKey: section]
             var shown = line
             for (prefix, mark) in [("- [ ] ", "○  "), ("- [x] ", "✓  "), ("- [X] ", "✓  "), ("- [-] ", "–  "), ("- ", "•  ")] where line.hasPrefix(prefix) {
                 shown = mark + line.dropFirst(prefix.count)
                 if mark != "•  " { attrs[ListTextView.lineKey] = index }
                 if mark == "✓  " {
-                    attrs[.foregroundColor] = NSColor.secondaryLabelColor
+                    attrs[.foregroundColor] = inkDone
+                    attrs[.font] = font(14 * z)
                     attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                 } else if mark == "–  " {
-                    attrs[.foregroundColor] = NSColor.tertiaryLabelColor
+                    attrs[.foregroundColor] = inkDone.withAlphaComponent(0.45)
+                    attrs[.font] = font(14 * z)
                     attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                 }
                 break
             }
             if line.hasPrefix("> ") {
                 shown = String(line.dropFirst(2))
-                attrs[.foregroundColor] = NSColor.secondaryLabelColor
+                attrs[.foregroundColor] = inkHead
                 attrs[.font] = NSFontManager.shared.convert(body, toHaveTrait: .italicFontMask)
             }
             out.append(NSAttributedString(string: shown + "\n", attributes: attrs))
         }
         if out.length == 0 {
-            out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
+            out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: inkHead]))
         }
         return out
     }
@@ -724,11 +746,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         tv.isRichText = false
         tv.allowsUndo = true
         tv.drawsBackground = false
-        tv.font = NSFont.systemFont(ofSize: 14 * CGFloat(Ask.textScale), weight: .regular)
+        tv.font = Self.font(14 * CGFloat(Ask.textScale), .medium)
+        tv.textColor = Self.ink
         NotificationCenter.default.addObserver(forName: Ask.textScaleChanged, object: nil, queue: .main) { [weak self] _ in
             self?.rescaleText()
         }
-        tv.textColor = .labelColor
+        tv.textColor = Self.ink
         tv.insertionPointColor = NOTE_ACCENT
         tv.selectedTextAttributes = [.backgroundColor: NOTE_ACCENT.withAlphaComponent(0.3)]
         tv.textContainerInset = NSSize(width: 6, height: 4)
@@ -827,7 +850,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let hint = NSTextField(labelWithString: "")
         self.hint = hint
         hint.font = NSFont.systemFont(ofSize: 10)
-        hint.textColor = .quaternaryLabelColor
+        hint.textColor = Self.inkFaint
         hint.frame = NSRect(x: 18, y: 12, width: 400, height: 13)
         hint.autoresizingMask = [.maxYMargin]
         bg.addSubview(hint)
@@ -934,7 +957,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     /// ⌘+ / ⌘−: the note and the list follow the conversation's text size.
     private func rescaleText() {
         guard let tv = textView else { return }
-        tv.font = NSFont.systemFont(ofSize: 14 * CGFloat(Ask.textScale), weight: .regular)
+        tv.font = Self.font(14 * CGFloat(Ask.textScale), .medium)
+        tv.textColor = Self.ink
+        hint?.textColor = Self.inkFaint
         restyleDone()
         if tab == .list { reloadList(force: true) }
         addField?.font = NSFont.systemFont(ofSize: min(15, 13 * CGFloat(Ask.textScale)))   // the field is one fixed height
@@ -948,17 +973,17 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let font = tv.font ?? NSFont.systemFont(ofSize: 14)
         storage.beginEditing()
         storage.removeAttribute(.strikethroughStyle, range: all)
-        storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: all)
+        storage.addAttribute(.foregroundColor, value: Self.ink, range: all)
         storage.addAttribute(.font, value: font, range: all)
         text.enumerateSubstrings(in: all, options: .byLines) { sub, range, _, _ in
             guard let sub, sub.hasPrefix(Self.doneMark) else { return }
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-            storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: range)
+            storage.addAttribute(.foregroundColor, value: Self.inkDone, range: range)
         }
         storage.endEditing()
         // New typing never inherits the struck style.
         tv.typingAttributes[.strikethroughStyle] = nil
-        tv.typingAttributes[.foregroundColor] = NSColor.labelColor
+        tv.typingAttributes[.foregroundColor] = Self.ink
     }
 }
 
@@ -1000,7 +1025,7 @@ final class ListTextView: NSTextView {
         storage.enumerateAttribute(Self.headKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard value as? String == section else { return }
             lm.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.35), forCharacterRange: range)
-            lm.addTemporaryAttribute(.foregroundColor, value: NSColor.labelColor, forCharacterRange: range)
+            lm.addTemporaryAttribute(.foregroundColor, value: StickyNoteController.ink, forCharacterRange: range)
         }
     }
 
