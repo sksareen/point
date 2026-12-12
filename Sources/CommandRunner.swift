@@ -18,9 +18,10 @@ enum VoiceCommands {
 
     /// Runs `text` if all of it is a command. False means it's dictation: paste it.
     static func run(_ text: String, target: NSRunningApplication?) -> Bool {
-        guard enabled, let command = VoiceCommand.parse(
+        guard enabled else { return false }
+        guard let command = VoiceCommand.parse(
             text, timerRunning: Countdown.shared.running, focusActive: FocusSession.shared.active,
-            offerPending: Offers.shared.pending != nil, canSuggest: Offers.enabled) else { return false }
+            offerPending: Offers.shared.pending != nil, canSuggest: Offers.enabled) else { return ask(text, target: target) }
         var undo: () -> Void = {}
         let did: String
         switch command {
@@ -51,9 +52,30 @@ enum VoiceCommands {
         case .suggest:
             Offers.shared.suggest()
             did = "Asking the dot"
+        case .note(let body):
+            guard let take = StickyNoteController.shared.addNote(body) else { return false }
+            undo = take
+            did = "Note saved"
         }
         pending = (text, target, undo, Date().addingTimeInterval(graceSeconds))
         showToast("\(did)  ·  esc to paste instead", seconds: graceSeconds)
+        return true
+    }
+
+    /// A question for Point ("Point, …", "explain this paper" with a PDF in front, or a follow-up
+    /// while its answer window is open): ask it, paste nothing.
+    private static func ask(_ text: String, target: NSRunningApplication?) -> Bool {
+        guard Ask.available else { return false }
+        let window = AskController.shared
+        let own = target?.bundleIdentifier == Bundle.main.bundleIdentifier
+        let followUp: VoiceCommand.FollowUp = !window.isLive ? .none
+            : (own && window.isKey) ? .inAnswerWindow
+            : (target?.bundleIdentifier != nil && target?.bundleIdentifier == window.session?.bundleID) ? .atItsSource : .none
+        guard let question = VoiceCommand.question(text, pdfInFront: { FrontDocument.showsPDF(target) }, followUp: followUp)
+        else { return false }
+        window.ask(question, about: target)
+        pending = (text, target, { AskController.shared.retractLast() }, Date().addingTimeInterval(graceSeconds))
+        showToast("Asking Point  ·  esc to paste instead", seconds: graceSeconds)
         return true
     }
 

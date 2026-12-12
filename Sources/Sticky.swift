@@ -455,6 +455,34 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     // ─── Persistence ─────────────────────────────────────────────────────────
 
+    /// A spoken note: a new first line on the pad, so it's the first thing seen and never the
+    /// part cut off at the size limit. Returns how to take it back, or nil if it couldn't be saved.
+    func addNote(_ note: String) -> (() -> Void)? {
+        let line = note.replacingOccurrences(of: "\n", with: " ")
+        let before = isVisible ? (textView?.string ?? load()) : load()
+        let after = String((line + (before.isEmpty ? "" : "\n") + before).prefix(NOTE_MAX_CHARS))
+        guard write(after) else { return nil }
+        return { [weak self] in
+            guard let self else { return }
+            let now = self.isVisible ? (self.textView?.string ?? self.load()) : self.load()
+            // Take back only the line itself, in case the pad was edited in between.
+            let restored = now.hasPrefix(line + "\n") ? String(now.dropFirst(line.count + 1)) : (now == line ? "" : now)
+            _ = self.write(restored)
+        }
+    }
+
+    private func write(_ text: String) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
+            try text.write(to: STICKY_FILE, atomically: true, encoding: .utf8)
+        } catch {
+            NSLog("Point: sticky save failed: \(error)")
+            return false
+        }
+        if isVisible { textView?.string = text }
+        return true
+    }
+
     private func load() -> String {
         let text = (try? String(contentsOf: STICKY_FILE, encoding: .utf8)) ?? ""
         return String(text.prefix(NOTE_MAX_CHARS))

@@ -174,11 +174,66 @@ enum AgentControl {
             return ["ok": true, "enabled": Offers.enabled, "pending": pending ?? NSNull(), "did": did ?? NSNull(),
                     "open_items": onMain { Offers.openItems().count }, "timer": onMain { timerState() }]
 
+        case "ask":
+            // Ask Point a question, as if spoken. `file`: a PDF to ask about; `bundle_id`: that app's front
+            // window; neither: a follow-up to the open conversation, or about the app in front if there is
+            // none. With no question, reports the conversation so far.
+            let question = (a["question"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            if !question.isEmpty {
+                guard Ask.available else { throw Failure(description: "Ask Point is off (Settings → General), or Claude Code isn't installed") }
+                let file = (a["file"] as? String).map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+                if let file, !FileManager.default.fileExists(atPath: file.path) { throw Failure(description: "no such file") }
+                let named = (a["bundle_id"] as? String).flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+                onMain {
+                    // Neither a file nor an app named: a follow-up, if a conversation is open.
+                    if file == nil, named == nil, AskController.shared.isLive { AskController.shared.followUp(question) }
+                    else { AskController.shared.ask(question, about: file == nil ? (named ?? NSWorkspace.shared.frontmostApplication) : nil, file: file) }
+                }
+            }
+            if let shot = a["snapshot"] as? String { _ = onMain { AskController.shared.snapshot(to: shot) } }
+            return onMain {
+                let s = AskController.shared.session
+                return ["ok": true, "open": AskController.shared.isOpen, "live": AskController.shared.isLive,
+                        "by_dot": AskController.shared.lastDotText ?? NSNull(), "busy": s?.busy ?? false, "source": s?.source ?? "",
+                        "chat_id": s?.chatID ?? NSNull(), "memory": AskMemory.report(), "router": Ask.routerOn, "subagents": Ask.subagentsOn,
+                        "turns": (s?.turns ?? []).map { ["question": $0.question, "answer": $0.answer, "done": $0.done,
+                                                        "failed": $0.failed ?? NSNull(), "route": $0.route,
+                                                        "route_seconds": $0.routeSeconds.map { ($0 * 100).rounded() / 100 as Any } ?? NSNull()] as [String: Any] }]
+            }
+
+        case "ask_memory":
+            // Ask Point's memory of Claude Code chats. `on`: flip the switch (off deletes the copy);
+            // `refresh`: bring the copy up to date now and wait for it. Reports what the copy holds.
+            if let on = a["on"] as? Bool { onMain { AskMemory.enabled = on } }
+            if a["refresh"] as? Bool == true, AskMemory.enabled {
+                let done = DispatchSemaphore(value: 0)
+                var counts: [String: Any] = [:]
+                AskMemory.refresh { counts = $0; done.signal() }
+                guard done.wait(timeout: .now() + 120) == .success else { throw Failure(description: "still reading the chats; ask again") }
+                return ["ok": true, "memory": counts]
+            }
+            return ["ok": true, "memory": AskMemory.report()]
+
+        case "note":
+            // What the sticky pad would get for these spoken words, without saving it; nil if they aren't a note.
+            return ["ok": true, "note": VoiceCommand.noteBody(a["text"] as? String ?? "") ?? NSNull()]
+
+        case "front_document":
+            // What Point would read for a question about this app's front window. Reads nothing.
+            guard let app = (a["bundle_id"] as? String).flatMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0).first })
+                    ?? NSWorkspace.shared.frontmostApplication else { throw Failure(description: "no such app") }
+            let doc = FrontDocument.document(of: app)
+            return ["ok": true, "app": app.localizedName ?? "", "title": doc.title,
+                    "document": doc.url?.absoluteString ?? NSNull(),
+                    "pdf": doc.url.flatMap(FrontDocument.pdfSource)?.absoluteString ?? NSNull(),
+                    "has_selection": FrontDocument.selection(of: app) != nil]
+
         case "voice_command":
             // What a dictation of `text` would do: run it if it's a spoken command. For testing the
             // phrases without a microphone; nothing is pasted either way.
             let text = a["text"] as? String ?? ""
-            let ran = onMain { VoiceCommands.run(text, target: nil) }
+            let target = (a["bundle_id"] as? String).flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+            let ran = onMain { VoiceCommands.run(text, target: target) }
             return ["ok": true, "ran": ran, "timer": onMain { timerState() }]
 
         case "point_at":

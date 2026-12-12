@@ -317,24 +317,33 @@ final class CompanionDot {
     }
 
     /// An agent talking: its words wrap beside the dot for a few seconds, longer for more words.
-    func say(_ text: String) {
+    /// `seconds`: how long it stays; by default longer for more words.
+    func say(_ text: String, seconds: Double? = nil) {
         if panel == nil { shownForPoint = true; show() }
         setLabel(text, message: true)
         label?.isHidden = false
         sayEnd?.cancel()
-        let end = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.sayEnd = nil
-            self.label?.isHidden = true
-            if self.pointGoal == nil {
-                if self.shownForPoint && !Self.enabled { self.hide() }
-                self.shownForPoint = false
-            }
-            self.wake()
-        }
+        let end = DispatchWorkItem { [weak self] in self?.endSay() }
         sayEnd = end   // set before wake(), which hides the label unless a message is showing
         wake()
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(20, 5 + Double(text.count) * 0.1), execute: end)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (seconds ?? min(20, 5 + Double(text.count) * 0.1)), execute: end)
+    }
+
+    /// Take the message down now (a reply that moved to a window, or one taken back).
+    func unsay() {
+        guard let end = sayEnd else { return }
+        end.cancel()
+        endSay()
+    }
+
+    private func endSay() {
+        sayEnd = nil
+        label?.isHidden = true
+        if pointGoal == nil {
+            if shownForPoint && !Self.enabled { hide() }
+            shownForPoint = false
+        }
+        wake()
     }
 
     func point(at p: CGPoint, label text: String, seconds: Double) {

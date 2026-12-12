@@ -15,11 +15,37 @@ enum VoiceCommand: Equatable {
     case done
     /// Answers to the dot's offer ("3 minutes on …?"), and asking it for one.
     case acceptOffer, declineOffer, suggest
+    /// "Save a note: …": the words after it go on the sticky pad.
+    case note(String)
+
+    /// "Save a note: buy stamps", "note to self, call the bank", "take a note that the demo moved".
+    /// "Make a note of the changes" is an instruction to someone else, and stays dictation.
+    static func noteBody(_ text: String) -> String? {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard said.count <= 2000 else { return nil }
+        let patterns = [
+            #"^(?:(?:hey |ok |okay )?point[,.:]? )?(?:please |can you |could you )?(?:save|take|make|add|write|jot|leave)(?: down)? (?:a |this as a |this )?(?:quick |new )?note(?: to self)?(?: that| saying)?\s*[:,.;—-]*\s+(.+)$"#,
+            #"^(?:(?:hey |ok |okay )?point[,.:]? )?(?:new )?note to self\s*[:,.;—-]*\s+(.+)$"#,
+            #"^(?:(?:hey |ok |okay )?point[,.:]? )?note\s*[:;—-]+\s*(.+)$"#,
+        ]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p, options: [.caseInsensitive, .dotMatchesLineSeparators]),
+                  let m = re.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)),
+                  let r = Range(m.range(at: 1), in: said) else { continue }
+            var body = String(said[r]).trimmingCharacters(in: CharacterSet(charactersIn: " \"“”'‘’"))
+            if body.lowercased().hasPrefix("of ") || body.lowercased().hasPrefix("in ") || body.lowercased().hasPrefix("on the ") { return nil }
+            guard body.count >= 2 else { return nil }
+            body = body.prefix(1).uppercased() + body.dropFirst()
+            return body
+        }
+        return nil
+    }
 
     /// Stopping and finishing are only commands while there is something to stop; with nothing
     /// running, "I'm done" is just something you said.
     static func parse(_ text: String, timerRunning: Bool, focusActive: Bool,
                       offerPending: Bool = false, canSuggest: Bool = false) -> VoiceCommand? {
+        if let body = noteBody(text) { return .note(body) }
         var s = normalize(text)
         guard !s.isEmpty, s.count <= 160 else { return nil }
         let whole = s   // before "now" and "please" come off the end: "not now" is an answer
@@ -75,6 +101,69 @@ enum VoiceCommand: Equatable {
             #"^(.+) timer$"#,
         ] {
             if let g = match(s, pattern), let secs = duration(g[0]) { return .timer(seconds: secs) }
+        }
+        return nil
+    }
+
+    // ─── Questions for Point ─────────────────────────────────────────────────
+
+    /// Where a question could be continuing a conversation with Point.
+    enum FollowUp { case none, inAnswerWindow, atItsSource }
+
+    private static let askWords = "what|whats|why|how|who|whos|when|where|which|explain|summarize|summarise|tell|give|show|"
+        + "translate|define|compare|list|find|describe|walk|break|simplify|rewrite|read|check|critique|outline"
+
+    /// The question, if this dictation is one for Point and not text to paste. Three ways in:
+    ///  - it's addressed to Point: "Point, what is this chart saying?" (anywhere);
+    ///  - a PDF is in front and it opens like a request about it: "explain this paper";
+    ///  - a conversation with Point is open: anything said in its window, or anything
+    ///    question-shaped said in the app it's about.
+    /// `pdfInFront` is only called when the words look like such a request.
+    static func question(_ text: String, pdfInFront: () -> Bool, followUp: FollowUp = .none) -> String? {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = normalize(said)
+        let words = s.split(separator: " ").count
+        guard words >= 2 || followUp == .inAnswerWindow, !s.isEmpty, said.count <= 600 else { return nil }
+
+        // "Point, …": a comma (or other mark) after the name, or a question word straight after it.
+        // "Point is a Mac app" is neither, and stays dictation.
+        if let r = said.range(of: #"^(hey |ok |okay )?point\b"#, options: [.regularExpression, .caseInsensitive]) {
+            let rest = said[r.upperBound...]
+            let marked = rest.range(of: #"^\s*[,.:;!?—-]+\s*"#, options: .regularExpression)
+            let q = (marked.map { String(rest[$0.upperBound...]) } ?? String(rest)).trimmingCharacters(in: .whitespaces)
+            let qWords = normalize(q).split(separator: " ")
+            let first = qWords.first.map(String.init) ?? ""
+            let oneWordQuestion = marked != nil && qWords.count == 1 && (q.hasSuffix("?") || first == "tldr" || match(first, "^(\(askWords))$") != nil)
+            if !q.isEmpty, qWords.count >= 2 || oneWordQuestion,
+               marked != nil || match(first, "^(\(askWords))$") != nil {
+                return q.prefix(1).uppercased() + q.dropFirst()
+            }
+        }
+
+        let thing = "(?: (?:paper|pdf|document|doc|article|page|study|report|chapter|section))?"
+        let openers = [
+            "^(?:can you |could you |please )?(?:explain|summari[sz]e|break down|simplify|outline|critique|describe|walk me through) (?:this|the)\(thing)(?: .*)?$",
+            "^(?:whats|what is|what does) (?:this|the)\(thing) (?:about|mean|say|saying|claim|claiming|show|showing|conclude|concluding|find|finding|prove|proving|propose|proposing|argue|arguing)(?: .*)?$",
+            "^(?:give me|whats|what is) (?:a |the )?(?:summary|tldr|gist|short version)(?: of (?:this|the)\(thing))?$",
+            "^what (?:are|is) the (?:key|main|big) (?:points|point|takeaways|takeaway|findings|finding|results|result|contributions|contribution|ideas|idea|claims|claim|conclusion|method)(?: (?:of|in|from) (?:this|the)\(thing))?$",
+            "^tldr$",
+        ]
+        if (words >= 2 || s == "tldr"), openers.contains(where: { match(s, $0) != nil }), pdfInFront() { return said }
+
+        // "What's this?" on its own is a question for Point wherever it's said: nobody dictates it.
+        let anywhere = [
+            "^(?:hey |ok |okay |so |wait )?(?:whats|what is|what the hell is|what the heck is) (?:this|that)(?: thing)?(?: here)?$",
+            "^what am i (?:looking at|seeing)(?: here)?$",
+            "^what does (?:this|that) (?:mean|say|do)$",
+        ]
+        if anywhere.contains(where: { match(s, $0) != nil }) { return said }
+
+        switch followUp {
+        case .inAnswerWindow: return said
+        case .atItsSource:
+            let first = s.split(separator: " ").first.map(String.init) ?? ""
+            if said.hasSuffix("?") || match(first, "^(\(askWords)|and|so|but|is|are|does|do|did|can|could|should|would)$") != nil { return said }
+        case .none: break
         }
         return nil
     }

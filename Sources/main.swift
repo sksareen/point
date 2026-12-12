@@ -167,9 +167,11 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         Retention.sweepNow()
         OnboardingController.noteLaunch()   // before anything below creates Point's folder
         AgentControl.startServer()
+        AskMemory.atLaunch()
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         StayLog.shared.apply()
         Offers.shared.apply()
+        DispatchQueue.global(qos: .utility).async { Ask.forgetSaved(chat: nil) }
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--sticky-list-shot=") }) {
             let move = CommandLine.arguments.first { $0.hasPrefix("--move=") }.map { String($0.dropFirst("--move=".count)) }
             StickyNoteController.shared.selfTest(savingTo: String(arg.dropFirst("--sticky-list-shot=".count)), move: move)

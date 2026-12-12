@@ -494,6 +494,8 @@ struct SettingsView: View {
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var muteWhileTalking = AudioMute.enabled
     @State private var voiceCommands = VoiceCommands.enabled
+    @State private var askPoint = Ask.enabled
+    @State private var askMemory = AskMemory.enabled
     @State private var micUID = Microphone.chosenUID ?? ""
     @State private var mics = Microphone.inputs()
     @State private var defaultMic = Microphone.defaultName
@@ -554,6 +556,22 @@ struct SettingsView: View {
                 Toggle("Spoken commands", isOn: $voiceCommands)
                     .onChange(of: voiceCommands) { _, on in VoiceCommands.enabled = on }
                     .help("Say “set a timer for two minutes” or “focus on the deck for 25 minutes” and Point does it. Esc right after pastes the words instead.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Ask Point about what's on screen", isOn: $askPoint)
+                        .onChange(of: askPoint) { _, on in Ask.enabled = on }
+                        .disabled(!voiceCommands || Agents.claudeBinary == nil)
+                    Text(Agents.claudeBinary == nil
+                         ? "Needs Claude Code on this Mac."
+                         : "With a PDF in front, say “explain this paper”. Anywhere, start with “Point,”. The answer opens in a small window. This sends the document's text (or a picture of the window) to Claude along with your question.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Remember my Claude Code chats", isOn: $askMemory)
+                        .onChange(of: askMemory) { _, on in AskMemory.enabled = on }
+                        .disabled(!askPoint || !voiceCommands || Agents.claudeBinary == nil)
+                    Text("Ask Point “what did we decide about…” or “how did I fix…”. Point reads Claude Code's memory notes and chat history on this Mac, keeps a trimmed text copy in its cache, and sends Claude the memory index with a question that needs it, plus the past chats Claude looks up. Turning this off deletes the copy.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 LabeledContent("Welcome walkthrough") {
                     Button("Show again") { OnboardingController.shared.show() }
                 }

@@ -19,7 +19,8 @@ Hold a key, talk, and circle the thing on your screen. Point hands Claude Code, 
 | **…and drag a box** instead (Settings → Mark → Rectangle) | The same, with a red rectangle instead of a loop. |
 | **Circle several things** in one hold | One screenshot with every mark on it. |
 | **Tap Space while holding**, then let go | Hands-free: Point keeps listening while you use your Mac. Press the key again to paste, or Esc to cancel. |
-| **Say a command**: "set a timer for two minutes", "I'm going to focus on the deck for 25 minutes" | Point does it and pastes nothing. The whole sentence has to be the command; anything else is dictation as usual. Esc within five seconds pastes the words instead. Also "stop the timer" and, in a focus session, "I'm done". Turn it off in *Settings → General*. |
+| **Say a command**: "set a timer for two minutes", "I'm going to focus on the deck for 25 minutes" | Point does it and pastes nothing. The whole sentence has to be the command; anything else is dictation as usual. Esc within five seconds pastes the words instead. Also "stop the timer" and, in a focus session, "I'm done". "Save a note: call the bank" puts the words at the top of the sticky pad. Turn it off in *Settings → General*. |
+| **Ask Point** (off by default; *Settings → General*): with a PDF in front, "explain this paper"; anywhere, "what's this?" or "Point, what is this chart saying?" | A short answer appears beside the pointer, by the dot. A longer one opens a small window beside your work, written as it comes. Hold the key again to ask a follow-up. ⌘+ and ⌘− change the text size. Point sends your question with the PDF's text (or your selected text, or a picture of the window) to Claude Code on your Mac. Esc within five seconds pastes the words instead. Needs Claude Code. With *Remember my Claude Code chats* on (off by default, under it), you can also ask about your own past work: "Point, what did we decide about the release?" Point keeps a trimmed text copy of your Claude Code chats in its cache folder and lets Claude read it and your memory notes for questions like that; turning it off deletes the copy. |
 | **Let the dot suggest a to-do** (off by default; *Settings → Focus*) | Once in a while, when nothing is running, the dot offers 3 minutes on the next unticked item in your list. Hold the key and say "yes" or "not now". It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say "what should I do?" to ask it yourself. |
 | **Double-tap Fn** (or ⌃⇧N) | A sticky pad that floats over everything. Autosaved, 1,440 characters, resizable. Hold the key while it's open to dictate into it. |
 
@@ -191,6 +192,10 @@ Sources/
   Countdown.swift     timer and stopwatch
   Commands.swift      spoken commands: reading the words
   CommandRunner.swift spoken commands: doing them, and Esc to paste instead
+  AskContext.swift    Ask Point: finding the front document, reading a PDF, picturing a window
+  Ask.swift           Ask Point: the question to Claude Code, and the answer window
+  ChatMemory.swift    Ask Point's memory: a Claude Code transcript as short text, what fits in the prompt, what a question needs (rules only)
+  AskMemory.swift     Ask Point's memory: the copy of your chats in the cache folder, and the memory notes
   Offer.swift         when the dot may suggest a to-do (rules only)
   OfferRunner.swift   the dot's suggestions: reading the Mac, speaking, starting the session
   Seen.swift          the activity log (which app, how long) and "What do you see?"
