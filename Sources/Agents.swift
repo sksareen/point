@@ -262,6 +262,36 @@ enum Agents {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// One short reply from Claude: no tools, nothing saved, the small model unless told otherwise. The prompt goes in on
+    /// standard input. nil if there's no CLI, it fails, or it takes longer than `timeout`. Blocks; keep it off the main thread.
+    static func quick(_ prompt: String, model: String = "haiku", timeout: TimeInterval = 12) -> String? {
+        guard let bin = claudeBinary else { return nil }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = ["-p", "--safe-mode", "--model", model, "--no-session-persistence", "--tools", ""]
+        p.currentDirectoryURL = Ask.pictures
+        try? FileManager.default.createDirectory(at: Ask.pictures, withIntermediateDirectories: true)
+        let input = Pipe(), output = Pipe()
+        p.standardInput = input; p.standardOutput = output; p.standardError = FileHandle.nullDevice
+        // Read as it comes, so a long reply can't fill the pipe and stall the CLI.
+        var data = Data()
+        let reading = DispatchGroup()
+        reading.enter()
+        DispatchQueue.global(qos: .utility).async {
+            data = output.fileHandleForReading.readDataToEndOfFile()
+            reading.leave()
+        }
+        let finished = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in finished.signal() }
+        do { try p.run() } catch { try? output.fileHandleForWriting.close(); return nil }
+        try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
+        try? input.fileHandleForWriting.close()
+        guard finished.wait(timeout: .now() + timeout) == .success else { p.terminate(); return nil }
+        guard reading.wait(timeout: .now() + 2) == .success, p.terminationStatus == 0 else { return nil }
+        let text = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     @discardableResult
     private static func runClaude(_ arguments: [String]) throws -> String {
         guard let bin = claudeBinary else { throw AgentConnectError.cliMissing("claude") }

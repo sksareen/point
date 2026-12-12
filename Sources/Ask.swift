@@ -224,10 +224,12 @@ extension Ask {
         if items.isEmpty {
             p += "\nTheir to-do list in Point is empty right now.\n"
         } else {
+            let names = Missions.labelNames()
             p += "\nTheir to-do list in Point (open items, top first). This is their list; use it when they ask what to do or what's on it:\n"
-                + items.prefix(30).map { "- \($0)" }.joined(separator: "\n") + "\n"
+                + items.prefix(30).map { "- \($0)" + (Missions.label(for: $0, names: names).map { " [\($0)]" } ?? "") }.joined(separator: "\n") + "\n"
         }
-        return p + LookSettings.promptSection() + "\n"
+        DispatchQueue.main.async { Missions.catchUp() }   // new items get their label for next time
+        return p + Missions.promptSection() + LookSettings.promptSection() + "\n"
     }
 
     /// ⟦remember: …⟧ and ⟦forget: …⟧ lines in an answer.
@@ -751,15 +753,18 @@ final class AskController: NSObject, NSWindowDelegate {
         let missedLooks = LookSettings.apply(LookSettings.directives(turn.answer))
         if !missedLooks.isEmpty { NSLog("Point: look settings that didn't take: \(missedLooks)") }
         let changes = ListEdit.directives(turn.answer)
+        var notFound: [String] = []
         if !changes.isEmpty {
             let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
             let (out, missed) = ListEdit.apply(changes, to: text, today: ListPlan.heading(for: Date()))
             if out != text { try? out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
             StickyNoteController.shared.listChanged()
-            if !missed.isEmpty {
-                let names = missed.map { "\u{201C}\($0.item)\u{201D}" }.joined(separator: ", ")
-                s.setAnswer(turn.id, clean + "\n\nCouldn\u{2019}t find \(names) on your list, so I left it alone.")
-            }
+            notFound += missed.map(\.item)
+        }
+        notFound += Missions.apply(Missions.directives(turn.answer))   // after the edits, so a new item can be sorted too
+        if !notFound.isEmpty {
+            let names = notFound.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
+            s.setAnswer(turn.id, clean + "\n\nCouldn\u{2019}t find \(names) on your list, so I left it alone.")
         }
         if let focus {
             FocusSession.shared.start(label: focus.task, minutes: focus.minutes, fromList: Offers.openItems().contains(focus.task))

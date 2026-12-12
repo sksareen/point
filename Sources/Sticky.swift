@@ -32,6 +32,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private var listView: NSTextView!
     private var tabs: NSSegmentedControl!
     private var planButton: NSButton!
+    private var viewButton: NSButton!
     private var addField: NSTextField!
     private var listTimer: Timer?
     private var listStamp: Date?
@@ -118,11 +119,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     // Text that stays readable on the glass, a tint, or a see-through window: plain white (or
     // near-black on a light tint) at fixed strengths, not the system's faint label greys.
-    static var ink: NSColor {
-        guard let t = tint?.usingColorSpace(.sRGB) else { return .white }
-        let light = 0.299 * t.redComponent + 0.587 * t.greenComponent + 0.114 * t.blueComponent
-        return light > 0.62 ? NSColor(white: 0.08, alpha: 1) : .white
+    static var onLight: Bool {
+        guard let t = tint?.usingColorSpace(.sRGB) else { return false }
+        return 0.299 * t.redComponent + 0.587 * t.greenComponent + 0.114 * t.blueComponent > 0.62
     }
+    static var ink: NSColor { onLight ? NSColor(white: 0.08, alpha: 1) : .white }
     static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
     static var inkDone: NSColor { ink.withAlphaComponent(0.55) }
     static var inkFaint: NSColor { ink.withAlphaComponent(0.6) }
@@ -134,6 +135,20 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     private var tintView: NSView?
     private var hiding = false
+
+    // The List tab, with missions written: by day or by mission, and all of it or one label.
+    static var byMission: Bool {
+        get { UserDefaults.standard.bool(forKey: "listByMission") }
+        set { UserDefaults.standard.set(newValue, forKey: "listByMission"); shared.listChanged() }
+    }
+    static var missionFilter: String? {
+        get { UserDefaults.standard.string(forKey: "listMissionFilter") }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: "listMissionFilter") }
+            else { UserDefaults.standard.removeObject(forKey: "listMissionFilter") }
+            shared.listChanged()
+        }
+    }
 
     func applyLook() {
         guard let panel else { return }
@@ -213,6 +228,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private func applyTab() {
         let list = tab == .list
         planButton?.isHidden = !list
+        viewButton?.isHidden = !list || !Missions.on
         addField?.isHidden = !list
         noteScroll.isHidden = tab != .note
         listScroll.isHidden = !list
@@ -237,7 +253,39 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     @objc private func planToday() { PlanTodayController.shared.show() }
 
-    private static let listHint = "click to tick · drag to another day · right-click for more"
+    /// The View button's menu: how the list is grouped, and which label it shows.
+    @objc private func viewMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for (title, mission) in [("By day", false), ("By mission", true)] {
+            let item = NSMenuItem(title: title, action: #selector(pickGrouping(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = mission ? 1 : 0
+            item.state = Self.byMission == mission ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let names = Missions.labelNames()
+        let current = Self.missionFilter.flatMap { f in names.first { $0 == f } }
+        for name in [nil] + names.map(Optional.some) {
+            let item = NSMenuItem(title: name.map { "Only \($0)" } ?? "Everything", action: #selector(pickFilter(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = name
+            item.state = name == current ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func pickGrouping(_ sender: NSMenuItem) { Self.byMission = sender.tag == 1 }
+    @objc private func pickFilter(_ sender: NSMenuItem) { Self.missionFilter = sender.representedObject as? String }
+
+    /// A click on a label in the count line or on a mission's heading: that label alone, or back to everything.
+    private func toggleFilter(_ name: String) { Self.missionFilter = Self.missionFilter == name ? nil : name }
+
+    private static var listHint: String {
+        Missions.on && byMission ? "click to tick \u{00B7} drag to another mission \u{00B7} right-click for more"
+                                 : "click to tick \u{00B7} drag to another day \u{00B7} right-click for more"
+    }
 
     /// For testing (`--sticky-list-shot=<png path>`): open the List tab, add one item through the
     /// field, optionally move a line to a section ("line>section"), save a picture, quit.
@@ -274,6 +322,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     /// An item dragged onto another day: its line moves there (and the day is created if it was
     /// only the stand-in "Today" heading).
     private func moveItem(_ index: Int, to section: String) {
+        if Missions.on, Self.byMission {
+            // By mission, the headings are labels: dropping an item on one sorts it there, by hand.
+            guard listIfUnchanged() != nil, let words = itemText(index), let label = Missions.resolve(section) else { return }
+            Missions.set(words, to: label)
+            return
+        }
         guard let text = listIfUnchanged() else { return }
         let out = ListPlan.build(text, today: section, carry: [index], new: [])
         guard out != text else { return }
@@ -309,6 +363,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         listStamp = stamp
         let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
         listShown = text
+        Missions.catchUp()
+        viewButton?.isHidden = tab != .list || !Missions.on
         let scrollY = listScroll.contentView.bounds.origin.y
         listView.textStorage?.setAttributedString(Self.render(text))
         listView.scroll(NSPoint(x: 0, y: scrollY))
@@ -318,6 +374,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     }
 
     /// Minimal markdown: headings, and items marked open, done (struck through) or dropped (faded).
+    /// With missions written, each item's mark takes its mission's colour, and the list can be
+    /// shown by mission instead of by day, or narrowed to one label.
     private static func render(_ text: String) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let today = ListPlan.heading(for: Date())
@@ -325,6 +383,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let z = CGFloat(Ask.textScale)
         let body = font(14 * z, .medium)
         let head = font(11.5 * z, .bold)
+        let small = font(11.5 * z, .semibold)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
         let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
         let heading = { (name: String) -> NSAttributedString in
@@ -332,24 +391,27 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                 .font: head, .kern: 1.0, .foregroundColor: inkHead, .paragraphStyle: headPara,
                 ListTextView.headKey: name, ListTextView.sectionKey: name])
         }
-        // No section for today yet: a stand-in heading, so there's somewhere to drag things to.
-        // Dropping on it (or adding an item) creates the real one.
-        if !text.isEmpty, !ListPlan.hasSection(text, today: today) { out.append(heading(today)) }
-        // Split exactly as the edits do ("\n"), so a line's number means the same in both.
-        for (index, raw) in text.components(separatedBy: "\n").enumerated() {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.isEmpty || line.hasPrefix("# ") { continue }
-            if line.hasPrefix("## ") {
-                section = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
-                out.append(heading(section))
-                continue
-            }
+        let missions = Missions.all()
+        let labels = Missions.labelNames(missions)
+        let filter = missions.isEmpty ? nil : missionFilter.flatMap { f in labels.first { $0 == f } }
+        let lines = text.components(separatedBy: "\n")   // split exactly as the edits do, so a line's number means the same in both
+
+        /// One line of the file as it's drawn; nil for blanks, the title and day headings.
+        let draw = { (index: Int, section: String) -> NSAttributedString? in
+            let line = lines[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || line.hasPrefix("# ") || line.hasPrefix("## ") { return nil }
             var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: ink, .paragraphStyle: para,
                                                         ListTextView.sectionKey: section]
             var shown = line
+            var markColor: NSColor?
             for (prefix, mark) in [("- [ ] ", "○  "), ("- [x] ", "✓  "), ("- [X] ", "✓  "), ("- [-] ", "–  "), ("- ", "•  ")] where line.hasPrefix(prefix) {
                 shown = mark + line.dropFirst(prefix.count)
                 if mark != "•  " { attrs[ListTextView.lineKey] = index }
+                if !missions.isEmpty, mark == "○  " || mark == "✓  ",
+                   let label = Missions.label(for: String(line.dropFirst(prefix.count)), names: labels) {
+                    let color = Missions.color(for: label, missions: missions, onLight: onLight)
+                    markColor = mark == "○  " ? (color ?? inkFaint.withAlphaComponent(0.45)) : color?.withAlphaComponent(0.8)
+                }
                 if mark == "✓  " {
                     attrs[.foregroundColor] = inkDone
                     attrs[.font] = font(14 * z)
@@ -366,9 +428,83 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                 attrs[.foregroundColor] = inkHead
                 attrs[.font] = NSFontManager.shared.convert(body, toHaveTrait: .italicFontMask)
             }
-            out.append(NSAttributedString(string: shown + "\n", attributes: attrs))
+            let drawn = NSMutableAttributedString(string: shown + "\n", attributes: attrs)
+            if let markColor {
+                drawn.addAttributes([.foregroundColor: markColor, .font: font(14 * z, .heavy)], range: NSRange(location: 0, length: 1))
+                drawn.removeAttribute(.strikethroughStyle, range: NSRange(location: 0, length: 1))
+            }
+            return drawn
         }
-        if out.length == 0 {
+
+        // ── By mission: each label a heading with its open count; click a heading to see it alone.
+        if !missions.isEmpty, byMission {
+            for group in Missions.groups(in: text, missions: missions) where filter == nil || group.label == filter {
+                let name = group.label ?? "Not sorted yet"
+                let color = Missions.color(for: group.label, missions: missions, onLight: onLight) ?? inkHead
+                let open = group.items.filter(\.open).count
+                let h = NSMutableAttributedString(string: name.uppercased(), attributes: [.font: head, .kern: 1.0, .foregroundColor: color])
+                h.append(NSAttributedString(string: "  \(open)", attributes: [.font: head, .foregroundColor: inkFaint]))
+                if filter != nil { h.append(NSAttributedString(string: "   show all", attributes: [.font: small, .foregroundColor: inkFaint])) }
+                h.append(NSAttributedString(string: "\n"))
+                var keys: [NSAttributedString.Key: Any] = [.paragraphStyle: headPara, ListTextView.sectionKey: group.label ?? ""]
+                if let label = group.label { keys[ListTextView.headKey] = label; keys[ListTextView.filterKey] = label }
+                h.addAttributes(keys, range: NSRange(location: 0, length: h.length))
+                out.append(h)
+                if group.items.isEmpty {
+                    out.append(NSAttributedString(string: "Nothing open.\n", attributes: [
+                        .font: font(13 * z), .foregroundColor: inkFaint, .paragraphStyle: para, ListTextView.sectionKey: group.label ?? ""]))
+                }
+                for item in group.items { if let drawn = draw(item.line, group.label ?? "") { out.append(drawn) } }
+            }
+            if out.length == 0 { out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: inkHead])) }
+            return out
+        }
+
+        // ── By day. With missions, a line on top counts the open items under each label; click
+        // one to see only that label, again to see everything.
+        if !missions.isEmpty, !text.isEmpty {
+            let bar = NSMutableAttributedString()
+            let (tally, unsorted) = Missions.counts(in: text, missions: missions)
+            for (i, entry) in tally.enumerated() {
+                if i > 0 { bar.append(NSAttributedString(string: "  \u{00B7}  ", attributes: [.font: small, .foregroundColor: inkFaint])) }
+                var color = Missions.color(for: entry.name, missions: missions, onLight: onLight) ?? inkFaint
+                if let filter, filter != entry.name { color = color.withAlphaComponent(0.4) }
+                var attrs: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: color, ListTextView.filterKey: entry.name]
+                if filter == entry.name { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+                bar.append(NSAttributedString(string: "\(entry.name)\u{00A0}\(entry.open)", attributes: attrs))
+            }
+            if unsorted > 0 {
+                bar.append(NSAttributedString(string: "  \u{00B7}  sorting\u{00A0}\(unsorted)\u{2026}", attributes: [.font: small, .foregroundColor: inkFaint]))
+            }
+            bar.append(NSAttributedString(string: "\n"))
+            let barPara = NSMutableParagraphStyle(); barPara.paragraphSpacing = 2; barPara.lineSpacing = 2
+            bar.addAttribute(.paragraphStyle, value: barPara, range: NSRange(location: 0, length: bar.length))
+            out.append(bar)
+        }
+        // No section for today yet: a stand-in heading, so there's somewhere to drag things to.
+        // Dropping on it (or adding an item) creates the real one.
+        if !text.isEmpty, filter == nil, !ListPlan.hasSection(text, today: today) { out.append(heading(today)) }
+        var pending: NSAttributedString?   // a day's heading, held back until one of its items is drawn (filtering)
+        var drew = false
+        for (index, raw) in lines.enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("## ") {
+                section = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                if filter == nil { out.append(heading(section)) } else { pending = heading(section) }
+                continue
+            }
+            if let filter {
+                guard let r = line.range(of: #"^- \[[ xX-]\] "#, options: .regularExpression),
+                      Missions.label(for: String(line[r.upperBound...]), names: labels) == filter else { continue }
+            }
+            guard let drawn = draw(index, section) else { continue }
+            if let h = pending { out.append(h); pending = nil }
+            out.append(drawn)
+            drew = true
+        }
+        if let filter, !drew {
+            out.append(NSAttributedString(string: "Nothing under \(filter).\n", attributes: [.font: body, .foregroundColor: inkHead, .paragraphStyle: headPara]))
+        } else if out.length == 0 {
             out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: inkHead]))
         }
         return out
@@ -412,6 +548,23 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         edit.target = self
         edit.tag = index
         menu.addItem(edit)
+        // Mission: which of your missions this item is for (Point's guess is ticked; pick another to correct it).
+        let names = Missions.labelNames()
+        if names.count > 2, let text = itemText(index) {
+            let mission = NSMenuItem(title: "Mission", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            let current = Missions.label(for: text, names: names)
+            for (i, name) in names.enumerated() {
+                if i == names.count - 2 { sub.addItem(.separator()) }
+                let item = NSMenuItem(title: name, action: #selector(setMission(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [text, name]
+                item.state = name == current ? .on : .off
+                sub.addItem(item)
+            }
+            mission.submenu = sub
+            menu.addItem(mission)
+        }
         menu.addItem(.separator())
         let entries: [(String, ItemState?)] = [
             (state == .done ? "Mark open" : "Mark done", state == .done ? .open : .done),
@@ -575,6 +728,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         guard lines.indices.contains(index),
               let r = lines[index].range(of: #"^\s*- \[[ xX-]\] "#, options: .regularExpression) else { return nil }
         return String(lines[index][r.upperBound...]).trimmingCharacters(in: .whitespaces)
+    }
+
+    @objc private func setMission(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2 else { return }
+        Missions.set(pair[0], to: pair[1])   // posts Missions.changed, which redraws the list
     }
 
     @objc private func menuEdit(_ sender: NSMenuItem) {
@@ -751,6 +909,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         NotificationCenter.default.addObserver(forName: Ask.textScaleChanged, object: nil, queue: .main) { [weak self] _ in
             self?.rescaleText()
         }
+        NotificationCenter.default.addObserver(forName: Missions.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.listChanged()
+        }
         tv.textColor = Self.ink
         tv.insertionPointColor = NOTE_ACCENT
         tv.selectedTextAttributes = [.backgroundColor: NOTE_ACCENT.withAlphaComponent(0.3)]
@@ -777,6 +938,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             self.editListItem(i, to: self.currentState(i) == .open ? .done : .open)
         }
         lv.onMove = { [weak self] i, section in self?.moveItem(i, to: section) }
+        lv.onFilter = { [weak self] name in self?.toggleFilter(name) }
         lv.onMenu = { [weak self] i in
             guard let self else { return nil }
             if let i { return self.listMenu(for: i) }
@@ -846,6 +1008,18 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         plan.isHidden = true
         bg.addSubview(plan)
         planButton = plan
+
+        // List tab, with missions written: by day or by mission, everything or one label.
+        let view = NSButton(title: "View", target: self, action: #selector(viewMenu(_:)))
+        view.bezelStyle = .accessoryBarAction
+        view.controlSize = .mini
+        view.font = NSFont.systemFont(ofSize: 10)
+        view.sizeToFit()
+        view.frame.origin = NSPoint(x: plan.frame.minX - view.frame.width - 6, y: size.height - 30)
+        view.autoresizingMask = [.minXMargin, .minYMargin]
+        view.isHidden = true
+        bg.addSubview(view)
+        viewButton = view
 
         let hint = NSTextField(labelWithString: "")
         self.hint = hint
@@ -993,6 +1167,9 @@ final class ListTextView: NSTextView {
     /// On every line: the heading it sits under. `headKey` marks the heading lines themselves.
     static let sectionKey = NSAttributedString.Key("pointListSection")
     static let headKey = NSAttributedString.Key("pointListHead")
+    /// On a label's name in the count line, and on a mission's heading: a click shows that label alone.
+    static let filterKey = NSAttributedString.Key("pointListFilter")
+    var onFilter: ((String) -> Void)?
     var onTick: ((Int) -> Void)?
     var onMove: ((Int, String) -> Void)?
     var onMenu: ((Int?) -> NSMenu?)?
@@ -1064,7 +1241,20 @@ final class ListTextView: NSTextView {
         return storage.attribute(Self.lineKey, at: char, effectiveRange: nil) as? Int
     }
 
+    /// The label under the pointer, if the click landed on one.
+    private func filterName(at event: NSEvent) -> String? {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let lm = layoutManager, let tc = textContainer, let storage = textStorage, storage.length > 0 else { return nil }
+        let inContainer = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+        let glyph = lm.glyphIndex(for: inContainer, in: tc)
+        guard lm.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).insetBy(dx: -4, dy: 0).contains(inContainer) else { return nil }
+        let char = lm.characterIndexForGlyph(at: glyph)
+        guard char < storage.length else { return nil }
+        return storage.attribute(Self.filterKey, at: char, effectiveRange: nil) as? String
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if let name = filterName(at: event) { onFilter?(name); return }
         guard let i = line(at: event), let c = charIndex(at: event), let storage = textStorage else {
             super.mouseDown(with: event); return
         }

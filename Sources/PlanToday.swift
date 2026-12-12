@@ -1,6 +1,9 @@
 // "Plan today": from the sticky pad's List tab. Tick the open items from earlier days you want
 // to carry over, type (or dictate) what's new, and today's section is built at the top of list.md.
 // ListPlan.swift does the rewriting.
+//
+// With missions written (Missions.swift), the items are grouped by mission instead of by day, a
+// mission with nothing open says so, and the first open item of each mission starts ticked.
 
 import SwiftUI
 
@@ -33,6 +36,18 @@ final class PlanTodayController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) { window = nil; model = nil }
 
+    func close() { window?.close() }
+
+    /// A picture of the window as it stands, for checking it from outside.
+    func snapshot(to path: String) -> Bool {
+        guard let view = window?.contentView else { return false }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
+    }
+
     /// For testing (`--plan-today-shot=<png path>`): open the window, tick the first two items,
     /// type one new one, save a picture of it, press the button, quit.
     func selfTest(savingTo path: String) {
@@ -58,31 +73,87 @@ final class PlanTodayModel: ObservableObject {
     @Published var new = ""
     @Published var note: String?
     private(set) var adding = false   // today's section already exists
+    private(set) var missions: [Missions.Mission] = []
+    private var touched = false       // you've ticked something yourself: leave the ticks alone
     private var snapshot = ""
+    private var observer: NSObjectProtocol?
     private let onClose: () -> Void
 
     init(onClose: @escaping () -> Void) {
         self.onClose = onClose
         load()
+        // Labels can land while this is open (new items being sorted): regroup, and tick again if untouched.
+        observer = NotificationCenter.default.addObserver(forName: Missions.changed, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if !self.touched { self.carry = self.firstOfEachMission() }
+            self.objectWillChange.send()
+        }
     }
+
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     private func load() {
         snapshot = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
         candidates = ListPlan.candidates(in: snapshot, today: today)
         adding = ListPlan.hasSection(snapshot, today: today)
-        carry = []
+        missions = Missions.all()
+        touched = false
+        carry = firstOfEachMission()
+        Missions.catchUp()
+    }
+
+    /// The top open item of each mission, when today is still to be planned.
+    private func firstOfEachMission() -> Set<Int> {
+        guard !missions.isEmpty, !adding else { return [] }
+        let names = Missions.labelNames(missions)
+        var picked: Set<Int> = []
+        for m in missions {
+            if let c = candidates.first(where: { Missions.label(for: $0.text, names: names) == m.name }) { picked.insert(c.id) }
+        }
+        return picked
+    }
+
+    func toggle(_ id: Int) {
+        touched = true
+        if carry.contains(id) { carry.remove(id) } else { carry.insert(id) }
+    }
+
+    func toggleAll() {
+        touched = true
+        carry = carry.count == candidates.count ? [] : Set(candidates.map(\.id))
     }
 
     var newItems: [String] { ListPlan.items(from: new) }
     var nothingChosen: Bool { carry.isEmpty && newItems.isEmpty }
 
-    /// Candidates in order, grouped under the day they're from.
-    var groups: [(section: String, items: [ListPlan.Candidate])] {
-        var out: [(String, [ListPlan.Candidate])] = []
-        for c in candidates {
-            if out.last?.0 == c.section { out[out.count - 1].1.append(c) } else { out.append((c.section, [c])) }
+    struct Group { let title: String; let color: Color?; let items: [ListPlan.Candidate]; let empty: String? }
+
+    /// Candidates in order: under the day they're from, or, with missions, under their mission
+    /// (every mission shown, even with nothing open), then Maintenance, Misc and what isn't sorted yet.
+    var groups: [Group] {
+        if missions.isEmpty {
+            var out: [(String, [ListPlan.Candidate])] = []
+            for c in candidates {
+                if out.last?.0 == c.section { out[out.count - 1].1.append(c) } else { out.append((c.section, [c])) }
+            }
+            return out.map { Group(title: Self.dayTitle($0.0), color: nil, items: $0.1, empty: nil) }
         }
-        return out.map { (section: $0.0, items: $0.1) }
+        let names = Missions.labelNames(missions)
+        var by: [String: [ListPlan.Candidate]] = [:]
+        var unsorted: [ListPlan.Candidate] = []
+        for c in candidates {
+            if let l = Missions.label(for: c.text, names: names) { by[l, default: []].append(c) } else { unsorted.append(c) }
+        }
+        var out: [Group] = []
+        for name in names {
+            let items = by[name] ?? []
+            let color = Missions.color(for: name, missions: missions).map { Color(nsColor: $0) }
+            if color != nil || !items.isEmpty {
+                out.append(Group(title: name, color: color, items: items, empty: "Nothing open. Add one below."))
+            }
+        }
+        if !unsorted.isEmpty { out.append(Group(title: "Not sorted yet", color: nil, items: unsorted, empty: nil)) }
+        return out
     }
 
     /// "2026-12-04" → "Friday, Dec 4"; anything else as written.
@@ -127,9 +198,7 @@ struct PlanTodayView: View {
                 Text("Carry over").font(.system(size: 12, weight: .semibold)).foregroundStyle(RF.muted)
                 Spacer()
                 if !model.candidates.isEmpty {
-                    Button(model.carry.count == model.candidates.count ? "None" : "All") {
-                        model.carry = model.carry.count == model.candidates.count ? [] : Set(model.candidates.map(\.id))
-                    }
+                    Button(model.carry.count == model.candidates.count ? "None" : "All") { model.toggleAll() }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(RF.muted)
                 }
             }
@@ -137,14 +206,17 @@ struct PlanTodayView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    if model.candidates.isEmpty {
+                    if model.candidates.isEmpty && model.missions.isEmpty {
                         Text("Nothing open from earlier days.").font(.system(size: 14)).foregroundStyle(RF.muted)
                             .padding(.vertical, 6)
                     }
-                    ForEach(model.groups, id: \.section) { group in
-                        Text(PlanTodayModel.dayTitle(group.section).uppercased())
-                            .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(RF.muted)
+                    ForEach(model.groups, id: \.title) { group in
+                        Text(group.title.uppercased())
+                            .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(group.color ?? RF.muted)
                             .padding(.top, 8)
+                        if group.items.isEmpty, let empty = group.empty {
+                            Text(empty).font(.system(size: 13)).foregroundStyle(RF.muted).padding(.vertical, 4)
+                        }
                         ForEach(group.items) { item in row(item) }
                     }
                 }
@@ -192,7 +264,7 @@ struct PlanTodayView: View {
     private func row(_ item: ListPlan.Candidate) -> some View {
         let on = model.carry.contains(item.id)
         return Button {
-            if on { model.carry.remove(item.id) } else { model.carry.insert(item.id) }
+            model.toggle(item.id)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")

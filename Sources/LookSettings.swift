@@ -96,6 +96,20 @@ enum LookSettings {
         Setting(name: "window_floats", help: "Point's window floats above other windows: on/off",
                 get: { Ask.floats ? "on" : "off" },
                 set: { v in guard let b = bool(v) else { return false }; Ask.floats = b; return true }),
+        Setting(name: "list_view", help: "how the List tab is grouped: day or mission",
+                get: { StickyNoteController.byMission ? "mission" : "day" },
+                set: { v in
+                    let s = v.lowercased()
+                    guard s.contains("mission") || s.contains("day") || s.contains("date") else { return false }
+                    StickyNoteController.byMission = s.contains("mission"); return true }),
+        Setting(name: "list_filter", help: "which to-dos the List tab shows: all, or one label (a mission, Maintenance or Misc)",
+                get: { StickyNoteController.missionFilter ?? "all" },
+                set: { v in
+                    if ["all", "everything", "none", "off"].contains(v.lowercased().trimmingCharacters(in: .whitespaces)) {
+                        StickyNoteController.missionFilter = nil; return true
+                    }
+                    guard let name = Missions.resolve(v) else { return false }
+                    StickyNoteController.missionFilter = name; return true }),
         Setting(name: "text_size", help: "text size in Point's window, as a multiple (0.7…2.2)",
                 get: { String(format: "%g", Ask.textScale) },
                 set: { v in guard let n = number(v) else { return false }

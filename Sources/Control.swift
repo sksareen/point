@@ -178,7 +178,8 @@ enum AgentControl {
         case "ask":
             // Ask Point a question, as if spoken. `file`: a PDF to ask about; `bundle_id`: that app's front
             // window; neither: a follow-up to the open conversation, or about the app in front if there is
-            // none. With no question, reports the conversation so far.
+            // none. With no question, reports the conversation so far. {"end": true} ends the conversation first.
+            if a["end"] as? Bool == true { onMain { AskController.shared.endConversation() } }
             let question = (a["question"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             if !question.isEmpty {
                 guard Ask.available else { throw Failure(description: "Ask Point is off (Settings → General), or Claude Code isn't installed") }
@@ -239,8 +240,41 @@ enum AgentControl {
                                           "docked": StickyNoteController.docked, "opacity": StickyNoteController.opacity,
                                           "frame": NSStringFromRect(hub.frame)]
                 if let path = a["snapshot"] as? String { out["saved"] = hub.snapshot(to: path) }
+                // {"plan": path} opens Plan today and saves a picture of it; {"plan": "close"} puts it away.
+                if let path = a["plan"] as? String {
+                    if path == "close" { PlanTodayController.shared.close() }
+                    else { PlanTodayController.shared.show(); out["plan_saved"] = PlanTodayController.shared.snapshot(to: path) }
+                }
                 return out
             }
+
+        case "missions":
+            // The missions and every list item's label. {"sort": true} sorts unlabeled items first and
+            // waits for it; {"item": words, "label": name} sets one by hand; {"view": "day|mission"} and
+            // {"filter": name or "all"} change what the List tab shows.
+            if let v = a["view"] as? String { onMain { StickyNoteController.byMission = v == "mission" } }
+            if let f = a["filter"] as? String { onMain { StickyNoteController.missionFilter = Missions.resolve(f) } }
+            var sorted: Int?
+            if a["sort"] as? Bool == true { sorted = Missions.sortNow() ?? -1 }
+            if let item = a["item"] as? String, let label = a["label"] as? String {
+                guard let name = Missions.resolve(label) else { throw Failure(description: "no such label") }
+                onMain { Missions.set(item, to: name) }
+            }
+            let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+            let missions = Missions.all()
+            let names = Missions.labelNames(missions)
+            let counts = Missions.counts(in: text, missions: missions)
+            var out: [String: Any] = [
+                "ok": true, "missions": missions.map { ["name": $0.name, "about": $0.about] },
+                "items": Missions.items(in: text).map { ["text": $0.text, "open": $0.open, "day": $0.section,
+                                                        "label": Missions.label(for: $0.text, names: names) ?? ""] as [String: Any] },
+                "counts": counts.labels.map { "\($0.name) \($0.open)" }.joined(separator: ", "),
+                "unsorted": counts.unsorted,
+                "view": onMain { StickyNoteController.byMission } ? "mission" : "day",
+                "filter": onMain { StickyNoteController.missionFilter } ?? "all",
+            ]
+            if let sorted { out["sorted"] = sorted }
+            return out
 
         case "code_chats":
             // The list "what's going on" shows; {"open": true} opens the window.

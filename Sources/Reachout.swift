@@ -174,7 +174,6 @@ final class Reachout {
 
     /// One line from Claude, quickly; nil if that doesn't work out.
     static func write(_ situation: String) -> String? {
-        guard let bin = Agents.claudeBinary else { return nil }
         let prompt = """
         You are Point, a small helper on the user's Mac, starting a conversation with them out of the blue. \
         Write ONE line, at most 110 characters, that they can answer out loud in a few words. Plain and direct, \
@@ -183,22 +182,9 @@ final class Reachout {
 
         Situation: \(situation)
         """
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: bin)
-        p.arguments = ["-p", "--safe-mode", "--model", "haiku", "--no-session-persistence", "--tools", ""]
-        p.currentDirectoryURL = Ask.pictures
-        try? FileManager.default.createDirectory(at: Ask.pictures, withIntermediateDirectories: true)
-        let input = Pipe(), output = Pipe()
-        p.standardInput = input; p.standardOutput = output; p.standardError = FileHandle.nullDevice
-        let finished = DispatchSemaphore(value: 0)
-        p.terminationHandler = { _ in finished.signal() }
-        do { try p.run() } catch { return nil }
-        try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
-        try? input.fileHandleForWriting.close()
-        guard finished.wait(timeout: .now() + 12) == .success else { p.terminate(); return nil }
-        let text = (String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
-        guard p.terminationStatus == 0, (8...160).contains(text.count), !text.contains("\n") else { return nil }
+        guard let reply = Agents.quick(prompt) else { return nil }
+        let text = reply.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
+        guard (8...160).contains(text.count), !text.contains("\n") else { return nil }
         return text
     }
 
