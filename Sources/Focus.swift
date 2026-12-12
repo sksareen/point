@@ -173,8 +173,8 @@ final class FocusSession {
         if why == "finished" {
             asking = (id, item, fromList, b.taskApps)
             // After the timer's own "now" has had its moment.
-            let line = Self.summary(b, task: item) + " Done? Tell me in the Focus menu."
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { CompanionDot.shared.say(line) }
+            let line = Self.summary(b, task: item) + " Done, another 10, or stop?"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { CompanionDot.shared.say(line, mood: .attention) }
         }
         item = nil
         return id
@@ -253,13 +253,13 @@ final class FocusSession {
         let ask = label.map { "\($0)?" } ?? "Back to it?"
         switch action {
         case .watching(let app): dot.say("Watching: \(names[app] ?? Self.name(of: app))")
-        case .ask, .stalled: dot.say(ask)
+        case .ask, .stalled: dot.say(ask, mood: .remind)
         case .askHarder:
             let left = Int((Countdown.shared.remaining / 60).rounded(.up))
-            dot.say("\(label ?? "Back to it") · \(left) min left")
+            dot.say("\(label ?? "Back to it") · \(left) min left", mood: .remind)
             dot.bounce()
         case .flyTo(let app): dot.nudge(ask, app: app)
-        case .back: dot.say(label.map { "Back to: \($0)" } ?? "Back to it?")
+        case .back: dot.say(label.map { "Back to: \($0)" } ?? "Back to it?", mood: .remind)
         case .giveUp: dot.say("I'll stop asking")
         }
     }

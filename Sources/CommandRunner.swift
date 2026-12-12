@@ -21,7 +21,8 @@ enum VoiceCommands {
         guard enabled else { return false }
         guard let command = VoiceCommand.parse(
             text, timerRunning: Countdown.shared.running, focusActive: FocusSession.shared.active,
-            offerPending: Offers.shared.pending != nil, canSuggest: Offers.enabled) else { return ask(text, target: target) }
+            offerPending: Offers.shared.pending != nil, canSuggest: Offers.enabled,
+            focusAsking: FocusSession.shared.asking != nil, reachYes: Reachout.shared.hasYes) else { return ask(text, target: target) }
         var undo: () -> Void = {}
         let did: String
         switch command {
@@ -52,6 +53,17 @@ enum VoiceCommands {
         case .suggest:
             Offers.shared.suggest()
             did = "Asking the dot"
+        case .focusAnswer(let outcome):
+            FocusSession.shared.answer(outcome)
+            did = outcome == "done" ? "Marked done" : outcome == "more_time" ? "Another 10 minutes" : "Stopped there"
+        case .reachYes:
+            guard let what = Reachout.shared.takeYes() else { return false }
+            undo = { Countdown.shared.cancel() }
+            did = what
+        case .chats:
+            CodeChatsController.shared.show()
+            undo = { CodeChatsController.shared.close() }
+            did = "Your chats"
         case .note(let body):
             guard let take = StickyNoteController.shared.addNote(body) else { return false }
             undo = take
@@ -68,7 +80,7 @@ enum VoiceCommands {
         guard Ask.available else { return false }
         let window = AskController.shared
         let own = target?.bundleIdentifier == Bundle.main.bundleIdentifier
-        let followUp: VoiceCommand.FollowUp = !window.isLive ? .none
+        let followUp: VoiceCommand.FollowUp = window.awaitingReply ? .reply : !window.isLive ? .none
             : (own && window.isKey) ? .inAnswerWindow
             : (target?.bundleIdentifier != nil && target?.bundleIdentifier == window.session?.bundleID) ? .atItsSource : .none
         guard let question = VoiceCommand.question(text, pdfInFront: { FrontDocument.showsPDF(target) }, followUp: followUp)

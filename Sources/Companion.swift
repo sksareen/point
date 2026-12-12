@@ -43,7 +43,8 @@ final class CompanionDot {
     static let pulse = DotSetting(key: "dotPulse", fallback: 1.7, range: 1...3)       // how big it grows while listening
     static let follow = DotSetting(key: "dotFollow", fallback: 0.2, range: 0.04...1)  // 1 = glued to the cursor, low = floaty
     static let glow = DotSetting(key: "dotGlow", fallback: 0.55, range: 0...1)
-    static let all = [clock, distance, size, pulse, follow, glow]
+    static let textSize = DotSetting(key: "dotTextSize", fallback: 12, range: 10...24) // points, for the words beside the dot
+    static let all = [clock, distance, size, pulse, follow, glow, textSize]
 
     static var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: defaultsKey) }
@@ -65,6 +66,42 @@ final class CompanionDot {
             let c = newValue.usingColorSpace(.sRGB) ?? LOOP_COLOR
             UserDefaults.standard.set("\(c.redComponent),\(c.greenComponent),\(c.blueComponent)", forKey: colorKey)
             shared.refresh()
+        }
+    }
+
+    /// What the dot wants, shown in its colour while a line is up: amber when it is reminding you
+    /// of something, blue when it is asking you something and waiting for an answer.
+    enum Mood { case remind, attention }
+    private(set) var mood: Mood?
+    static let remindColor = NSColor(srgbRed: 1.0, green: 0.71, blue: 0.12, alpha: 1)
+    static let attentionColor = NSColor(srgbRed: 0.33, green: 0.56, blue: 1.0, alpha: 1)
+    var shownColor: NSColor {
+        switch mood {
+        case .remind: return Self.remindColor
+        case .attention: return Self.attentionColor
+        case nil: return Self.color
+        }
+    }
+
+    func setMood(_ m: Mood?) {
+        guard m != mood else { return }
+        mood = m
+        guard let dot else { return }
+        // Ease into the new colour, then a short swell so the change is noticed.
+        let fade = CABasicAnimation(keyPath: "backgroundColor")
+        fade.fromValue = dot.presentation()?.backgroundColor ?? dot.backgroundColor
+        fade.toValue = shownColor.cgColor
+        fade.duration = 0.5
+        dot.add(fade, forKey: "mood")
+        refresh()
+        if m != nil {
+            let swell = CABasicAnimation(keyPath: "transform.scale")
+            swell.fromValue = 1
+            swell.toValue = 1.5
+            swell.duration = 0.35
+            swell.autoreverses = true
+            swell.repeatCount = 2
+            dot.add(swell, forKey: "moodSwell")
         }
     }
 
@@ -102,7 +139,7 @@ final class CompanionDot {
         CATransaction.setDisableActions(true)
         dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
         dot.cornerRadius = d / 2
-        dot.backgroundColor = Self.color.cgColor
+        dot.backgroundColor = shownColor.cgColor
         // A white edge with a dark hairline outside it, so one of the two contrasts with any background.
         dot.borderWidth = 1
         dot.borderColor = NSColor.white.withAlphaComponent(0.95).cgColor
@@ -112,7 +149,7 @@ final class CompanionDot {
         edge.borderWidth = 0.5
         edge.borderColor = NSColor.black.withAlphaComponent(0.5).cgColor
         if edge.superlayer == nil { dot.addSublayer(edge) }
-        dot.shadowColor = Self.color.cgColor
+        dot.shadowColor = shownColor.cgColor
         dot.shadowOpacity = Float(Self.glow.value)
         dot.shadowRadius = d / 2
         if let ring { styleRing(ring) }   // the label follows the new ring size on the next tick
@@ -318,8 +355,10 @@ final class CompanionDot {
 
     /// An agent talking: its words wrap beside the dot for a few seconds, longer for more words.
     /// `seconds`: how long it stays; by default longer for more words.
-    func say(_ text: String, seconds: Double? = nil) {
+    func say(_ text: String, seconds: Double? = nil, mood: Mood? = nil) {
         if panel == nil { shownForPoint = true; show() }
+        // While Point waits for your answer, everything it says stays in that colour.
+        setMood(mood ?? (AskController.shared.awaitingReply ? .attention : nil))
         setLabel(text, message: true)
         label?.isHidden = false
         sayEnd?.cancel()
@@ -338,6 +377,7 @@ final class CompanionDot {
 
     private func endSay() {
         sayEnd = nil
+        setMood(nil)
         label?.isHidden = true
         if pointGoal == nil {
             if shownForPoint && !Self.enabled { hide() }
@@ -602,8 +642,9 @@ final class CompanionDot {
     /// Small monospaced-digit text on a dark pill, to the right of the ring, so it reads on any background.
     private func setLabel(_ text: String, message: Bool = false) {
         guard let body else { return }
-        let font = message ? NSFont.systemFont(ofSize: 12, weight: .medium)
-                           : NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let t = CGFloat(Self.textSize.value)
+        let font = message ? NSFont.systemFont(ofSize: t, weight: .medium)
+                           : NSFont.monospacedDigitSystemFont(ofSize: t - 1, weight: .medium)
         let scale = panel?.backingScaleFactor ?? 2
         CATransaction.begin()
         CATransaction.setDisableActions(true)

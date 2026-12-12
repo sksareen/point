@@ -17,6 +17,14 @@ enum VoiceCommand: Equatable {
     case acceptOffer, declineOffer, suggest
     /// "Save a note: …": the words after it go on the sticky pad.
     case note(String)
+    /// An answer to "Done, another 10, or stop?" after a focus session: done, more_time or stopped.
+    case focusAnswer(String)
+    /// Yes to the line Point started a conversation with, when that yes does something.
+    case reachYes
+    /// "What's going on?": the list of your Claude Code chats and which are working.
+    case chats
+
+    static let yesWords = #"^(yes|yeah|yep|yup|ok|okay|sure|alright|fine|go|do it|lets go|lets do it|lets do that|start|start it|yes please|sounds good)$"#
 
     /// "Save a note: buy stamps", "note to self, call the bank", "take a note that the demo moved".
     /// "Make a note of the changes" is an instruction to someone else, and stays dictation.
@@ -44,8 +52,18 @@ enum VoiceCommand: Equatable {
     /// Stopping and finishing are only commands while there is something to stop; with nothing
     /// running, "I'm done" is just something you said.
     static func parse(_ text: String, timerRunning: Bool, focusActive: Bool,
-                      offerPending: Bool = false, canSuggest: Bool = false) -> VoiceCommand? {
+                      offerPending: Bool = false, canSuggest: Bool = false,
+                      focusAsking: Bool = false, reachYes: Bool = false) -> VoiceCommand? {
         if let body = noteBody(text) { return .note(body) }
+        if focusAsking || reachYes {
+            let w = normalize(text)
+            if focusAsking {
+                if match(w, #"^((i am|im|yes|yeah|yep) )?(done|finished|all done|i finished it|finished it)$"#) != nil { return .focusAnswer("done") }
+                if match(w, #"^((yes|yeah|ok|okay|sure) )?(another( round| ten| 10)?|one more( round)?|more( time)?|keep going|ten more( minutes)?|10 more( minutes)?|another 10 minutes|go again)$"#) != nil { return .focusAnswer("more_time") }
+                if match(w, #"^(stop|no|nope|thats it|im stopping|stop here|not done|no more)$"#) != nil { return .focusAnswer("stopped") }
+            }
+            if reachYes, match(w, yesWords) != nil { return .reachYes }
+        }
         var s = normalize(text)
         guard !s.isEmpty, s.count <= 160 else { return nil }
         let whole = s   // before "now" and "please" come off the end: "not now" is an answer
@@ -61,6 +79,14 @@ enum VoiceCommand: Equatable {
             if match(whole, #"^(no|nope|nah|not now|later|maybe later|not right now|no thanks|no thank you|skip|skip it)$"#) != nil {
                 return .declineOffer
             }
+        }
+        // "what's going on", "show me my conversations", "what are my agents doing"
+        let chatsWord = #"(?:conversations|chats|sessions|agents|claude code(?: chats| sessions)?)"#
+        if match(s, #"^(?:hey )?(?:whats|what is) (?:going on|happening)(?: with)?(?: (?:all )?(?:of )?my \#(chatsWord))?(?: right(?: now)?)?$"#) != nil
+            || match(s, #"^(?:show|open|list)(?: me)?(?: all)? my \#(chatsWord)$"#) != nil
+            || match(s, #"^(?:hey )?what are (?:all )?my \#(chatsWord) doing(?: right(?: now)?)?$"#) != nil
+            || match(s, #"^(?:my )?\#(chatsWord)$"#) != nil {
+            return .chats
         }
         if canSuggest, !focusActive,
            match(s, #"^(what should i (do|work on|start)( next| now)?|give me something( to do)?|suggest something|pick something for me)$"#) != nil {
@@ -108,7 +134,7 @@ enum VoiceCommand: Equatable {
     // ─── Questions for Point ─────────────────────────────────────────────────
 
     /// Where a question could be continuing a conversation with Point.
-    enum FollowUp { case none, inAnswerWindow, atItsSource }
+    enum FollowUp { case none, inAnswerWindow, atItsSource, reply }
 
     private static let askWords = "what|whats|why|how|who|whos|when|where|which|explain|summarize|summarise|tell|give|show|"
         + "translate|define|compare|list|find|describe|walk|break|simplify|rewrite|read|check|critique|outline"
@@ -123,7 +149,10 @@ enum VoiceCommand: Equatable {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let s = normalize(said)
         let words = s.split(separator: " ").count
-        guard words >= 2 || followUp == .inAnswerWindow, !s.isEmpty, said.count <= 600 else { return nil }
+        // Hello on its own starts a conversation with Point.
+        if match(s, #"^(hello|hi|hey|yo|good morning|morning|good afternoon|good evening)( there)?( point)?$"#) != nil
+            || match(s, #"^(hello|hi|hey|ok|okay) point$"#) != nil { return said }
+        guard words >= 2 || followUp == .inAnswerWindow || followUp == .reply, !s.isEmpty, said.count <= 600 else { return nil }
 
         // "Point, …": a comma (or other mark) after the name, or a question word straight after it.
         // "Point is a Mac app" is neither, and stays dictation.
@@ -163,6 +192,7 @@ enum VoiceCommand: Equatable {
         case .atItsSource:
             let first = s.split(separator: " ").first.map(String.init) ?? ""
             if said.hasSuffix("?") || match(first, "^(\(askWords)|and|so|but|is|are|does|do|did|can|could|should|would)$") != nil { return said }
+        case .reply: return said
         case .none: break
         }
         return nil

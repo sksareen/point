@@ -313,3 +313,61 @@ enum AskRoute: String, CaseIterable {
         return p
     }
 }
+
+// ─── What Claude is doing, in a few words ─────────────────────────────────────
+
+/// Short status lines for Ask Point while an answer is on its way: what Claude Code is doing,
+/// said the way a person would ("Searching your chats…"), never a tool name. Rules only.
+enum AskStatus {
+    /// Before anything comes back: what Point handed over.
+    static func opening(document: URL?, hasText: Bool, selection: Bool, picture: Bool, memory: Bool, followUp: Bool) -> String {
+        if followUp { return "Thinking…" }
+        if hasText {
+            let pdf = document.map { $0.pathExtension.lowercased() == "pdf" || $0.path.contains("/pdf/") } ?? true
+            return pdf ? "Reading the paper…" : "Reading the page…"
+        }
+        if selection { return "Reading your selection…" }
+        if picture { return "Looking at the window…" }
+        return "Thinking…"
+    }
+
+    /// A tool Claude Code is about to use, as a status line. Nil for one not worth a word.
+    static func step(tool: String, input: [String: Any]) -> String? {
+        let path = (input["file_path"] as? String) ?? (input["path"] as? String) ?? ""
+        let inChats = path.contains("chat-memory")
+        let inNotes = path.contains("/memory") || path.hasSuffix("CLAUDE.md")
+        switch tool {
+        case "Read":
+            if path.hasSuffix("index.md") && inChats { return "Looking through your chats…" }
+            if inChats { return "Reading a past chat…" }
+            if inNotes { return "Reading your notes…" }
+            if ["png", "jpg", "jpeg"].contains((path as NSString).pathExtension.lowercased()) { return "Looking at the window…" }
+            return "Reading a file…"
+        case "Grep":
+            let what = (input["pattern"] as? String).map { oneWord($0) } ?? nil
+            let where_ = inNotes && !inChats ? "your notes" : "your chats"
+            return what.map { "Searching \(where_) for “\($0)”…" } ?? "Searching \(where_)…"
+        case "Glob":
+            return inNotes && !inChats ? "Looking through your notes…" : "Looking through your chats…"
+        case "Agent", "Task":
+            switch input["subagent_type"] as? String ?? "" {
+            case "memory-researcher": return "A helper is searching your chats…"
+            case "document-analyst": return "A helper is studying the window…"
+            case "quick-researcher": return "A helper is working it out…"
+            default: return "Handing it to a helper…"
+            }
+        case "WebSearch", "WebFetch": return "Looking it up…"
+        default: return nil
+        }
+    }
+
+    /// A search pattern, if it reads as words ("Rust", "notebook mirror"), not a regex.
+    static func oneWord(_ pattern: String) -> String? {
+        let cleaned = pattern.replacingOccurrences(of: #"\(\?i\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "|", with: " or ").replacingOccurrences(of: ".*", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !cleaned.isEmpty, cleaned.count <= 30,
+              cleaned.range(of: #"^[\p{L}\p{N} '’.-]+$"#, options: .regularExpression) != nil else { return nil }
+        return cleaned
+    }
+}

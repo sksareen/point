@@ -171,6 +171,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         StayLog.shared.apply()
         Offers.shared.apply()
+        Reachout.shared.apply()
         DispatchQueue.global(qos: .utility).async { Ask.forgetSaved(chat: nil) }
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--sticky-list-shot=") }) {
             let move = CommandLine.arguments.first { $0.hasPrefix("--move=") }.map { String($0.dropFirst("--move=".count)) }
@@ -237,8 +238,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(timerMenuItem())
         menu.addItem(FocusMenu.shared.item())
-        dotItem.action = #selector(toggleDot)
-        dotItem.target = self
+        dotItem.submenu = dotMenu()
         dotItem.state = CompanionDot.enabled ? .on : .off
         menu.addItem(dotItem)
         NotificationCenter.default.addObserver(forName: CompanionDot.changed, object: nil, queue: .main) { [weak self] _ in
@@ -247,6 +247,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
+        add("What’s going on…", #selector(openChats))
         add("What do you see?", #selector(whatDoYouSee))
         add("Reflect…", #selector(openReflect))
         add("Fix misheard words…", #selector(openWords))
@@ -272,9 +273,91 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     @objc func openWelcome() { OnboardingController.shared.show() }
     @objc func openFeedback() { FeedbackController.shared.show() }
     @objc func openWords() { WordsController.shared.show() }
+    @objc func openChats() { CodeChatsController.shared.show() }
     @objc func openReflect() { ReflectController.shared.show() }
     private let dotItem = NSMenuItem(title: "Companion dot", action: nil, keyEquivalent: "")
     @objc func toggleDot() { CompanionDot.enabled.toggle() }
+
+    // ─── Dot quick switches ──────────────────────────────────────────────────
+
+    /// How the dot trails the pointer: CompanionDot.follow (low = floaty, 1 = glued).
+    private static let movements: [(String, Double)] = [("Floaty", 0.2), ("Steady", 0.5), ("Stuck to the pointer", 1.0)]
+    private static let textSizes: [(String, Double)] = [("Small", 12), ("Medium", 15), ("Large", 18), ("Extra large", 22)]
+
+    /// Ticks are read when the menu opens, so changes made in Settings show here too.
+    private final class DotMenuDelegate: NSObject, NSMenuDelegate {
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            for item in menu.items {
+                switch item.identifier?.rawValue {
+                case "show": item.state = CompanionDot.enabled ? .on : .off
+                case "move":
+                    let now = CompanionDot.follow.value
+                    let nearest = PointAppDelegate.movements.min { abs($0.1 - now) < abs($1.1 - now) }?.1
+                    item.state = item.representedObject as? Double == nearest ? .on : .off
+                case "text":
+                    let now = CompanionDot.textSize.value
+                    let nearest = PointAppDelegate.textSizes.min { abs($0.1 - now) < abs($1.1 - now) }?.1
+                    item.state = item.representedObject as? Double == nearest ? .on : .off
+                case "float": item.state = Ask.floats ? .on : .off; item.isEnabled = Ask.enabled
+                case "reach": item.state = Reachout.enabled ? .on : .off
+                case "offers": item.state = Offers.enabled ? .on : .off
+                default: break
+                }
+            }
+        }
+    }
+    private let dotMenuDelegate = DotMenuDelegate()
+
+    private func dotMenu() -> NSMenu {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        m.delegate = dotMenuDelegate
+        func add(_ title: String, _ id: String, _ action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.identifier = NSUserInterfaceItemIdentifier(id)
+            m.addItem(item)
+            return item
+        }
+        _ = add("Show the dot", "show", #selector(toggleDot))
+        m.addItem(.separator())
+        let head = NSMenuItem(title: "Movement", action: nil, keyEquivalent: "")
+        head.isEnabled = false
+        m.addItem(head)
+        for (title, value) in Self.movements {
+            let item = add(title, "move", #selector(setMovement(_:)))
+            item.representedObject = value
+            item.indentationLevel = 1
+        }
+        m.addItem(.separator())
+        let sizeHead = NSMenuItem(title: "Text size", action: nil, keyEquivalent: "")
+        sizeHead.isEnabled = false
+        m.addItem(sizeHead)
+        for (title, value) in Self.textSizes {
+            let item = add(title, "text", #selector(setTextSize(_:)))
+            item.representedObject = value
+            item.indentationLevel = 1
+        }
+        m.addItem(.separator())
+        _ = add("Answer window floats above other windows", "float", #selector(toggleAskFloat))
+        _ = add("Let Point start a conversation now and then", "reach", #selector(toggleReachOut))
+        _ = add("Let the dot suggest a to-do", "offers", #selector(toggleOffers))
+        m.addItem(.separator())
+        _ = add("Fine-tune the dot…", "tune", #selector(openSettings))
+        return m
+    }
+
+    @objc func setTextSize(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? Double else { return }
+        CompanionDot.textSize.value = v
+        CompanionDot.shared.say("This is how my words look.", seconds: 3)
+    }
+    @objc func setMovement(_ sender: NSMenuItem) {
+        if let v = sender.representedObject as? Double { CompanionDot.follow.value = v }
+    }
+    @objc func toggleAskFloat() { Ask.floats.toggle() }
+    @objc func toggleReachOut() { Reachout.enabled.toggle() }
+    @objc func toggleOffers() { Offers.enabled.toggle() }
 
     // ─── Timer ───────────────────────────────────────────────────────────────
 

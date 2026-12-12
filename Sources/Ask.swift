@@ -54,6 +54,8 @@ enum Ask {
         var failed: String?
         var route = ""                 // what the router chose; "default" when it wasn't asked or didn't say
         var routeSeconds: Double?      // how long the router took, when it ran
+        var status = "" { didSet { if status != oldValue, !status.isEmpty { steps.append(status) } } }
+        var steps: [String] = []       // every status shown, in order (for checking)
     }
 
     /// The prompt for the latest question: what Point is, the material, and (on turn 1) the
@@ -63,7 +65,9 @@ enum Ask {
                        subagents: Bool = false, resumed: Bool = false) -> String {
         let question = turns.last?.question ?? ""
         if resumed {
-            var p = "Follow-up question (dictated, so a word may be misheard): \(question)\n"
+            // Sent again every turn, so a rule or to-do added mid-conversation counts at once.
+            var p = standingSection()
+            p += "Follow-up question (dictated, so a word may be misheard): \(question)\n"
             if let s = c.selection, !s.isEmpty {
                 p += "\nCurrently selected text:\n<selection>\n\(s)\n</selection>\n"
             }
@@ -80,6 +84,17 @@ enum Ask {
         (short headings, bullets, bold for the few key terms). No preamble, no closing offer.
 
         """
+        p += """
+
+        This is a spoken conversation, so keep it going like one. If they greet you, greet them back in a few words         and ask what they are working on. If they tell you what they are working on, or ask you to track them, time         them, or keep them on task, start a focus session for them by adding a last line exactly like         ⟦focus: short task name | minutes⟧ (25 minutes if they gave no time), and say in one short sentence that         you have started it. Point reads that line, starts the timer and watches which apps they use; they never see it.         Only add it when they want to start now.
+
+        If they tell you how to behave from now on (a preference, a correction, "always", "never", \
+        "remember that", "stop doing"), add a last line exactly like ⟦remember: the rule in a few words⟧ \
+        and say in one short sentence that you will. If they ask you to drop a rule, add \
+        ⟦forget: a few words from it⟧. Point saves these and gives them back to you before every question.
+
+        """
+        p += standingSection()
         if subagents {
             p += """
 
@@ -114,7 +129,10 @@ enum Ask {
         let earlier = turns.dropLast().filter { $0.done && $0.failed == nil }
         if !earlier.isEmpty {
             p += "\n\nThe conversation so far:"
-            for t in earlier { p += "\n\nUser: \(t.question)\n\nYou: \(t.answer)" }
+            for t in earlier {
+                p += t.question.isEmpty ? "\n\nYou (starting the conversation yourself): \(t.answer)"
+                                        : "\n\nUser: \(t.question)\n\nYou: \(t.answer)"
+            }
         }
         p += "\n\nQuestion: \(turns.last?.question ?? "")\n"
         return p
@@ -122,6 +140,87 @@ enum Ask {
 }
 
 extension Ask {
+    /// Rules the user gave by talking ("from now on…"), one "- " line each. Plain text, so it can
+    /// be edited by hand too; read before every question, so a change needs no restart.
+    static var rulesFile: URL { POINT_DIR.appendingPathComponent("ask-rules.md") }
+
+    static func rules() -> [String] {
+        guard let text = try? String(contentsOf: rulesFile, encoding: .utf8) else { return [] }
+        return text.components(separatedBy: "\n").compactMap { line in
+            let l = line.trimmingCharacters(in: .whitespaces)
+            guard l.hasPrefix("- ") else { return nil }
+            let rule = l.dropFirst(2).trimmingCharacters(in: .whitespaces)
+            return rule.isEmpty ? nil : rule
+        }
+    }
+
+    static func saveRules(_ rules: [String]) {
+        try? FileManager.default.createDirectory(at: POINT_DIR, withIntermediateDirectories: true)
+        let text = "# Rules for Ask Point, one per line. Point reads this before every question.\n"
+            + rules.map { "- \($0)\n" }.joined()
+        try? text.write(to: rulesFile, atomically: true, encoding: .utf8)
+    }
+
+    /// Add rules and drop the ones a ⟦forget: …⟧ names (any rule containing those words).
+    static func applyRules(add: [String], forget: [String]) {
+        guard !add.isEmpty || !forget.isEmpty else { return }
+        var list = rules()
+        for f in forget {
+            let words = f.lowercased()
+            list.removeAll { $0.lowercased().contains(words) || words.contains($0.lowercased()) }
+        }
+        for r in add where !list.contains(where: { $0.caseInsensitiveCompare(r) == .orderedSame }) {
+            list.append(r)
+        }
+        saveRules(Array(list.suffix(40)))
+    }
+
+    /// The user's rules and open to-dos, read fresh each time.
+    static func standingSection() -> String {
+        var p = ""
+        let rules = rules()
+        if !rules.isEmpty {
+            p += "\nRules the user gave you earlier. Follow them:\n" + rules.map { "- \($0)" }.joined(separator: "\n") + "\n"
+        }
+        let items = Offers.openItems()
+        if items.isEmpty {
+            p += "\nTheir to-do list in Point is empty right now.\n"
+        } else {
+            p += "\nTheir to-do list in Point (open items, top first). This is their list; use it when they ask what to do or what's on it:\n"
+                + items.prefix(30).map { "- \($0)" }.joined(separator: "\n") + "\n"
+        }
+        return p + "\n"
+    }
+
+    /// ⟦remember: …⟧ and ⟦forget: …⟧ lines in an answer.
+    static func ruleDirectives(_ answer: String) -> (add: [String], forget: [String]) {
+        guard answer.contains("⟦") else { return ([], []) }
+        let re = try! NSRegularExpression(pattern: #"⟦\s*(remember|forget):\s*([^⟧]+?)\s*⟧"#, options: .caseInsensitive)
+        let ns = answer as NSString
+        var add: [String] = [], forget: [String] = []
+        for m in re.matches(in: answer, range: NSRange(location: 0, length: ns.length)) {
+            let text = ns.substring(with: m.range(at: 2))
+            if ns.substring(with: m.range(at: 1)).lowercased() == "remember" { add.append(text) } else { forget.append(text) }
+        }
+        return (add, forget)
+    }
+
+    /// The answer without its ⟦…⟧ lines, and the focus session one of them asks for.
+    static func directives(_ answer: String) -> (String, (task: String, minutes: Int)?) {
+        guard answer.contains("⟦") else { return (answer, nil) }
+        var focus: (String, Int)?
+        let re = try! NSRegularExpression(pattern: #"⟦\s*focus:\s*([^|⟧]+?)\s*(?:\|\s*(\d+)\s*(?:min(?:utes)?)?\s*)?⟧"#, options: .caseInsensitive)
+        let ns = answer as NSString
+        if let m = re.firstMatch(in: answer, range: NSRange(location: 0, length: ns.length)) {
+            let task = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            let minutes = m.range(at: 2).location == NSNotFound ? 25 : Int(ns.substring(with: m.range(at: 2))) ?? 25
+            if !task.isEmpty { focus = (task, min(max(minutes, 1), 240)) }
+        }
+        let clean = answer.replacingOccurrences(of: #"\n?[ \t]*⟦[^⟧]*⟧[ \t]*"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (clean, focus)
+    }
+
     /// Where Claude Code keeps the chats of runs started in the pictures folder: its projects
     /// folder, under that folder's path with every character but letters and digits as a dash.
     static var savedChats: URL {
@@ -260,6 +359,16 @@ final class AskSession: ObservableObject {
 
     var bundleID: String? { app?.bundleIdentifier }
 
+    func setAnswer(_ id: UUID, _ text: String) { update(id) { $0.answer = text } }
+
+    /// Point's own opening line, as if it had answered an empty question.
+    func seed(_ line: String) {
+        var t = Ask.Turn(question: "")
+        t.answer = line
+        t.done = true
+        turns.append(t)
+    }
+
     func ask(_ question: String) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
@@ -325,10 +434,17 @@ final class AskSession: ObservableObject {
                                     material: plan.document || (route == nil && !context.hasMaterial),
                                     memory: plan.memory ? AskMemory.promptSection() : nil,
                                     subagents: subagentsOn, resumed: resuming)
+            let opening = AskStatus.opening(document: context.document, hasText: plan.document && context.text != nil,
+                                            selection: plan.document && context.selection != nil,
+                                            picture: plan.document && context.screenshot != nil, memory: plan.memory,
+                                            followUp: resuming)
+            DispatchQueue.main.async { self?.update(id) { $0.status = opening } }
             let halted = DispatchQueue.main.sync { self?.stopped ?? true }
             func attempt(_ prompt: String, resuming: Bool) -> String? {
                 self?.stream(prompt, picture: plan.document && context.screenshot != nil,
-                             memory: plan.memory, subagents: subagentsOn, resuming: resuming) { piece in
+                             memory: plan.memory, subagents: subagentsOn, resuming: resuming, step: { line in
+                    DispatchQueue.main.async { self?.update(id) { $0.status = line } }
+                }) { piece in
                     DispatchQueue.main.async { self?.update(id) { $0.answer += piece } }
                 } again: {
                     DispatchQueue.main.async { self?.update(id) { $0.answer = "" } }
@@ -379,6 +495,7 @@ final class AskSession: ObservableObject {
     /// One Claude Code run. Returns nil on success, or what went wrong.
     /// `again`: Claude looked something up and is starting its answer over.
     private func stream(_ prompt: String, picture: Bool, memory: Bool, subagents: Bool, resuming: Bool,
+                        step: @escaping (String) -> Void = { _ in },
                         piece: @escaping (String) -> Void, again: @escaping () -> Void, final: @escaping (String) -> Void) -> String? {
         guard let bin = Agents.claudeBinary else { return "Claude Code isn't installed." }
         let p = Process()
@@ -412,6 +529,7 @@ final class AskSession: ObservableObject {
         var error: String?
         var gotResult = false
         var spoke = false
+        var stepped = false
         let handle = stdout.fileHandleForReading
         while true {
             let chunk = handle.availableData
@@ -432,6 +550,18 @@ final class AskSession: ObservableObject {
                     if event?["type"] as? String == "content_block_delta",
                        let delta = event?["delta"] as? [String: Any], delta["type"] as? String == "text_delta",
                        let text = delta["text"] as? String { spoke = true; piece(text) }
+                    if event?["type"] as? String == "content_block_start",
+                       (event?["content_block"] as? [String: Any])?["type"] as? String == "thinking", !spoke, !stepped { step("Thinking…") }
+                case "assistant":
+                    // A whole message, after its streamed pieces: the tools it is about to use.
+                    let blocks = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+                    let fromHelper = obj["parent_tool_use_id"] is String
+                    for b in blocks where b["type"] as? String == "tool_use" {
+                        if let line = AskStatus.step(tool: b["name"] as? String ?? "", input: b["input"] as? [String: Any] ?? [:]) {
+                            stepped = true   // from here, thinking between lookups keeps the last line up
+                            step(fromHelper ? line.replacingOccurrences(of: "A helper is ", with: "Still ") : line)
+                        }
+                    }
                 case "result":
                     gotResult = true
                     let text = obj["result"] as? String ?? ""
@@ -506,6 +636,8 @@ final class AskController: NSObject, NSWindowDelegate {
     private var dotUntil: Date?          // follow-ups still count until then, after a reply by the dot
     private var watching: AnyCancellable?
     private(set) var lastDotText: String?
+    private var dotStatus: String?
+    private var carried: UUID?
     static let dotMax = 220
 
     /// A conversation you can follow up on: its window is open, the dot is answering, or it answered lately.
@@ -528,6 +660,10 @@ final class AskController: NSObject, NSWindowDelegate {
 
     private func watch(_ s: AskSession) {
         watching = s.$turns.receive(on: DispatchQueue.main).sink { [weak self, weak s] turns in
+            if let self, let s, self.session === s, let last = turns.last, last.done, !last.question.isEmpty, last.id != self.carried {
+                self.carried = last.id
+                self.carryOut(last, in: s)
+            }
             guard let self, let s, self.byDot, self.session === s, let last = turns.last else { return }
             let dot = CompanionDot.shared
             if Self.needsWindow(last.answer) {
@@ -535,14 +671,60 @@ final class AskController: NSObject, NSWindowDelegate {
                 dot.unsay()
                 self.show(s)
                 self.panel?.orderFrontRegardless()
+            } else if !last.done, last.answer.isEmpty, !last.status.isEmpty, last.status != self.dotStatus {
+                self.dotStatus = last.status
+                dot.say(last.status, seconds: 180)
             } else if last.done {
                 self.byDot = false
+                self.dotStatus = nil
                 self.dotUntil = Date().addingTimeInterval(180)
-                let text = last.failed.map { "Couldn't answer: \($0)" } ?? Self.plain(last.answer)
+                let text = last.failed.map { "Couldn't answer: \($0)" } ?? Self.plain(Ask.directives(last.answer).0)
                 self.lastDotText = String(text.prefix(Self.dotMax + 40))
                 dot.say(self.lastDotText ?? "")
             }
         }
+    }
+
+    // Point spoke first (Reachout): the line, and a short while in which whatever you say answers it.
+    private var replyUntil: Date?
+    var awaitingReply: Bool { session != nil && (replyUntil.map { $0 > Date() } ?? false) }
+    func replyHandled() { replyUntil = nil }
+
+    /// What an answer asks Point to do (⟦focus: task | minutes⟧), done and taken out of the text;
+    /// and an answer that ends in a question waits a minute for yours, wherever you say it.
+    func carryOut(_ turn: Ask.Turn, in s: AskSession) {
+        guard turn.done, turn.failed == nil else { return }
+        let (clean, focus) = Ask.directives(turn.answer)
+        let rules = Ask.ruleDirectives(turn.answer)
+        Ask.applyRules(add: rules.add, forget: rules.forget)
+        if clean != turn.answer { s.setAnswer(turn.id, clean); if lastDotText == Self.plain(turn.answer) { lastDotText = Self.plain(clean) } }
+        if let focus {
+            FocusSession.shared.start(label: focus.task, minutes: focus.minutes, fromList: Offers.openItems().contains(focus.task))
+        }
+        if focus == nil, clean.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") {
+            replyUntil = Date().addingTimeInterval(90)
+        }
+    }
+    /// True once, when a line went unanswered.
+    func replyExpired() -> Bool {
+        guard let until = replyUntil, until <= Date() else { return false }
+        replyUntil = nil
+        return true
+    }
+
+    func reachOut(_ line: String, about app: NSRunningApplication?) {
+        let fromPoint = app?.bundleIdentifier == Bundle.main.bundleIdentifier
+        session?.end()
+        let s = AskSession(app: fromPoint ? nil : app)
+        s.seed(line)
+        session = s
+        watch(s)
+        byDot = false
+        dotStatus = nil
+        lastDotText = line
+        dotUntil = Date().addingTimeInterval(Reachout.replySeconds + 60)
+        replyUntil = Date().addingTimeInterval(Reachout.replySeconds)
+        if isOpen { show(s); panel?.orderFrontRegardless() } else { CompanionDot.shared.say(line, seconds: 45, mood: .attention) }
     }
 
     /// Ask about `app`'s front window. A question about the app the open conversation is already
@@ -551,7 +733,12 @@ final class AskController: NSObject, NSWindowDelegate {
         let fromPoint = app?.bundleIdentifier == Bundle.main.bundleIdentifier
         // Same app, but it has moved on to another document: that's a new conversation.
         let moved = !fromPoint && session?.context != nil && app.map { FrontDocument.document(of: $0).url } != session?.context?.document
-        if let session, isLive, file == nil, !moved, fromPoint || app?.bundleIdentifier == session.bundleID {
+        if let session, file == nil, awaitingReply {
+            // An answer to the line Point started with: it continues that conversation, wherever it was said.
+            replyHandled()
+            Reachout.shared.replied()
+            session.ask(question)
+        } else if let session, isLive, file == nil, !moved, fromPoint || app?.bundleIdentifier == session.bundleID {
             session.ask(question)
         } else {
             session?.end()
@@ -578,6 +765,7 @@ final class AskController: NSObject, NSWindowDelegate {
         } else {
             byDot = true
             lastDotText = nil
+            dotStatus = "Thinking…"
             CompanionDot.shared.say("Thinking…", seconds: 180)
         }
     }
@@ -667,10 +855,12 @@ struct AskView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(session.turns) { turn in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(turn.question).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(RF.muted)
-                                    .textSelection(.enabled)
+                                if !turn.question.isEmpty {
+                                    Text(turn.question).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(RF.muted)
+                                        .textSelection(.enabled)
+                                }
                                 if turn.answer.isEmpty && turn.failed == nil {
-                                    Text(session.context == nil ? "Reading it…" : "Thinking…")
+                                    Text(session.context == nil ? "Reading it…" : (turn.status.isEmpty ? "Thinking…" : turn.status))
                                         .font(.system(size: 14 * scale)).foregroundStyle(RF.muted)
                                 } else {
                                     AskMarkdown(text: turn.answer, scale: scale)

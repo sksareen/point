@@ -197,7 +197,7 @@ enum AgentControl {
                         "by_dot": AskController.shared.lastDotText ?? NSNull(), "level": AskController.shared.level, "busy": s?.busy ?? false, "source": s?.source ?? "",
                         "chat_id": s?.chatID ?? NSNull(), "memory": AskMemory.report(), "router": Ask.routerOn, "subagents": Ask.subagentsOn,
                         "turns": (s?.turns ?? []).map { ["question": $0.question, "answer": $0.answer, "done": $0.done,
-                                                        "failed": $0.failed ?? NSNull(), "route": $0.route,
+                                                        "failed": $0.failed ?? NSNull(), "status": $0.status, "steps": $0.steps, "route": $0.route,
                                                         "route_seconds": $0.routeSeconds.map { ($0 * 100).rounded() / 100 as Any } ?? NSNull()] as [String: Any] }]
             }
 
@@ -217,6 +217,18 @@ enum AgentControl {
         case "note":
             // What the sticky pad would get for these spoken words, without saving it; nil if they aren't a note.
             return ["ok": true, "note": VoiceCommand.noteBody(a["text"] as? String ?? "") ?? NSNull()]
+
+        case "code_chats":
+            // The list "what's going on" shows; {"open": true} opens the window.
+            if a["open"] as? Bool == true { onMain { CodeChatsController.shared.show() } }
+            let list = CodeChats.list()
+            return ["ok": true, "chats": list.map { ["title": $0.title, "project": $0.project, "state": "\($0.state)",
+                                                     "seconds_ago": Int(-$0.updated.timeIntervalSinceNow), "last": $0.lastLine] }]
+
+        case "reach_out":
+            // {"kind": "morning"|"long_read"|"drift"} starts one now (testing); without it, reports the state.
+            if let k = (a["kind"] as? String).flatMap(Reachout.Kind.init(rawValue:)) { onMain { Reachout.shared.reach(k, force: true) } }
+            return onMain { ["ok": true] .merging(Reachout.shared.status) { a, _ in a } }
 
         case "front_document":
             // What Point would read for a question about this app's front window. Reads nothing.

@@ -762,10 +762,12 @@ struct CompanionDotSettingsSection: View {
     @State private var pulse = CompanionDot.pulse.value
     @State private var follow = CompanionDot.follow.value
     @State private var glow = CompanionDot.glow.value
+    @State private var textSize = CompanionDot.textSize.value
 
     private func load() {
         clock = CompanionDot.clock.value; distance = CompanionDot.distance.value; size = CompanionDot.size.value
         pulse = CompanionDot.pulse.value; follow = CompanionDot.follow.value; glow = CompanionDot.glow.value
+        textSize = CompanionDot.textSize.value
     }
 
     private func clockLabel(_ v: Double) -> String {
@@ -802,6 +804,9 @@ struct CompanionDotSettingsSection: View {
                 row("How closely it follows", $follow, CompanionDot.follow, step: 0.02,
                     label: follow >= 0.9 ? "glued" : follow <= 0.1 ? "floaty" : "\(Int(follow * 100))%")
                 row("Glow", $glow, CompanionDot.glow, step: 0.05, label: "\(Int(glow * 100))%")
+                row("Text size", $textSize, CompanionDot.textSize, step: 1, label: "\(Int(textSize)) pt") {
+                    CompanionDot.shared.say("This is how my words look.", seconds: 3)
+                }
                 LabeledContent("") {
                     Button("Reset to defaults") { CompanionDot.resetFineTune(); load() }
                 }
@@ -872,6 +877,7 @@ struct FocusSettingsSection: View {
     @State private var away = FocusSession.awaySeconds
     @State private var stalled = FocusSession.stalledSeconds
     @State private var offers = Offers.enabled
+    @State private var reachOut = Reachout.enabled
     @State private var offerEvery = Offers.everyMinutes
 
     private func options(_ minutes: [Int], current: Int) -> [Int] {
@@ -892,6 +898,9 @@ struct FocusSettingsSection: View {
                 ForEach(options([2, 3, 5, 8, 10, 15, 20], current: stalled).filter { $0 > 0 }, id: \.self) { Text(title($0)).tag($0) }
             }
             .onChange(of: stalled) { _, new in FocusSession.stalledSeconds = new }
+            Toggle("Let Point start a conversation now and then", isOn: $reachOut)
+                .onChange(of: reachOut) { _, on in Reachout.enabled = on }
+                .help("First thing in the day, after 20 minutes on one PDF, or when you're switching apps a lot. Answer out loud, or ignore it and Point waits longer next time.")
             Toggle("Let the dot suggest a to-do", isOn: $offers)
                 .onChange(of: offers) { _, on in Offers.enabled = on }
             if offers {

@@ -84,7 +84,7 @@ final class Offers {
 
     private func speak(_ offer: OfferRules.Offer) {
         let dot = CompanionDot.shared
-        dot.say(OfferRules.line(for: offer, minutes: Self.tryMinutes) + "  Hold \(TriggerKey.current.symbol), say yes.")
+        dot.say(OfferRules.line(for: offer, minutes: Self.tryMinutes) + "  Hold \(TriggerKey.current.symbol), say yes.", mood: .remind)
         dot.bounce()
     }
 
