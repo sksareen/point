@@ -43,6 +43,13 @@ enum Ask {
         d.set(direction == 0 ? 1 : min(2.2, max(0.7, ((now + 0.1 * Double(direction)) * 10).rounded() / 10)), forKey: textScaleKey)
         NotificationCenter.default.post(name: textScaleChanged, object: nil)
     }
+    /// Let Ask Point search the web and read pages, for things that change or that it doesn't know.
+    /// The search runs through Claude Code (Anthropic's servers). Off by default.
+    static var webOn: Bool {
+        get { UserDefaults.standard.bool(forKey: "askWeb") }
+        set { UserDefaults.standard.set(newValue, forKey: "askWeb") }
+    }
+
     /// Text size for every tab of Point's window (⌘+ / ⌘−).
     static var textScale: Double { UserDefaults.standard.object(forKey: textScaleKey) as? Double ?? 1 }
     static let textScaleChanged = Notification.Name("PointTextScaleChanged")
@@ -97,7 +104,7 @@ enum Ask {
         and say in one short sentence that you will. If they ask you to drop a rule, add \
         ⟦forget: a few words from it⟧. Point saves these and gives them back to you before every question.
 
-        You can change their to-do list when they ask. One line per change, exactly like \
+        \(webOn ? "You can search the web and read pages. Do it for anything current (news, prices, scores, weather, hours, versions) or that you are unsure of, and say where the answer came from in a few words. Skip it for things you know well.\n\n        " : "")You can change their to-do list when they ask. One line per change, exactly like \
         ⟦todo add: the new item⟧, ⟦todo done: words from the item⟧ (ticked), ⟦todo drop: words from it⟧ \
         (crossed out, not doing it), ⟦todo remove: words from it⟧ (deleted), or ⟦todo undo: words from it⟧ \
         (open again). Name an item with enough of its words to pick it out, and say in one short sentence \
@@ -296,7 +303,9 @@ extension Ask {
         } else if picture {
             tools.append("Read")
         }
+        if Ask.webOn { tools.append(contentsOf: ["WebSearch", "WebFetch"]) }
         var args = ["--tools", tools.joined(separator: ",")]
+        if Ask.webOn { args.append(contentsOf: ["--allowedTools", "WebSearch,WebFetch"]) }
         if !memoryFolders.isEmpty || picture {
             args.append(contentsOf: ["--add-dir", Ask.pictures.path] + memoryFolders)
         }

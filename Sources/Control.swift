@@ -247,7 +247,8 @@ enum AgentControl {
             if a["open"] as? Bool == true { onMain { CodeChatsController.shared.show() } }
             let list = CodeChats.list()
             return ["ok": true, "chats": list.map { ["title": $0.title, "project": $0.project, "state": "\($0.state)",
-                                                     "seconds_ago": Int(-$0.updated.timeIntervalSinceNow), "last": $0.lastLine] }]
+                                                     "seconds_ago": Int(-$0.updated.timeIntervalSinceNow), "last": $0.lastLine,
+                                                     "app_id": $0.appID ?? ""] as [String: Any] }]
 
         case "reach_out":
             // {"kind": "morning"|"long_read"|"drift"} starts one now (testing); without it, reports the state.

@@ -13,15 +13,46 @@ struct CodeChat: Identifiable, Equatable {
     let state: State
     let updated: Date
     let lastLine: String
+    var fromDesktop = false   // started in the Claude app, not a terminal
+    var appID: String?        // the Claude app's own id for it ("local_…"), when it has one
+
+    /// Open it in the Claude app: its own chat when the app knows it, otherwise the app's resume
+    /// link, which brings a terminal chat in.
+    func open() {
+        let link = appID.map { "claude://code/continue?session=\($0)" } ?? "claude://resume?session=\(id)"
+        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+    }
 }
 
 enum CodeChats {
     static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects", isDirectory: true)
     static let tailBytes = 400_000
 
+    /// The Claude app's chat records: chat-file id → its "local_…" id. Only the start of each
+    /// record is read, where both ids sit.
+    static func appIDs() -> [String: String] {
+        let root = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Claude/claude-code-sessions", isDirectory: true)
+        guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [:] }
+        let local = try! NSRegularExpression(pattern: #""sessionId"\s*:\s*"(local_[A-Za-z0-9-]+)""#)
+        let cli = try! NSRegularExpression(pattern: #""cliSessionId"\s*:\s*"([0-9a-fA-F-]{36})""#)
+        var out: [String: String] = [:]
+        for case let f as URL in walk where f.lastPathComponent.hasPrefix("local_") && f.pathExtension == "json" {
+            guard let h = try? FileHandle(forReadingFrom: f) else { continue }
+            let head = String(decoding: (try? h.read(upToCount: 4096)) ?? Data(), as: UTF8.self)
+            try? h.close()
+            let r = NSRange(head.startIndex..., in: head)
+            guard let l = local.firstMatch(in: head, range: r), let c = cli.firstMatch(in: head, range: r),
+                  let lr = Range(l.range(at: 1), in: head), let cr = Range(c.range(at: 1), in: head) else { continue }
+            out[String(head[cr])] = String(head[lr])
+        }
+        return out
+    }
+
     /// Chats touched in the last `hours`, working first, then waiting, then idle; newest first in each.
     static func list(hours: Double = 24, now: Date = Date()) -> [CodeChat] {
         let fm = FileManager.default
+        let ids = appIDs()
         guard let dirs = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         var out: [CodeChat] = []
         for dir in dirs where !dir.lastPathComponent.hasSuffix("point-ask") {
@@ -29,7 +60,8 @@ enum CodeChats {
             for f in files where f.pathExtension == "jsonl" {
                 guard let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
                       now.timeIntervalSince(m) < hours * 3600,
-                      let chat = read(f, modified: m, now: now) else { continue }
+                      var chat = read(f, modified: m, now: now) else { continue }
+                chat.appID = ids[chat.id]
                 out.append(chat)
             }
         }
@@ -51,6 +83,7 @@ enum CodeChats {
         var title: String?, cwd: String?, lastLine: String?
         var ended: Bool?          // nil until the last turn-relevant line is seen
         var headless = false
+        var desktop = false
         for raw in lines.reversed() {
             guard raw.hasPrefix("{"), let d = raw.data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
@@ -62,6 +95,7 @@ enum CodeChats {
             }
             if cwd == nil { cwd = o["cwd"] as? String }
             if o["entrypoint"] as? String == "sdk-cli" || o["turnOrigin"] as? String == "sdk" { headless = true }
+            if o["entrypoint"] as? String == "claude-desktop" { desktop = true }
             let msg = o["message"] as? [String: Any]
             switch type {
             case "assistant":
@@ -90,7 +124,7 @@ enum CodeChats {
         else { state = age < 3600 ? .waiting : .idle }
         return CodeChat(id: id, title: (title?.isEmpty == false ? title! : "Untitled chat"),
                         project: project(cwd), state: state, updated: modified,
-                        lastLine: oneLine(lastLine ?? ""))
+                        lastLine: oneLine(lastLine ?? ""), fromDesktop: desktop)
     }
 
     /// "…/coding/point/.claude/worktrees/x" → "point"; otherwise the folder's name.
@@ -209,7 +243,10 @@ struct CodeChatsView: View {
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 6)
                                 .contentShape(Rectangle())
+                                .onTapGesture { chat.open() }
+                                .help("Open this chat in the Claude app")
                                 .contextMenu {
+                                    Button("Open in the Claude app") { chat.open() }
                                     Button("Copy resume command") {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString("claude --resume \(chat.id)", forType: .string)

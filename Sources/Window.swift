@@ -501,6 +501,7 @@ struct SettingsView: View {
     @State private var hubTint = Color(nsColor: StickyNoteController.tint ?? NSColor(srgbRed: 0.2, green: 0.3, blue: 0.55, alpha: 1))
     @State private var hubOpacity = StickyNoteController.opacity
     @State private var askMemory = AskMemory.enabled
+    @State private var askWeb = Ask.webOn
     @State private var micUID = Microphone.chosenUID ?? ""
     @State private var mics = Microphone.inputs()
     @State private var defaultMic = Microphone.defaultName
@@ -600,6 +601,13 @@ struct SettingsView: View {
                         .onChange(of: askMemory) { _, on in AskMemory.enabled = on }
                         .disabled(!askPoint || !voiceCommands || Agents.claudeBinary == nil)
                     Text("Ask Point “what did we decide about…” or “how did I fix…”. Point reads Claude Code's memory notes and chat history on this Mac, keeps a trimmed text copy in its cache, and sends Claude the memory index with a question that needs it, plus the past chats Claude looks up. Turning this off deletes the copy.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Let Ask Point search the web", isOn: $askWeb)
+                        .onChange(of: askWeb) { _, on in Ask.webOn = on }
+                        .disabled(!askPoint)
+                    Text("For anything current, or that Claude doesn't know. The searches go through Claude Code, like the questions do.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 LabeledContent("Welcome walkthrough") {
