@@ -114,6 +114,8 @@ enum CodeChats {
 final class CodeChatsModel: ObservableObject {
     @Published var chats: [CodeChat] = []
     @Published var loaded = false
+    /// The timer or focus session running now, as one line; empty when nothing runs.
+    @Published var now = ""
     private var timer: Timer?
 
     func start() {
@@ -124,6 +126,11 @@ final class CodeChatsModel: ObservableObject {
     func stop() { timer?.invalidate(); timer = nil }
 
     private func reload() {
+        let c = Countdown.shared
+        let line = !c.running ? "" : FocusSession.shared.active
+            ? "Focusing: \(c.label ?? "this") · \(c.displayText) left"
+            : c.isStopwatch ? "Stopwatch · \(c.displayText)" : "\(c.label.map { "\($0) · " } ?? "Timer · ")\(c.displayText) left"
+        if line != now { now = line }
         DispatchQueue.global(qos: .userInitiated).async {
             let list = CodeChats.list()
             DispatchQueue.main.async {
@@ -168,7 +175,7 @@ struct CodeChatsView: View {
                 let n = model.chats.filter { $0.state == .waiting }.count
                 Text("\(w) working · \(n) waiting").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+            .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
             Divider()
             if model.loaded && model.chats.isEmpty {
                 Text("No Claude Code chats in the last day.").foregroundStyle(.secondary).padding(14)
@@ -218,41 +225,36 @@ struct CodeChatsView: View {
                 .padding(.bottom, 10)
             }
         }
-        .frame(minWidth: 360, idealWidth: 420, minHeight: 200, idealHeight: 460)
     }
 }
 
-final class CodeChatsController: NSObject, NSWindowDelegate {
-    static let shared = CodeChatsController()
-    private var panel: NSPanel?
-    private let model = CodeChatsModel()
-    var isOpen: Bool { panel?.isVisible ?? false }
+/// The Status tab: a running timer or focus session, then the chats.
+struct StatusView: View {
+    @ObservedObject var model: CodeChatsModel
 
-    func show() {
-        if panel == nil {
-            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 460),
-                            styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-            p.title = "What's going on"
-            p.isFloatingPanel = true
-            p.level = .floating
-            p.hidesOnDeactivate = false
-            p.isReleasedWhenClosed = false
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            p.contentView = NSHostingView(rootView: CodeChatsView(model: model))
-            p.delegate = self
-            p.setFrameAutosaveName("PointCodeChats")
-            if p.frame.origin == .zero, let screen = NSScreen.main?.visibleFrame {
-                p.setFrameOrigin(NSPoint(x: screen.maxX - 440, y: screen.maxY - 480))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !model.now.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "timer").foregroundStyle(.orange)
+                    Text(model.now).font(.body.weight(.medium)).monospacedDigit()
+                }
+                .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 8)
+                Divider()
             }
-            panel = p
+            CodeChatsView(model: model)
         }
-        model.start()
-        panel?.orderFrontRegardless()
+        .preferredColorScheme(.dark)
     }
+}
 
-    func close() { panel?.close() }
+/// "What's going on": the Status tab of Point's window.
+final class CodeChatsController {
+    static let shared = CodeChatsController()
+    let model = CodeChatsModel()
+    var isOpen: Bool { StickyNoteController.shared.isVisible && StickyNoteController.shared.tab == .status }
+
+    func show() { StickyNoteController.shared.show(.status) }
+    func close() { if isOpen { StickyNoteController.shared.hide() } }
     func toggle() { isOpen ? close() : show() }
-
-    func windowWillClose(_ notification: Notification) { model.stop() }
 }

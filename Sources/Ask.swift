@@ -622,12 +622,14 @@ private final class AskPanel: NSPanel {
 
 final class AskController: NSObject, NSWindowDelegate {
     static let shared = AskController()
-    private var panel: NSPanel?
+    private var hub: StickyNoteController { .shared }
     private(set) var session: AskSession?
 
-    var isOpen: Bool { panel?.isVisible == true && session != nil }
-    /// The answer window is the window you're in: whatever you say next is a follow-up.
-    var isKey: Bool { panel?.isKeyWindow == true }
+    /// Point's window is open on the conversation.
+    var onChat: Bool { hub.isVisible && hub.tab == .chat }
+    var isOpen: Bool { onChat && session != nil }
+    /// Point's window is the window you're in, on the conversation: whatever you say next is for it.
+    var isKey: Bool { hub.isKey && hub.tab == .chat }
 
     // With the window closed, a question is answered by the dot: "Thinking…", then the answer
     // beside the pointer if it's short. If it grows long, or comes with headings or a list, the
@@ -670,7 +672,6 @@ final class AskController: NSObject, NSWindowDelegate {
                 self.byDot = false
                 dot.unsay()
                 self.show(s)
-                self.panel?.orderFrontRegardless()
             } else if !last.done, last.answer.isEmpty, !last.status.isEmpty, last.status != self.dotStatus {
                 self.dotStatus = last.status
                 dot.say(last.status, seconds: 180)
@@ -724,7 +725,7 @@ final class AskController: NSObject, NSWindowDelegate {
         lastDotText = line
         dotUntil = Date().addingTimeInterval(Reachout.replySeconds + 60)
         replyUntil = Date().addingTimeInterval(Reachout.replySeconds)
-        if isOpen { show(s); panel?.orderFrontRegardless() } else { CompanionDot.shared.say(line, seconds: 45, mood: .attention) }
+        if onChat { show(s) } else { CompanionDot.shared.say(line, seconds: 45, mood: .attention) }
     }
 
     /// Ask about `app`'s front window. A question about the app the open conversation is already
@@ -759,9 +760,8 @@ final class AskController: NSObject, NSWindowDelegate {
 
     /// The window shows it if it's open; otherwise the dot does, until it gets long.
     private func presented() {
-        applyFloat()
-        if isOpen {
-            panel?.orderFrontRegardless()
+        if onChat, let session {
+            show(session)
         } else {
             byDot = true
             lastDotText = nil
@@ -770,82 +770,63 @@ final class AskController: NSObject, NSWindowDelegate {
         }
     }
 
-    func applyFloat() {
-        panel?.isFloatingPanel = Ask.floats
-        panel?.level = Ask.floats ? .floating : .normal
-    }
-    var level: Int { panel?.level.rawValue ?? -1 }
+    func applyFloat() { hub.applyFloat() }
+    var level: Int { hub.isVisible ? (Ask.floats ? NSWindow.Level.floating.rawValue : 0) : -1 }
 
-    /// A picture of the answer window, for checking it without a person looking.
-    func snapshot(to path: String) -> Bool {
-        guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        return (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
-    }
+    /// A picture of Point's window, for checking it without a person looking.
+    func snapshot(to path: String) -> Bool { hub.snapshot(to: path) }
 
     /// Esc after asking by voice: the question comes back out, and the window goes if it was the first.
     func retractLast() {
         let empty = session?.retract() == true
         if byDot { byDot = false; CompanionDot.shared.unsay() }
         guard empty else { return }
-        if let panel { panel.close() } else { endConversation() }
+        endConversation()
     }
 
-    private func endConversation() {
+    /// End it: the next question starts fresh. "New conversation" in the window.
+    func endConversation() {
         session?.end()
         session = nil
         watching = nil
         byDot = false
         dotUntil = nil
+        hub.setChat(chatView())
     }
 
+    /// What the Chat tab shows: the conversation, or a field to start one.
+    func chatView() -> AnyView {
+        if let session {
+            return AnyView(AskView(session: session, close: { StickyNoteController.shared.hide() },
+                                   restart: { [weak self] in self?.endConversation() }))
+        }
+        return AnyView(AskStartView())
+    }
+
+    /// Into Point's window, on the Chat tab, without taking the keyboard from what you're in.
     private func show(_ s: AskSession) {
-        let host = NSHostingController(rootView: AskView(session: s, close: { [weak self] in self?.panel?.close() }))
-        if let panel { panel.contentViewController = host; applyFloat(); return }
-        // Beside your work, not over it, and it doesn't take the keyboard until you click in it.
-        let p = AskPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
-                         styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
-                         backing: .buffered, defer: false)
-        p.contentViewController = host
-        p.title = "Ask Point"
-        p.titlebarAppearsTransparent = true
-        p.titleVisibility = .hidden
-        p.isFloatingPanel = Ask.floats
-        p.level = Ask.floats ? .floating : .normal
-        p.hidesOnDeactivate = false
-        p.becomesKeyOnlyIfNeeded = true
-        p.isMovableByWindowBackground = true
-        p.isReleasedWhenClosed = false
-        p.backgroundColor = NSColor(RF.bg)
-        p.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
-        p.minSize = NSSize(width: 340, height: 300)
-        p.delegate = self
-        p.setContentSize(NSSize(width: 440, height: 600))
-        let screen = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        p.setFrameOrigin(NSPoint(x: screen.maxX - 440 - 20, y: screen.maxY - 600 - 20))
-        panel = p
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        endConversation()
-        panel = nil
+        hub.setChat(chatView())
+        if !onChat { hub.show(.chat, activate: hub.isKey) }
     }
 }
 
 struct AskView: View {
     @ObservedObject var session: AskSession
     let close: () -> Void
+    var restart: () -> Void = {}
     @State private var typed = ""
+    @FocusState private var fieldFocused: Bool
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Ask Point").font(.system(size: 13, weight: .heavy)).foregroundStyle(RF.ink)
+            HStack(spacing: 8) {
                 Text(session.source).font(.system(size: 12)).foregroundStyle(RF.muted).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("New") { restart() }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(RF.muted).help("Start a new conversation")
             }
-            .padding(.init(top: 30, leading: 20, bottom: 12, trailing: 20))
+            .padding(.init(top: 2, leading: 20, bottom: 10, trailing: 16))
 
             // A new question goes to the top of the window and stays there: the answer fills in
             // below it while you read from the start, and nothing moves under your eyes.
@@ -890,6 +871,7 @@ struct AskView: View {
                     .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(RF.ink)
                     .padding(.horizontal, 12).frame(height: 34)
                     .background(RoundedRectangle(cornerRadius: 10).fill(RF.raised))
+                    .focused($fieldFocused)
                     .onSubmit { session.ask(typed); typed = "" }
                 if session.busy {
                     Button("Stop") { session.stop() }.buttonStyle(AskSmall())
@@ -903,8 +885,38 @@ struct AskView: View {
             .padding(.init(top: 10, leading: 16, bottom: 16, trailing: 16))
         }
         .foregroundStyle(RF.ink)
-        .background(RF.bg)
         .preferredColorScheme(.dark)
+        .onAppear { fieldFocused = true }
+    }
+}
+
+/// The Chat tab with no conversation yet: one field. Holding the key and talking works too.
+struct AskStartView: View {
+    @State private var typed = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Spacer()
+            Text("Ask anything.").font(.system(size: 20, weight: .semibold)).foregroundStyle(RF.ink)
+            Text("Type it, or hold \(TriggerKey.current.symbol) and say it. ⇧⇥ for your list, notes, and what's going on.")
+                .font(.system(size: 12)).foregroundStyle(RF.muted)
+            Spacer()
+            TextField("Ask Point", text: $typed)
+                .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(RF.ink)
+                .padding(.horizontal, 12).frame(height: 34)
+                .background(RoundedRectangle(cornerRadius: 10).fill(RF.raised))
+                .focused($fieldFocused)
+                .onSubmit {
+                    let q = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !q.isEmpty else { return }
+                    typed = ""
+                    AskController.shared.ask(q, about: NSRunningApplication.current)
+                }
+        }
+        .padding(.init(top: 4, leading: 20, bottom: 16, trailing: 16))
+        .preferredColorScheme(.dark)
+        .onAppear { fieldFocused = true }
     }
 }
 

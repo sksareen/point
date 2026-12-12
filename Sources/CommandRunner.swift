@@ -80,8 +80,9 @@ enum VoiceCommands {
         guard Ask.available else { return false }
         let window = AskController.shared
         let own = target?.bundleIdentifier == Bundle.main.bundleIdentifier
-        let followUp: VoiceCommand.FollowUp = window.awaitingReply ? .reply : !window.isLive ? .none
-            : (own && window.isKey) ? .inAnswerWindow
+        // In Point's window on the conversation, anything said is for it, even the first question.
+        let followUp: VoiceCommand.FollowUp = window.awaitingReply ? .reply : (own && window.isKey) ? .inAnswerWindow
+            : !window.isLive ? .none
             : (target?.bundleIdentifier != nil && target?.bundleIdentifier == window.session?.bundleID) ? .atItsSource : .none
         guard let question = VoiceCommand.question(text, pdfInFront: { FrontDocument.showsPDF(target) }, followUp: followUp)
         else { return false }

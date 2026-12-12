@@ -534,12 +534,12 @@ struct SettingsView: View {
                     ForEach(MarkStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .onChange(of: markStyle) { _, new in MarkStyle.current = new }
-                Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for the sticky pad.")
+                Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: chat, list, notes, and what’s going on (⇧⇥ to switch).")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("General") {
-                Toggle("Answer window floats above other windows", isOn: $askFloat)
+                Toggle("Point’s window floats above other windows", isOn: $askFloat)
                     .onChange(of: askFloat) { _, on in Ask.floats = on }
                     .disabled(!askPoint)
                 Toggle("Launch at login", isOn: $launchAtLogin)

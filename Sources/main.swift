@@ -2,7 +2,7 @@
 //
 //   hold trigger + talk              → dictation, pasted at your text cursor
 //   hold trigger + talk + draw loop  → + path to a screenshot with your loop on it
-//   double-tap trigger (or ⌃⇧N)      → toggle a persistent sticky pad
+//   double-tap trigger (or ⌃⇧N)      → Point's window: chat, list, notes, status
 // The trigger defaults to Left ⌃ and can be changed from the menu (TriggerKey.swift).
 //
 // Install: ./install.sh   (builds, signs, copies to /Applications, launches)
@@ -339,7 +339,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
             item.indentationLevel = 1
         }
         m.addItem(.separator())
-        _ = add("Answer window floats above other windows", "float", #selector(toggleAskFloat))
+        _ = add("Point’s window floats above other windows", "float", #selector(toggleAskFloat))
         _ = add("Let Point start a conversation now and then", "reach", #selector(toggleReachOut))
         _ = add("Let the dot suggest a to-do", "offers", #selector(toggleOffers))
         m.addItem(.separator())
@@ -441,7 +441,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     private func refreshTriggerLabels() {
         let key = TriggerKey.current
         howItem.title = "Hold \(key.symbol): talk → dictate · \(MarkStyle.current == .loop ? "draw" : "drag") → + screenshot"
-        stickyItem.title = "Sticky pad  (double-tap \(key.symbol) · ⌃⇧N)"
+        stickyItem.title = "Point window  (double-tap \(key.symbol) · ⌃⇧N)"
     }
 
     // Global key monitoring needs Accessibility. Prompt once, then poll until granted.

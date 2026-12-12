@@ -1,7 +1,7 @@
 // The Right Option gesture.
 //   hold + talk            → dictation pasted at the text cursor (and left on the clipboard)
 //   hold + talk + draw loop → transcript + path to a full-screen PNG with your loop drawn on it
-//   double-tap             → toggle the sticky pad (Sticky.swift)
+//   double-tap             → toggle Point's window (Sticky.swift)
 
 import Cocoa
 import AVFoundation

@@ -4,6 +4,7 @@
 // delete it. Max 1440 chars. With the pad open, hold the trigger key to dictate into it.
 
 import Cocoa
+import SwiftUI
 
 let STICKY_FILE = POINT_DIR.appendingPathComponent("sticky.txt")
 /// A read-only list another tool keeps up to date (e.g. a notebook mirror), shown on the pad's List tab.
@@ -34,64 +35,110 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private var addField: NSTextField!
     private var listTimer: Timer?
     private var listStamp: Date?
-    private static let tabKey = "stickyTab"
-    private var showingList: Bool { tabs?.selectedSegment == 1 }
+    /// Point's one window: the conversation, the to-do list, the note, and what's going on.
+    /// ⇧⇥ goes to the next one.
+    enum Tab: Int, CaseIterable { case chat, list, note, status }
+    private var chatHost: NSHostingView<AnyView>!
+    private var statusHost: NSHostingView<AnyView>!
+    private(set) var tab: Tab = .chat
+    private var showingList: Bool { tab == .list }
 
     var isVisible: Bool { panel?.isVisible == true }
+    var isKey: Bool { panel?.isKeyWindow == true }
 
-    func toggle() { isVisible ? hide() : show() }
+    /// Double-tap: open on the conversation, or put the window away.
+    func toggle() { isVisible ? hide() : show(.chat) }
 
-    func show() {
+    func show() { show(tab) }
+
+    /// `activate` false: comes forward without taking the keyboard (an answer arriving while you work).
+    func show(_ t: Tab, activate: Bool = true) {
         if panel == nil { build() }
-        let front = NSWorkspace.shared.frontmostApplication
-        if front?.bundleIdentifier != Bundle.main.bundleIdentifier { returnTo = front }
-
+        if activate {
+            let front = NSWorkspace.shared.frontmostApplication
+            if front?.bundleIdentifier != Bundle.main.bundleIdentifier { returnTo = front }
+        }
         textView.string = load()
         restyleDone()
         updateCounter()
-        tabs.isHidden = !FileManager.default.fileExists(atPath: LIST_FILE.path)
-        if tabs.isHidden { tabs.selectedSegment = 0 }
+        tab = t
+        tabs.selectedSegment = t.rawValue
         applyTab()
+        applyFloat()
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+            panel?.makeKeyAndOrderFront(nil)
+            focusTab()
+        } else {
+            panel?.orderFrontRegardless()
+        }
+    }
 
-        NSApp.activate(ignoringOtherApps: true)
-        panel?.makeKeyAndOrderFront(nil)
-        if !showingList {
+    func applyFloat() { panel?.level = Ask.floats ? .floating : .normal }
+
+    /// The conversation tab's content (AskController decides what it shows).
+    func setChat(_ view: AnyView) {
+        if panel == nil { build() }
+        chatHost.rootView = view
+    }
+
+    func snapshot(to path: String) -> Bool {
+        guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
+    }
+
+    private func focusTab() {
+        switch tab {
+        case .note:
             panel?.makeFirstResponder(textView)
             textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        case .list: panel?.makeFirstResponder(addField)
+        case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
+        case .status: panel?.makeFirstResponder(nil)
         }
     }
 
     // ─── List tab ────────────────────────────────────────────────────────────
 
-    /// ⇧⇥ flips between the note and the list (when there is a list).
+    func nextTab() { switchTab() }
+
+    /// ⇧⇥: the next tab, round and round.
     private func switchTab() {
-        guard !tabs.isHidden else { return }
-        tabs.selectedSegment = showingList ? 0 : 1
-        tabChanged()
+        tab = Tab(rawValue: (tab.rawValue + 1) % Tab.allCases.count) ?? .chat
+        tabs.selectedSegment = tab.rawValue
+        applyTab()
+        focusTab()
     }
 
     @objc private func tabChanged() {
-        UserDefaults.standard.set(tabs.selectedSegment, forKey: Self.tabKey)
+        tab = Tab(rawValue: tabs.selectedSegment) ?? .chat
         applyTab()
-        if !showingList { panel?.makeFirstResponder(textView) }
+        focusTab()
     }
 
     private func applyTab() {
-        let list = showingList
+        let list = tab == .list
         planButton?.isHidden = !list
         addField?.isHidden = !list
-        noteScroll.isHidden = list
+        noteScroll.isHidden = tab != .note
         listScroll.isHidden = !list
-        if list { counter.isHidden = true } else { updateCounter() }
+        chatHost.isHidden = tab != .chat
+        statusHost.isHidden = tab != .status
+        hint.isHidden = tab == .chat || tab == .status
+        if tab == .note { updateCounter() } else { counter.isHidden = true }
         listTimer?.invalidate()
         listTimer = nil
-        if list {
+        if tab == .status { CodeChatsController.shared.model.start() } else { CodeChatsController.shared.model.stop() }
+        if tab == .chat { chatHost.rootView = AskController.shared.chatView() }
+        switch tab {
+        case .list:
             hint.stringValue = Self.listHint
             reloadList(force: true)
             // Cheap check of the file's date while the list is on screen, so updates show up live.
             listTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.reloadList(force: false) }
-        } else {
-            hint.stringValue = tabs.isHidden ? "⌘L done · esc to hide · double-tap \(TriggerKey.current.symbol)" : "⌘L done · ⇧⇥ list · esc to hide"
+        case .note: hint.stringValue = "⌘L done · ⇧⇥ next · esc to hide"
+        case .status, .chat: break
         }
     }
 
@@ -143,12 +190,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     }
 
     /// Open the pad on its List tab, freshly read (after Plan today rewrites the file).
-    func showList() {
-        show()
-        guard !tabs.isHidden else { return }
-        tabs.selectedSegment = 1
-        tabChanged()
-    }
+    func showList() { show(.list) }
 
     /// list.md as last drawn. Clicks and menus carry line numbers from this text.
     private var listShown = ""
@@ -449,6 +491,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         panel.orderOut(nil)
         listTimer?.invalidate()
         listTimer = nil
+        CodeChatsController.shared.model.stop()
         returnTo?.activate()
         returnTo = nil
     }
@@ -522,7 +565,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
         let p = StickyPanel(contentRect: NSRect(origin: origin, size: size),
                             styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
-        p.level = .floating
+        p.level = Ask.floats ? .floating : .normal
+        p.appearance = NSAppearance(named: .darkAqua)   // the conversation is drawn for dark
         p.minSize = minSize
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -559,10 +603,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         dot.layer?.cornerRadius = 3
         bg.addSubview(dot)
 
-        let title = NSTextField(labelWithString: "STICKY")
+        let title = NSTextField(labelWithString: "POINT")
         title.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
         title.textColor = .tertiaryLabelColor
-        title.attributedStringValue = NSAttributedString(string: "STICKY", attributes: [.kern: 1.2, .font: title.font!, .foregroundColor: NSColor.tertiaryLabelColor])
+        title.attributedStringValue = NSAttributedString(string: "POINT", attributes: [.kern: 1.2, .font: title.font!, .foregroundColor: NSColor.tertiaryLabelColor])
         title.frame = NSRect(x: 30, y: size.height - 28, width: 200, height: 14)
         title.autoresizingMask = [.minYMargin]
         bg.addSubview(title)
@@ -641,11 +685,24 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                                   width: scroll.frame.width, height: scroll.frame.height - 30)
         listView = lv
 
-        let tabs = NSSegmentedControl(labels: ["Note", "List"], trackingMode: .selectOne,
+        // The conversation and what's going on: SwiftUI, filling the window under the tabs.
+        func host() -> NSHostingView<AnyView> {
+            let h = NSHostingView(rootView: AnyView(EmptyView()))
+            h.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height - 38)
+            h.autoresizingMask = [.width, .height]
+            h.isHidden = true
+            bg.addSubview(h)
+            return h
+        }
+        chatHost = host()
+        statusHost = host()
+        statusHost.rootView = AnyView(StatusView(model: CodeChatsController.shared.model))
+
+        let tabs = NSSegmentedControl(labels: ["Chat", "List", "Notes", "Status"], trackingMode: .selectOne,
                                       target: self, action: #selector(tabChanged))
         tabs.controlSize = .mini
         tabs.font = NSFont.systemFont(ofSize: 10)
-        tabs.selectedSegment = UserDefaults.standard.integer(forKey: Self.tabKey) == 1 ? 1 : 0
+        tabs.selectedSegment = tab.rawValue
         tabs.sizeToFit()
         tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - 14, y: size.height - 30)
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
@@ -913,6 +970,13 @@ final class StickyPanel: NSPanel {
         else { return super.performKeyEquivalent(with: event) }
         let shift = flags.contains(.shift)
         if key == "l" && !shift { onToggleDone?(); return true }
+        switch key {   // text size of the conversation
+        case "=", "+": Ask.stepTextScale(1); return true
+        case "-", "_": Ask.stepTextScale(-1); return true
+        case "0": Ask.stepTextScale(0); return true
+        case "w": onEscape?(); return true
+        default: break
+        }
         if key == "n" && !shift, onNew?() == true { return true }
         let action: Selector?
         switch key {

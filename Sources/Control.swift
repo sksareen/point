@@ -218,6 +218,20 @@ enum AgentControl {
             // What the sticky pad would get for these spoken words, without saving it; nil if they aren't a note.
             return ["ok": true, "note": VoiceCommand.noteBody(a["text"] as? String ?? "") ?? NSNull()]
 
+        case "hub":
+            // Point's window. {"tab": "chat|list|note|status"} opens it there; {"next": true} is ⇧⇥;
+            // {"snapshot": path} saves a picture; {"hide": true} puts it away.
+            return onMain { () -> [String: Any] in
+                let hub = StickyNoteController.shared
+                let tabs: [String: StickyNoteController.Tab] = ["chat": .chat, "list": .list, "note": .note, "status": .status]
+                if let t = (a["tab"] as? String).flatMap({ tabs[$0] }) { hub.show(t) }
+                if a["next"] as? Bool == true { hub.nextTab() }
+                if a["hide"] as? Bool == true { hub.hide() }
+                var out: [String: Any] = ["ok": true, "open": hub.isVisible, "tab": "\(hub.tab)"]
+                if let path = a["snapshot"] as? String { out["saved"] = hub.snapshot(to: path) }
+                return out
+            }
+
         case "code_chats":
             // The list "what's going on" shows; {"open": true} opens the window.
             if a["open"] as? Bool == true { onMain { CodeChatsController.shared.show() } }
