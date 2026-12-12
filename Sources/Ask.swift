@@ -50,6 +50,25 @@ enum Ask {
         set { UserDefaults.standard.set(newValue, forKey: "askWeb") }
     }
 
+    /// How to get live facts. Search results are often stale pages, so things with a live source
+    /// (weather) go straight to it.
+    static var webGuide: String {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE d MMMM yyyy, h:mm a zzz"
+        return """
+        It is now \(f.string(from: Date())). You can search the web and read pages: do it for anything \
+        current (news, prices, scores, hours, versions) or that you are unsure of, and say where the answer \
+        came from in a few words. Skip it for things you know well.
+        For weather, don't search: search results are stale. Read the live forecast with WebFetch from \
+        https://api.open-meteo.com/v1/forecast?latitude=LAT&longitude=LON&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=2 \
+        using their city (from their notes, or ask; get coordinates from \
+        https://geocoding-api.open-meteo.com/v1/search?name=CITY&count=1 if you don't know them). \
+        Answer in one or two plain sentences: now, and the rest of today.
+
+        
+        """
+    }
+
     /// Text size for every tab of Point's window (⌘+ / ⌘−).
     static var textScale: Double { UserDefaults.standard.object(forKey: textScaleKey) as? Double ?? 1 }
     static let textScaleChanged = Notification.Name("PointTextScaleChanged")
@@ -104,7 +123,7 @@ enum Ask {
         and say in one short sentence that you will. If they ask you to drop a rule, add \
         ⟦forget: a few words from it⟧. Point saves these and gives them back to you before every question.
 
-        \(webOn ? "You can search the web and read pages. Do it for anything current (news, prices, scores, weather, hours, versions) or that you are unsure of, and say where the answer came from in a few words. Skip it for things you know well.\n\n        " : "")You can change their to-do list when they ask. One line per change, exactly like \
+        \(webOn ? Ask.webGuide : "")You can change their to-do list when they ask. One line per change, exactly like \
         ⟦todo add: the new item⟧, ⟦todo done: words from the item⟧ (ticked), ⟦todo drop: words from it⟧ \
         (crossed out, not doing it), ⟦todo remove: words from it⟧ (deleted), or ⟦todo undo: words from it⟧ \
         (open again). Name an item with enough of its words to pick it out, and say in one short sentence \
