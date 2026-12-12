@@ -97,3 +97,74 @@ enum ListPlan {
         }
     }
 }
+
+/// Changes to list.md asked for in conversation: tick, cross out or delete an item named in words,
+/// or add new ones to today. Text in, text out, so it can be tested on its own.
+enum ListEdit {
+    enum Kind: String { case add, done, drop, remove, undo }
+    struct Change: Equatable { let kind: Kind; let item: String }
+
+    /// The line of the item `words` names: the same text, else one containing it, else one with all
+    /// its words. Ticked items count only for `undo`; nil if none fits or two fit equally.
+    static func find(_ words: String, in lines: [String], kind: Kind) -> Int? {
+        let want = norm(words)
+        guard !want.isEmpty else { return nil }
+        var items: [(Int, String)] = []
+        for (i, line) in lines.enumerated() {
+            let l = line.trimmingCharacters(in: .whitespaces)
+            let isOpen = l.hasPrefix("- [ ] ")
+            let isClosed = l.hasPrefix("- [x] ") || l.hasPrefix("- [X] ") || l.hasPrefix("- [-] ")
+            guard isOpen || (isClosed && (kind == .undo || kind == .remove)) else { continue }
+            items.append((i, norm(String(l.dropFirst(6)))))
+        }
+        let tiers: [((String) -> Bool)] = [
+            { $0 == want },
+            { $0.contains(want) || want.contains($0) },
+            { item in want.split(separator: " ").allSatisfy { item.contains($0) } },
+        ]
+        for test in tiers {
+            let hits = items.filter { test($0.1) }
+            if hits.count == 1 { return hits[0].0 }
+            if hits.count > 1 { return nil }
+        }
+        return nil
+    }
+
+    static func norm(_ s: String) -> String {
+        s.lowercased().replacingOccurrences(of: #"[^a-z0-9 ]+"#, with: " ", options: .regularExpression)
+            .split(separator: " ").joined(separator: " ")
+    }
+
+    /// The new text, and the changes that named nothing on the list.
+    static func apply(_ changes: [Change], to text: String, today: String) -> (String, [Change]) {
+        var lines = text.components(separatedBy: "\n")
+        var missed: [Change] = []
+        var adds: [String] = []
+        for c in changes {
+            if c.kind == .add { adds.append(c.item); continue }
+            guard let i = find(c.item, in: lines, kind: c.kind),
+                  let r = lines[i].range(of: #"^\s*- \[[ xX-]\] "#, options: .regularExpression) else { missed.append(c); continue }
+            switch c.kind {
+            case .done: lines[i] = lines[i].replacingCharacters(in: r, with: "- [x] ")
+            case .drop: lines[i] = lines[i].replacingCharacters(in: r, with: "- [-] ")
+            case .undo: lines[i] = lines[i].replacingCharacters(in: r, with: "- [ ] ")
+            case .remove: lines.remove(at: i)
+            case .add: break
+            }
+        }
+        var out = lines.joined(separator: "\n")
+        if !adds.isEmpty { out = ListPlan.build(out, today: today, carry: [], new: adds) }
+        return (out, missed)
+    }
+
+    /// ⟦todo add: …⟧, ⟦todo done: …⟧, ⟦todo drop: …⟧, ⟦todo remove: …⟧, ⟦todo undo: …⟧ in an answer.
+    static func directives(_ answer: String) -> [Change] {
+        guard answer.contains("⟦") else { return [] }
+        let re = try! NSRegularExpression(pattern: #"⟦\s*todo\s+(add|done|drop|remove|undo)\s*:\s*([^⟧]+?)\s*⟧"#, options: .caseInsensitive)
+        let ns = answer as NSString
+        return re.matches(in: answer, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            guard let k = Kind(rawValue: ns.substring(with: m.range(at: 1)).lowercased()) else { return nil }
+            return Change(kind: k, item: ns.substring(with: m.range(at: 2)))
+        }
+    }
+}

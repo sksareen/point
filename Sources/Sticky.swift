@@ -45,6 +45,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     var isVisible: Bool { panel?.isVisible == true }
     var isKey: Bool { panel?.isKeyWindow == true }
+    var frame: NSRect { panel?.frame ?? .zero }
 
     /// Double-tap: open on the conversation, or put the window away.
     func toggle() { isVisible ? hide() : show(.chat) }
@@ -65,6 +66,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         tabs.selectedSegment = t.rawValue
         applyTab()
         applyFloat()
+        applyLook()
+        let wasVisible = isVisible && !hiding
+        hiding = false
         if activate {
             NSApp.activate(ignoringOtherApps: true)
             panel?.makeKeyAndOrderFront(nil)
@@ -72,9 +76,78 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         } else {
             panel?.orderFrontRegardless()
         }
+        if Self.docked && !wasVisible { slideIn() }
     }
 
     func applyFloat() { panel?.level = Ask.floats ? .floating : .normal }
+
+    // ─── Look and place ──────────────────────────────────────────────────────
+
+    static let changed = Notification.Name("PointWindowLookChanged")
+    private static let opacityKey = "hubOpacity", tintKey = "hubTint", dockKey = "hubDock"
+
+    /// How see-through the whole window is: 0.4 … 1.
+    static var opacity: Double {
+        get { UserDefaults.standard.object(forKey: opacityKey) == nil ? 1 : min(max(UserDefaults.standard.double(forKey: opacityKey), 0.4), 1) }
+        set { UserDefaults.standard.set(newValue, forKey: opacityKey); shared.applyLook() }
+    }
+    /// A colour washed over the frosted glass; nil keeps the plain glass.
+    static var tint: NSColor? {
+        get {
+            let parts = (UserDefaults.standard.string(forKey: tintKey) ?? "").split(separator: ",").compactMap { Double($0) }
+            return parts.count == 3 ? NSColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: 1) : nil
+        }
+        set {
+            if let c = newValue?.usingColorSpace(.sRGB) {
+                UserDefaults.standard.set("\(c.redComponent),\(c.greenComponent),\(c.blueComponent)", forKey: tintKey)
+            } else { UserDefaults.standard.removeObject(forKey: tintKey) }
+            shared.applyLook()
+        }
+    }
+    /// Slide in from the right edge of the screen, full height, instead of floating where you left it.
+    static var docked: Bool {
+        get { UserDefaults.standard.bool(forKey: dockKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: dockKey)
+            if shared.isVisible { shared.panel?.orderOut(nil); shared.show(shared.tab, activate: shared.isKey) }
+        }
+    }
+
+    private var tintView: NSView?
+    private var hiding = false
+
+    func applyLook() {
+        guard let panel else { return }
+        panel.alphaValue = CGFloat(Self.opacity)
+        if let c = Self.tint {
+            tintView?.layer?.backgroundColor = c.withAlphaComponent(0.55).cgColor
+            tintView?.isHidden = false
+        } else {
+            tintView?.isHidden = true
+        }
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
+
+    /// Where the docked window sits: the right edge of the screen the pointer is on.
+    private func dockFrame() -> NSRect {
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+        let w = min(max(panel?.frame.width ?? 420, 340), vf.width / 2)
+        return NSRect(x: vf.maxX - w - 8, y: vf.minY + 8, width: w, height: vf.height - 16)
+    }
+
+    private func slideIn() {
+        guard let panel else { return }
+        let to = dockFrame()
+        var from = to
+        from.origin.x = to.maxX + 20
+        panel.setFrame(from, display: false)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(to, display: true)
+        }
+    }
 
     /// The conversation tab's content (AskController decides what it shows).
     func setChat(_ view: AnyView) {
@@ -189,6 +262,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         reloadList(force: true)
     }
 
+    /// The list file changed elsewhere (Chat edited it): redraw if it's showing.
+    func listChanged() { if isVisible && tab == .list { reloadList(force: true) } }
+
     /// Open the pad on its List tab, freshly read (after Plan today rewrites the file).
     func showList() { show(.list) }
 
@@ -226,8 +302,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let out = NSMutableAttributedString()
         let today = ListPlan.heading(for: Date())
         var section = ""
-        let body = NSFont.systemFont(ofSize: 14)
-        let head = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        let z = CGFloat(Ask.textScale)
+        let body = NSFont.systemFont(ofSize: 14 * z)
+        let head = NSFont.systemFont(ofSize: 10.5 * z, weight: .semibold)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
         let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
         let heading = { (name: String) -> NSAttributedString in
@@ -486,9 +563,24 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     func hide() {
         guard let panel, panel.isVisible else { return }
         save()
-        UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
-        UserDefaults.standard.set(NSStringFromSize(panel.frame.size), forKey: Self.sizeKey)
-        panel.orderOut(nil)
+        if Self.docked {
+            hiding = true
+            var out = panel.frame
+            out.origin.x = out.maxX + 20
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                panel.animator().setFrame(out, display: true)
+            }, completionHandler: { [weak self] in
+                guard let self, self.hiding else { return }   // shown again meanwhile
+                self.hiding = false
+                self.panel?.orderOut(nil)
+            })
+        } else {
+            UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
+            UserDefaults.standard.set(NSStringFromSize(panel.frame.size), forKey: Self.sizeKey)
+            panel.orderOut(nil)
+        }
         listTimer?.invalidate()
         listTimer = nil
         CodeChatsController.shared.model.stop()
@@ -595,6 +687,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         bg.layer?.cornerRadius = NOTE_RADIUS
         bg.layer?.borderWidth = 0.5
         bg.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        // The chosen colour, washed over the glass (Settings → Point's window).
+        // A view, not a sublayer, so everything added after it draws on top.
+        let wash = NSView(frame: bg.bounds)
+        wash.autoresizingMask = [.width, .height]
+        wash.wantsLayer = true
+        wash.isHidden = true
+        bg.addSubview(wash)
+        tintView = wash
 
         let dot = NSView(frame: NSRect(x: 18, y: size.height - 24, width: 6, height: 6))
         dot.autoresizingMask = [.minYMargin]
@@ -624,7 +724,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         tv.isRichText = false
         tv.allowsUndo = true
         tv.drawsBackground = false
-        tv.font = NSFont.systemFont(ofSize: 14, weight: .regular)
+        tv.font = NSFont.systemFont(ofSize: 14 * CGFloat(Ask.textScale), weight: .regular)
+        NotificationCenter.default.addObserver(forName: Ask.textScaleChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.rescaleText()
+        }
         tv.textColor = .labelColor
         tv.insertionPointColor = NOTE_ACCENT
         tv.selectedTextAttributes = [.backgroundColor: NOTE_ACCENT.withAlphaComponent(0.3)]
@@ -828,6 +931,15 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         restyleDone()
     }
 
+    /// ⌘+ / ⌘−: the note and the list follow the conversation's text size.
+    private func rescaleText() {
+        guard let tv = textView else { return }
+        tv.font = NSFont.systemFont(ofSize: 14 * CGFloat(Ask.textScale), weight: .regular)
+        restyleDone()
+        if tab == .list { reloadList(force: true) }
+        addField?.font = NSFont.systemFont(ofSize: min(15, 13 * CGFloat(Ask.textScale)))   // the field is one fixed height
+    }
+
     /// Strike through and dim done lines; everything else gets the normal style.
     private func restyleDone() {
         guard let tv = textView, let storage = tv.textStorage else { return }
@@ -970,6 +1082,7 @@ final class StickyPanel: NSPanel {
         else { return super.performKeyEquivalent(with: event) }
         let shift = flags.contains(.shift)
         if key == "l" && !shift { onToggleDone?(); return true }
+        if key == "," { PointWindowController.shared.show(.settings); return true }
         switch key {   // text size of the conversation
         case "=", "+": Ask.stepTextScale(1); return true
         case "-", "_": Ask.stepTextScale(-1); return true

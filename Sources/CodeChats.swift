@@ -143,6 +143,7 @@ final class CodeChatsModel: ObservableObject {
 
 struct CodeChatsView: View {
     @ObservedObject var model: CodeChatsModel
+    @AppStorage(Ask.textScaleKey) private var scale = 1.0
     @State private var showAllIdle = false
 
     private func color(_ s: CodeChat.State) -> Color {
@@ -169,16 +170,16 @@ struct CodeChatsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Your Claude Code chats").font(.headline)
+                Text("Your Claude Code chats").font(.system(size: 13 * scale, weight: .semibold))
                 Spacer()
                 let w = model.chats.filter { $0.state == .working }.count
                 let n = model.chats.filter { $0.state == .waiting }.count
-                Text("\(w) working · \(n) waiting").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text("\(w) working · \(n) waiting").font(.system(size: 10.5 * scale)).foregroundStyle(.secondary).monospacedDigit()
             }
             .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
             Divider()
             if model.loaded && model.chats.isEmpty {
-                Text("No Claude Code chats in the last day.").foregroundStyle(.secondary).padding(14)
+                Text("No Claude Code chats in the last day.").font(.system(size: 13 * scale)).foregroundStyle(.secondary).padding(14)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -187,22 +188,22 @@ struct CodeChatsView: View {
                         let rows = state == .idle && !showAllIdle ? Array(all.prefix(6)) : all
                         if !all.isEmpty {
                             Text(heading(state).uppercased())
-                                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                .font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
                             ForEach(rows) { chat in
                                 HStack(alignment: .top, spacing: 9) {
-                                    Circle().fill(color(chat.state)).frame(width: 8, height: 8).padding(.top, 5)
+                                    Circle().fill(color(chat.state)).frame(width: 8 * scale, height: 8 * scale).padding(.top, 5 * scale)
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack {
-                                            Text(chat.title).font(.body.weight(.medium)).lineLimit(1)
+                                            Text(chat.title).font(.system(size: 13 * scale, weight: .medium)).lineLimit(1)
                                             Spacer(minLength: 6)
-                                            Text(ago(chat.updated)).font(.caption).foregroundStyle(.secondary)
+                                            Text(ago(chat.updated)).font(.system(size: 10.5 * scale)).foregroundStyle(.secondary)
                                         }
                                         if !chat.project.isEmpty {
-                                            Text(chat.project).font(.caption).foregroundStyle(.secondary)
+                                            Text(chat.project).font(.system(size: 10.5 * scale)).foregroundStyle(.secondary)
                                         }
                                         if !chat.lastLine.isEmpty {
-                                            Text(chat.lastLine).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                                            Text(chat.lastLine).font(.system(size: 12 * scale)).foregroundStyle(.secondary).lineLimit(2)
                                         }
                                     }
                                 }
@@ -217,7 +218,7 @@ struct CodeChatsView: View {
                             }
                             if state == .idle, all.count > 6 {
                                 Button(showAllIdle ? "Show fewer" : "Show \(all.count - 6) more") { showAllIdle.toggle() }
-                                    .buttonStyle(.link).font(.caption).padding(.horizontal, 31).padding(.vertical, 4)
+                                    .buttonStyle(.link).font(.system(size: 10.5 * scale)).padding(.horizontal, 31).padding(.vertical, 4)
                             }
                         }
                     }
@@ -231,13 +232,14 @@ struct CodeChatsView: View {
 /// The Status tab: a running timer or focus session, then the chats.
 struct StatusView: View {
     @ObservedObject var model: CodeChatsModel
+    @AppStorage(Ask.textScaleKey) private var scale = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !model.now.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "timer").foregroundStyle(.orange)
-                    Text(model.now).font(.body.weight(.medium)).monospacedDigit()
+                    Text(model.now).font(.system(size: 13 * scale, weight: .medium)).monospacedDigit()
                 }
                 .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 8)
                 Divider()

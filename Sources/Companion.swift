@@ -71,14 +71,22 @@ final class CompanionDot {
 
     /// What the dot wants, shown in its colour while a line is up: amber when it is reminding you
     /// of something, blue when it is asking you something and waiting for an answer.
-    enum Mood { case remind, attention }
+    enum Mood { case remind, attention, alarm }
     private(set) var mood: Mood?
     static let remindColor = NSColor(srgbRed: 1.0, green: 0.71, blue: 0.12, alpha: 1)
     static let attentionColor = NSColor(srgbRed: 0.33, green: 0.56, blue: 1.0, alpha: 1)
+    static let alarmColor = NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1)
+
+    /// Off: the dot sits still where it rests (no drifting, no breathing).
+    static var drifts: Bool {
+        get { UserDefaults.standard.object(forKey: "dotDrifts") == nil ? true : UserDefaults.standard.bool(forKey: "dotDrifts") }
+        set { UserDefaults.standard.set(newValue, forKey: "dotDrifts"); shared.refresh() }
+    }
     var shownColor: NSColor {
         switch mood {
         case .remind: return Self.remindColor
         case .attention: return Self.attentionColor
+        case .alarm: return Self.alarmColor
         case nil: return Self.color
         }
     }
@@ -476,7 +484,7 @@ final class CompanionDot {
         guard let dot, let body else { return }
         ["breathe", "glowSize", "glowStrength"].forEach { dot.removeAnimation(forKey: $0) }
         ["driftX", "driftY"].forEach { body.removeAnimation(forKey: $0) }
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard Self.drifts, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         func loop(_ key: String, _ path: String, from: Double, to: Double, seconds: Double, additive: Bool = false,
                   on layer: CALayer? = nil) {
             let a = CABasicAnimation(keyPath: path)
@@ -555,35 +563,50 @@ final class CompanionDot {
     /// The flash at the end. Sound and toast come from Countdown; with the dot off they're all there is.
     func flashTimerDone() {
         guard let body else { return }
+        setMood(.alarm)
         if ring == nil { timerChanged() }
-        guard let ring else { return }
         label?.isHidden = true
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ring.removeAnimation(forKey: "strokeEnd")
-        ring.strokeEnd = 1
-        CATransaction.commit()
+        if let ring {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            ring.removeAnimation(forKey: "strokeEnd")
+            ring.strokeEnd = 1
+            CATransaction.commit()
+        }
+        // Time's up: the dot turns red (above) and swells to five times its size and back, a few times over.
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = 1
-            a.toValue = 0.15
+            a.toValue = 0.35
             a.duration = 0.25
             a.autoreverses = true
-            a.repeatCount = 6   // 6 × 0.5 s = 3 s
+            a.repeatCount = 10   // 10 × 0.5 s = 5 s
             body.add(a, forKey: "flash")
+            if let dot {
+                let swell = CABasicAnimation(keyPath: "transform.scale")
+                swell.fromValue = 1
+                swell.toValue = 5
+                swell.duration = 0.5
+                swell.autoreverses = true
+                swell.repeatCount = 5   // 5 × 1 s = 5 s
+                swell.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                dot.add(swell, forKey: "alarm")
+            }
         }
         let end = DispatchWorkItem { [weak self] in
             self?.endFlash()
             if !Countdown.shared.running { self?.clearTimer() }
         }
         flashEnd = end
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: end)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: end)
     }
 
     private func endFlash() {
         flashEnd?.cancel()
         flashEnd = nil
         body?.removeAnimation(forKey: "flash")
+        dot?.removeAnimation(forKey: "alarm")
+        if mood == .alarm { setMood(nil) }
     }
 
     private func clearTimer() {

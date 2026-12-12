@@ -299,6 +299,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
                     let nearest = PointAppDelegate.textSizes.min { abs($0.1 - now) < abs($1.1 - now) }?.1
                     item.state = item.representedObject as? Double == nearest ? .on : .off
                 case "float": item.state = Ask.floats ? .on : .off; item.isEnabled = Ask.enabled
+                case "drift": item.state = CompanionDot.drifts ? .on : .off
                 case "reach": item.state = Reachout.enabled ? .on : .off
                 case "offers": item.state = Offers.enabled ? .on : .off
                 default: break
@@ -329,6 +330,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
             item.representedObject = value
             item.indentationLevel = 1
         }
+        _ = add("Drift and breathe on its own", "drift", #selector(toggleDrift))
         m.addItem(.separator())
         let sizeHead = NSMenuItem(title: "Text size", action: nil, keyEquivalent: "")
         sizeHead.isEnabled = false
@@ -356,6 +358,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         if let v = sender.representedObject as? Double { CompanionDot.follow.value = v }
     }
     @objc func toggleAskFloat() { Ask.floats.toggle() }
+    @objc func toggleDrift() { CompanionDot.drifts.toggle() }
     @objc func toggleReachOut() { Reachout.enabled.toggle() }
     @objc func toggleOffers() { Offers.enabled.toggle() }
 

@@ -496,6 +496,10 @@ struct SettingsView: View {
     @State private var voiceCommands = VoiceCommands.enabled
     @State private var askPoint = Ask.enabled
     @State private var askFloat = Ask.floats
+    @State private var hubDocked = StickyNoteController.docked
+    @State private var hubTinted = StickyNoteController.tint != nil
+    @State private var hubTint = Color(nsColor: StickyNoteController.tint ?? NSColor(srgbRed: 0.2, green: 0.3, blue: 0.55, alpha: 1))
+    @State private var hubOpacity = StickyNoteController.opacity
     @State private var askMemory = AskMemory.enabled
     @State private var micUID = Microphone.chosenUID ?? ""
     @State private var mics = Microphone.inputs()
@@ -538,10 +542,32 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section("General") {
-                Toggle("Point’s window floats above other windows", isOn: $askFloat)
+            Section {
+                Toggle("Floats above other windows", isOn: $askFloat)
                     .onChange(of: askFloat) { _, on in Ask.floats = on }
-                    .disabled(!askPoint)
+                Toggle("Slide out from the right edge of the screen", isOn: $hubDocked)
+                    .onChange(of: hubDocked) { _, on in StickyNoteController.docked = on }
+                Toggle("Tint it", isOn: $hubTinted)
+                    .onChange(of: hubTinted) { _, on in StickyNoteController.tint = on ? NSColor(hubTint) : nil }
+                if hubTinted {
+                    ColorPicker("Color", selection: $hubTint, supportsOpacity: false)
+                        .onChange(of: hubTint) { _, c in StickyNoteController.tint = NSColor(c) }
+                }
+                LabeledContent("Opacity") {
+                    HStack(spacing: 10) {
+                        Slider(value: $hubOpacity, in: 0.4...1, step: 0.05).frame(width: 180)
+                            .onChange(of: hubOpacity) { _, v in StickyNoteController.opacity = v }
+                        Text("\(Int(hubOpacity * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                    }
+                }
+            } header: {
+                Text("Point’s window")
+            } footer: {
+                Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Chat, List, Notes and Status; ⌘, opens these settings.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("General") {
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, want in
                         if want != LoginItem.isEnabled { launchAtLogin = LoginItem.toggle() }
@@ -763,6 +789,7 @@ struct CompanionDotSettingsSection: View {
     @State private var follow = CompanionDot.follow.value
     @State private var glow = CompanionDot.glow.value
     @State private var textSize = CompanionDot.textSize.value
+    @State private var drifts = CompanionDot.drifts
 
     private func load() {
         clock = CompanionDot.clock.value; distance = CompanionDot.distance.value; size = CompanionDot.size.value
@@ -796,6 +823,8 @@ struct CompanionDotSettingsSection: View {
                 .onChange(of: color) { _, new in CompanionDot.color = NSColor(new) }
                 .disabled(!on)
             DisclosureGroup("Fine-tune", isExpanded: $open) {
+                Toggle("Drift and breathe on its own", isOn: $drifts)
+                    .onChange(of: drifts) { _, on in CompanionDot.drifts = on }
                 row("Position", $clock, CompanionDot.clock, step: 0.5, label: clockLabel(clock))
                 row("Distance from cursor", $distance, CompanionDot.distance, step: 1, label: "\(Int(distance)) pt")
                 row("Size", $size, CompanionDot.size, step: 1, label: "\(Int(size)) pt")

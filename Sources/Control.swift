@@ -144,6 +144,7 @@ enum AgentControl {
                     if a["focus"] as? Bool == true { FocusSession.shared.start(label: a["label"] as? String, minutes: m) }
                     else { c.start(minutes: m, label: a["label"] as? String) }
                 case "cancel": c.cancel()
+                case "flash": CompanionDot.shared.flashTimerDone()   // the time's-up alert alone, for testing
                 case "stopwatch_start": c.startStopwatch()
                 case "stopwatch_stop": c.stopStopwatch()
                 default: throw Failure(description: "action must be start, cancel, stopwatch_start or stopwatch_stop")
@@ -225,9 +226,18 @@ enum AgentControl {
                 let hub = StickyNoteController.shared
                 let tabs: [String: StickyNoteController.Tab] = ["chat": .chat, "list": .list, "note": .note, "status": .status]
                 if let t = (a["tab"] as? String).flatMap({ tabs[$0] }) { hub.show(t) }
+                if let d = a["dock"] as? Bool { StickyNoteController.docked = d }
+                if let o = a["opacity"] as? Double { StickyNoteController.opacity = o }
+                if let t = a["tint"] as? String {
+                    let p = t.split(separator: ",").compactMap { Double($0) }
+                    StickyNoteController.tint = p.count == 3 ? NSColor(srgbRed: p[0], green: p[1], blue: p[2], alpha: 1) : nil
+                }
+                if let z = a["text_step"] as? Int { Ask.stepTextScale(z) }
                 if a["next"] as? Bool == true { hub.nextTab() }
                 if a["hide"] as? Bool == true { hub.hide() }
-                var out: [String: Any] = ["ok": true, "open": hub.isVisible, "tab": "\(hub.tab)"]
+                var out: [String: Any] = ["ok": true, "open": hub.isVisible, "tab": "\(hub.tab)",
+                                          "docked": StickyNoteController.docked, "opacity": StickyNoteController.opacity,
+                                          "frame": NSStringFromRect(hub.frame)]
                 if let path = a["snapshot"] as? String { out["saved"] = hub.snapshot(to: path) }
                 return out
             }

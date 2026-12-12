@@ -41,7 +41,11 @@ enum Ask {
         let d = UserDefaults.standard
         let now = d.object(forKey: textScaleKey) as? Double ?? 1
         d.set(direction == 0 ? 1 : min(2.2, max(0.7, ((now + 0.1 * Double(direction)) * 10).rounded() / 10)), forKey: textScaleKey)
+        NotificationCenter.default.post(name: textScaleChanged, object: nil)
     }
+    /// Text size for every tab of Point's window (⌘+ / ⌘−).
+    static var textScale: Double { UserDefaults.standard.object(forKey: textScaleKey) as? Double ?? 1 }
+    static let textScaleChanged = Notification.Name("PointTextScaleChanged")
 
     /// Pictures of windows go here, alone, so Claude Code can be let into this folder and no other.
     static let pictures = FileManager.default.temporaryDirectory.appendingPathComponent("point-ask", isDirectory: true)
@@ -92,6 +96,12 @@ enum Ask {
         "remember that", "stop doing"), add a last line exactly like ⟦remember: the rule in a few words⟧ \
         and say in one short sentence that you will. If they ask you to drop a rule, add \
         ⟦forget: a few words from it⟧. Point saves these and gives them back to you before every question.
+
+        You can change their to-do list when they ask. One line per change, exactly like \
+        ⟦todo add: the new item⟧, ⟦todo done: words from the item⟧ (ticked), ⟦todo drop: words from it⟧ \
+        (crossed out, not doing it), ⟦todo remove: words from it⟧ (deleted), or ⟦todo undo: words from it⟧ \
+        (open again). Name an item with enough of its words to pick it out, and say in one short sentence \
+        what you changed. Only change the list when they ask.
 
         """
         p += standingSection()
@@ -189,7 +199,7 @@ extension Ask {
             p += "\nTheir to-do list in Point (open items, top first). This is their list; use it when they ask what to do or what's on it:\n"
                 + items.prefix(30).map { "- \($0)" }.joined(separator: "\n") + "\n"
         }
-        return p + "\n"
+        return p + LookSettings.promptSection() + "\n"
     }
 
     /// ⟦remember: …⟧ and ⟦forget: …⟧ lines in an answer.
@@ -699,6 +709,19 @@ final class AskController: NSObject, NSWindowDelegate {
         let rules = Ask.ruleDirectives(turn.answer)
         Ask.applyRules(add: rules.add, forget: rules.forget)
         if clean != turn.answer { s.setAnswer(turn.id, clean); if lastDotText == Self.plain(turn.answer) { lastDotText = Self.plain(clean) } }
+        let missedLooks = LookSettings.apply(LookSettings.directives(turn.answer))
+        if !missedLooks.isEmpty { NSLog("Point: look settings that didn't take: \(missedLooks)") }
+        let changes = ListEdit.directives(turn.answer)
+        if !changes.isEmpty {
+            let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+            let (out, missed) = ListEdit.apply(changes, to: text, today: ListPlan.heading(for: Date()))
+            if out != text { try? out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+            StickyNoteController.shared.listChanged()
+            if !missed.isEmpty {
+                let names = missed.map { "\u{201C}\($0.item)\u{201D}" }.joined(separator: ", ")
+                s.setAnswer(turn.id, clean + "\n\nCouldn\u{2019}t find \(names) on your list, so I left it alone.")
+            }
+        }
         if let focus {
             FocusSession.shared.start(label: focus.task, minutes: focus.minutes, fromList: Offers.openItems().contains(focus.task))
         }
