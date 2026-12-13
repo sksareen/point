@@ -137,6 +137,73 @@ enum Gita {
         return parts.count == 2 ? parts[0] * 1000 + parts[1] : nil
     }
 
+    // ─── Commentary ────────────────────────────────────────────────────────────
+    // Written by Claude in Point's own words the first time a verse is opened, in the way of
+    // the teacher on gita.md's Teacher: line, and kept in gita-commentary.json by "6.5" and
+    // teacher, so a new teacher gets new commentary.
+
+    static var commentaryFile: URL { POINT_DIR.appendingPathComponent("gita-commentary.json") }
+    private static func commentaryKey(_ key: String) -> String { key + "|" + (teacher ?? "") }
+
+    static func readCommentary() -> [String: String] {
+        guard let data = try? Data(contentsOf: commentaryFile),
+              let all = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        let t = "|" + (teacher ?? "")
+        var out: [String: String] = [:]
+        for (k, v) in all where k.hasSuffix(t) { out[String(k.dropLast(t.count))] = v }
+        return out
+    }
+
+    private static var writing: Set<String> = []   // main thread only
+
+    /// Writes the commentary for one verse if there is none yet, and calls back on the main
+    /// thread with it (nil: it couldn't be written). Two asks for one verse make one request.
+    static func writeCommentary(_ ch: Chapter, _ v: Verse, done: @escaping (String?) -> Void) {
+        let key = "\(ch.n).\(v.n)"
+        if let have = readCommentary()[key] { done(have); return }
+        guard !writing.contains(key) else { return }
+        writing.insert(key)
+        let prompt = commentaryPrompt(ch, v)
+        let cacheKey = commentaryKey(key)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let text = Agents.quick(prompt, model: "sonnet", timeout: 120)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                writing.remove(key)
+                if let text, !text.isEmpty {
+                    var all = (try? Data(contentsOf: commentaryFile)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+                    all[cacheKey] = text
+                    if let data = try? JSONEncoder().encode(all) { try? data.write(to: commentaryFile, options: .atomic) }
+                }
+                done(text?.isEmpty == false ? text : nil)
+            }
+        }
+    }
+
+    /// Forgets one verse's commentary, so the next opening writes it again.
+    static func dropCommentary(_ key: String) {
+        guard let data = try? Data(contentsOf: commentaryFile),
+              var all = try? JSONDecoder().decode([String: String].self, from: data) else { return }
+        all[commentaryKey(key)] = nil
+        if let data = try? JSONEncoder().encode(all) { try? data.write(to: commentaryFile, options: .atomic) }
+    }
+
+    private static func commentaryPrompt(_ ch: Chapter, _ v: Verse) -> String {
+        let around = ch.verses.filter { abs($0.n - v.n) <= 2 && $0.n != v.n && !$0.en.isEmpty }
+            .map { "\(ch.n).\($0.n) \($0.en)" }.joined(separator: "\n")
+        var p = "Write a short commentary on Bhagavad Gita \(ch.n).\(v.n), for someone studying the Gita verse by verse.\n\n"
+            + "Chapter \(ch.n), \(ch.name) (\(ch.english)).\n\(v.sa)\n\(v.tr)\n\(v.en)\n\n"
+            + (around.isEmpty ? "" : "The verses around it:\n\(around)\n\n")
+        if let teacher {
+            p += "Explain it the way \(teacher) taught it: his reading, his emphasis, his way of making it practical. "
+                + "Write in your own words; don't quote his books. If you aren't sure what he said about this verse in particular, "
+                + "give the reading his tradition holds and don't put words in his mouth.\n"
+        }
+        p += "About 150 to 220 words, in three short paragraphs and nothing else: first, what the verse says, glossing the two or three "
+            + "Sanskrit words that carry it; then what it means; then what it asks of the reader in an ordinary day. "
+            + "Plain prose, no headings, no lists, no markdown, no preamble."
+        return p
+    }
+
     // ─── For Ask Point ─────────────────────────────────────────────────────────
 
     /// While the Geeta tab is in front: the chapter they are reading, the verse they picked and
@@ -173,6 +240,9 @@ struct GitaView: View {
     @AppStorage(Gita.verseKey) private var picked = 0
     @ObservedObject private var look = HubLook.shared
     @State private var notes: [String: String] = Gita.notes()
+    @State private var commentary: [String: String] = Gita.readCommentary()
+    @State private var writing: Set<String> = []
+    @State private var failed: Set<String> = []
     @State private var editing: Int?
     @State private var draft = ""
     @FocusState private var noteFocused: Bool
@@ -195,7 +265,12 @@ struct GitaView: View {
                         }
                         .padding(.bottom, 8)
                     }
-                    .onAppear { if picked > 0 { reader.scrollTo(picked, anchor: .top) } }
+                    .onAppear {
+                        // After the first layout: a lazy stack can't scroll to a row it hasn't placed yet.
+                        guard picked > 0 else { return }
+                        let to = picked
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { reader.scrollTo(to, anchor: .top) }
+                    }
                     .onChange(of: chapterN) { _, _ in
                         picked = 0
                         editing = nil
@@ -256,7 +331,7 @@ struct GitaView: View {
                 Spacer(minLength: 0)
                 if isPicked, let url = URL(string: "https://www.holy-bhagavad-gita.org/chapter/\(ch.n)/verse/\(v.n)") {
                     // Another translation and a commentary, on the web.
-                    Link("Commentary ↗", destination: url)
+                    Link("Online ↗", destination: url)
                         .font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(look.head)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(look.fill, in: Capsule())
@@ -280,6 +355,7 @@ struct GitaView: View {
                 Text(v.en).font(.system(size: 13.5 * scale)).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 1)
             }
+            if isPicked { commentaryBlock(ch, v, key) }
             if editing == v.n {
                 noteEditor(key)
             } else if let note = notes[key] {
@@ -296,8 +372,73 @@ struct GitaView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isPicked ? look.fill : .clear, in: RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
-        .onTapGesture { if editing == nil { picked = isPicked ? 0 : v.n } }
+        .onTapGesture {
+            guard editing == nil else { return }
+            withAnimation(.easeOut(duration: 0.2)) { picked = isPicked ? 0 : v.n }
+            if !isPicked { open(ch, v) }
+        }
         .padding(.horizontal, HubLook.margin - 12)
+    }
+
+    // ─── Commentary under a picked verse ─────────────────────────────────────────
+
+    /// A verse was picked: its commentary, written now if it isn't yet, and the next verse's
+    /// meanwhile, so reading on doesn't wait.
+    private func open(_ ch: Gita.Chapter, _ v: Gita.Verse) {
+        guard Ask.available else { return }
+        write(ch, v)
+        if let next = ch.verses.first(where: { $0.n == v.n + 1 }) { write(ch, next) }
+    }
+
+    private func write(_ ch: Gita.Chapter, _ v: Gita.Verse) {
+        let key = "\(ch.n).\(v.n)"
+        guard commentary[key] == nil, !writing.contains(key) else { return }
+        writing.insert(key)
+        failed.remove(key)
+        Gita.writeCommentary(ch, v) { text in
+            writing.remove(key)
+            if let text { commentary[key] = text } else { failed.insert(key) }
+        }
+    }
+
+    @ViewBuilder private func commentaryBlock(_ ch: Gita.Chapter, _ v: Gita.Verse, _ key: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(("Commentary" + (Gita.teacher.map { ", in the way of \($0)" } ?? "")).uppercased()).kerning(0.8)
+                    .font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(look.head)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                if commentary[key] != nil {
+                    Button("Write again") {
+                        Gita.dropCommentary(key)
+                        commentary[key] = nil
+                        write(ch, v)
+                    }
+                    .buttonStyle(.plain).font(.system(size: 10.5 * scale, weight: .semibold)).foregroundStyle(look.soft)
+                }
+            }
+            if let text = commentary[key] {
+                Text(text).font(.system(size: 13 * scale)).lineSpacing(2 * scale)
+                    .foregroundStyle(look.softOnFill).fixedSize(horizontal: false, vertical: true)
+            } else if !Ask.available {
+                Text("Turn on Ask Point in Settings and Point writes a commentary here for each verse you open.")
+                    .font(.system(size: 12.5 * scale)).foregroundStyle(look.soft).fixedSize(horizontal: false, vertical: true)
+            } else if failed.contains(key) {
+                HStack(spacing: 8) {
+                    Text("Couldn’t write it just now.").font(.system(size: 12.5 * scale)).foregroundStyle(look.soft)
+                    Button("Try again") { write(ch, v) }
+                        .buttonStyle(.plain).font(.system(size: 12 * scale, weight: .semibold))
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Writing the commentary…").font(.system(size: 12.5 * scale)).foregroundStyle(look.soft)
+                }
+                .onAppear { write(ch, v) }
+            }
+        }
+        .padding(.top, 8)
+        .transition(.opacity)
     }
 
     private func noteEditor(_ key: String) -> some View {
