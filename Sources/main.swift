@@ -92,6 +92,18 @@ if CommandLine.arguments.contains("--reflect-selftest") {
     exit(0)
 }
 
+// For checking what the Today and Week views would show, from the real files, without the window.
+if CommandLine.arguments.contains("--hub-data") {
+    print(HubModel.dump())
+    exit(0)
+}
+
+// For looking at the Today and Week panels without the app: draws each from made-up data into a folder.
+if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--render-panels=") }) {
+    PanelPreview.render(to: String(arg.dropFirst("--render-panels=".count)))
+    exit(0)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let appDelegate = PointAppDelegate()
@@ -103,7 +115,7 @@ app.run()
 /// Point is a menu bar app, and macOS leaves those out of the Dock and ⌘-Tab. While one of its
 /// real windows is open (Captures/Settings, the welcome, feedback) it becomes a regular app so
 /// you can switch back to it; when the last one closes it goes back to the menu bar only.
-/// The sticky pad and the drawing overlay are panels and don't count.
+/// Point's own window (Today, Week, Notes) and the drawing overlay are panels and don't count.
 enum AppPresence {
     static func windowWillShow() {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
@@ -168,10 +180,12 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         OnboardingController.noteLaunch()   // before anything below creates Point's folder
         AgentControl.startServer()
         AskMemory.atLaunch()
+        Judge.prewarm()   // the Mac's own model, loaded now so the first line into the box is quick
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         StayLog.shared.apply()
         Offers.shared.apply()
         Reachout.shared.apply()
+        Reps.start()   // watches the list for ticks, wherever they are made
         DispatchQueue.global(qos: .utility).async { Ask.forgetSaved(chat: nil) }
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--sticky-list-shot=") }) {
             let move = CommandLine.arguments.first { $0.hasPrefix("--move=") }.map { String($0.dropFirst("--move=".count)) }

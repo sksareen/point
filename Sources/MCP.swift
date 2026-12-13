@@ -46,7 +46,7 @@ enum PointMCP {
          "description": "Point's current state: version and build, whether it's listening, the dot, timer or stopwatch, settings, open windows, recent crash reports. Use it to check a change took effect.",
          "inputSchema": ["type": "object", "properties": [String: Any]()]],
         ["name": "point_open",
-         "description": "Open a Point window so you can look at it or test it: captures, settings, sticky (the sticky pad), words (the one-by-one review of misheard words; it starts a Claude Code reading of recent captures), or close (closes them).",
+         "description": "Open a Point window so you can look at it or test it: captures, settings, sticky (Point's window: Today, Week and Notes), words (the one-by-one review of misheard words; it starts a Claude Code reading of recent captures), or close (closes them).",
          "inputSchema": ["type": "object", "required": ["what"], "properties": [
             "what": ["type": "string", "enum": ["captures", "settings", "sticky", "words", "close"]]]]],
         ["name": "point_window_screenshot",

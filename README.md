@@ -19,11 +19,11 @@ Hold a key, talk, and circle the thing on your screen. Point hands Claude Code, 
 | **…and drag a box** instead (Settings → Mark → Rectangle) | The same, with a red rectangle instead of a loop. |
 | **Circle several things** in one hold | One screenshot with every mark on it. |
 | **Tap Space while holding**, then let go | Hands-free: Point keeps listening while you use your Mac. Press the key again to paste, or Esc to cancel. |
-| **Say a command**: "set a timer for two minutes", "I'm going to focus on the deck for 25 minutes" | Point does it and pastes nothing. The whole sentence has to be the command; anything else is dictation as usual. Esc within five seconds pastes the words instead. Also "stop the timer" and, in a focus session, "I'm done". "Save a note: call the bank" puts the words at the top of the sticky pad. Turn it off in *Settings → General*. |
+| **Say a command**: "set a timer for two minutes", "I'm going to focus on the deck for 25 minutes" | Point does it and pastes nothing. The whole sentence has to be the command; anything else is dictation as usual. Esc within five seconds pastes the words instead. Also "stop the timer" and, in a focus session, "I'm done". "Save a note: call the bank" puts the words at the top of Notes. Turn it off in *Settings → General*. |
 | **Ask Point** (off by default; *Settings → General*): with a PDF in front, "explain this paper"; anywhere, "what's this?" or "Point, what is this chart saying?" | A short answer appears beside the pointer, by the dot. A longer one opens a small window beside your work, written as it comes. Hold the key again to ask a follow-up. ⌘+ and ⌘− change the text size. Point sends your question with the PDF's text (or your selected text, or a picture of the window) to Claude Code on your Mac. Esc within five seconds pastes the words instead. Needs Claude Code. With *Remember my Claude Code chats* on (off by default, under it), you can also ask about your own past work: "Point, what did we decide about the release?" Point keeps a trimmed text copy of your Claude Code chats in its cache folder and lets Claude read it and your memory notes for questions like that; turning it off deletes the copy. It sees your to-do list too ("what's on my list?"). Tell it how to behave ("from now on, keep answers to one line") and it saves that as a rule in `ask-rules.md` in Point's folder, read before every question; "forget the one-line rule" drops it. |
-| "What's going on?" or "show me my chats" | Point's window opens on Status: your Claude Code chats from the last day: which are working, which are waiting for you, which are idle, each with its last line. Menu bar → What’s going on… opens it too. Read from Claude Code's own chat files; nothing is sent. |
+| "What's going on?" or "show me my chats" | Point's window shows your Claude Code chats from the last day: which are working, which are waiting for you, which are idle, each with its last line. Menu bar → What’s going on… opens it too. Read from Claude Code's own chat files; nothing is sent. |
 | **Let the dot suggest a to-do** (off by default; *Settings → Focus*) | Once in a while, when nothing is running, the dot offers 3 minutes on the next unticked item in your list. Hold the key and say "yes" or "not now". It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say "what should I do?" to ask it yourself. |
-| **Double-tap Fn** (or ⌃⇧N) | Point's window, open on **Chat**: type or hold the key and ask. ⇧⇥ moves through **List** (your to-do list), **Notes** (a pad, autosaved, 1,440 characters) and **Status** (a running timer, and which Claude Code chats are working or waiting). Long answers to questions you ask anywhere land on its Chat tab. Esc hides it. |
+| **Double-tap Fn** (or ⌃⇧N) | Point's window: **Today** (your to-do list), **Week** (time, reps, lessons) and **Notes** (a pad, autosaved, 1,440 characters). ⇧⇥ moves between them. The **Ask or add** box under each takes a to-do or a question: a to-do goes on your list, a question is answered in a panel over the window. Long answers to questions you ask anywhere land there too. With a `missions.md` in Point's folder, Today also shows the time on each mission and what to do next. Esc hides it. |
 
 Since 0.1.6:
 
@@ -31,7 +31,7 @@ Since 0.1.6:
 - **Fix it once.** Correct a transcript in Captures and Point learns the swap ("Valenor" → "Valinor") and applies it from then on. The list is in *Settings → Replacements*.
 - **Clean-up.** Point can move old recordings or captures to the Trash after a number of days. Off by default; *Settings → Storage*.
 - **Timer and stopwatch.** Menu bar icon → *Timer*. The dot shows the time left (the menu bar does, when the dot is off); your own lengths go in *Settings → Timer*.
-- **Focus sessions (experimental).** Menu bar icon → *Focus*, or right-click a list item in the sticky → *Focus on this for…*. It's a timer that Point watches: the first app you type in becomes the task app, and if you leave it for a few minutes the dot asks you back (your task's words, then a bounce, then it flies to the app's window). In the app but not typing for a while gets one quiet line. No input at all gets nothing. Both waits are set in *Settings → Focus*; answer a nudge from the Focus menu (*Give me 10 minutes*, *this app counts too*, *Done*, *Stop watching*). While it runs, the dot shows the share of the session spent on task. When the timer ends, the dot says how it went and the Focus menu asks: *Done*, *More time* or *Stopped*. Each session is kept as one line in `focus-sessions.jsonl` (time on task, where you went when you left, how it ended).
+- **Focus sessions (experimental).** Menu bar icon → *Focus*, or right-click an item on your list → *Focus on this for…*. It's a timer that Point watches: the first app you type in becomes the task app, and if you leave it for a few minutes the dot asks you back (your task's words, then a bounce, then it flies to the app's window). In the app but not typing for a while gets one quiet line. No input at all gets nothing. Both waits are set in *Settings → Focus*; answer a nudge from the Focus menu (*Give me 10 minutes*, *this app counts too*, *Done*, *Stop watching*). While it runs, the dot shows the share of the session spent on task. When the timer ends, the dot says how it went and the Focus menu asks: *Done*, *More time* or *Stopped*. Each session is kept as one line in `focus-sessions.jsonl` (time on task, where you went when you left, how it ended).
 - **What do you see? (experimental).** Menu bar icon → *What do you see?* and the dot tells you how long you stay on one thing. From your captures (read through Claude Code, like Reflect): how long you stay on one subject before moving, your longest stretch, and how often you come back to something you left. With *Settings → What Point sees → Keep an activity log* on (name of the app in front and times only, on your Mac), it also tells you how long you usually stay in one app and how much of your time is in blocks of 30 minutes or more.
 - **Fix misheard words.** Menu bar icon → *Fix misheard words…* finds the words dictation probably got wrong and asks you about each one in turn: you see the sentence, can play the recording, and type what you said. A fix becomes a replacement; "It was right" is remembered so it isn't asked again.
 - **Reflect, in the app.** Menu bar icon → *Reflect…* finds what you keep telling your agents and lets you tick what to keep.
@@ -103,7 +103,7 @@ Off by default: **Settings → AI agents → Let agents control Point**. With it
 | Tool | What it does |
 |---|---|
 | `point_state` | Point's version, settings, trigger key, timer and focus session, open windows, whether it's listening, recent crash report names |
-| `point_open` | Open Captures, Settings, the sticky pad or the misheard-words review (which starts a Claude Code reading of recent captures), or close the main window and sticky |
+| `point_open` | Open Captures, Settings, Point's window or the misheard-words review (which starts a Claude Code reading of recent captures), or close them |
 | `point_window_screenshot` | A picture of Point's own window, not your screen. On Captures that window shows a past capture's screenshot and words |
 | `point_set` | Dot on/off, mute while talking, mark style, timer lengths |
 | `point_seen` | How long you stay on one thing: by subject from your captures (it can start a new Claude Code reading), your last 30 focus sessions, and, only if you turned the activity log on, by app, with the list of stays on request |
@@ -126,9 +126,9 @@ With agent control on, the dot can tell you when a Claude Code session finishes 
 
 If Point isn't running or agent control is off, the hook does nothing.
 
-### A list in the sticky pad
+### Your to-do list
 
-If a file named `list.md` exists in Point's folder, the sticky pad gains a **List** tab (Shift-Tab switches). Any tool can write it: `## ` headings and `- [ ]`, `- [x]`, `- [-]` items. Click an item to tick it; drag it onto another day to move it there (there is always a Today heading to drop on); right-click to edit, drop or delete it, or to start a timer named after it. To add an item, type in the field under the list and press Return: it goes under today's date. **Plan today** (top of the List tab) builds today's section: tick the open items from earlier days to carry over, add what's new, and they go under a heading with today's date at the top. A carried item moves; what you leave stays where it was. Point writes your changes back to the same file.
+Today shows `list.md` from Point's folder, and any tool can write it: `## ` headings and `- [ ]`, `- [x]`, `- [-]` items. Click an item to tick it; right-click to edit, drop or delete it, or to start a timer named after it. The button by **Plan today** changes the order: next up, by day or by mission. By day, drag an item onto another day to move it there (there is always a Today heading to drop on). To add an item, type it in the box and press Return: it goes under today's date. **Plan today** builds today's section: tick the open items from earlier days to carry over, add what's new, and they go under a heading with today's date at the top. A carried item moves; what you leave stays where it was. Point writes your changes back to the same file.
 
 ## Claude Code plugin
 
@@ -169,8 +169,10 @@ Everything lives in `~/Library/Application Support/Point/` (captures go to anoth
 - `captures/point_<id>.png`: screenshots (only when you drew a loop)
 - `captures/point_<id>.wav`: exactly what the speech model heard (16 kHz mono)
 - `captures/point_<id>.json`: transcript, timings per stage, `heard` (the engine's own words, when a replacement changed them) and `reference` (what you really said, once you've used *Correct…* on it).
-- `sticky.txt`: the sticky pad
-- `list.md`: optional, written by another tool; shown on the sticky pad's List tab
+- `sticky.txt`: Notes
+- `list.md`: your to-do list, shown on Today; another tool can write it too
+- `missions.md`: optional, what you're working toward. `mission-labels.json`, `mission-examples.json`, `mission-activity.json` and `mission-activity-rules.json` keep how to-dos and time were sorted under it.
+- `rep-kinds.json`, `rep-examples.json`, `rep-ticks.json`, `reps.jsonl`, `lessons.md`: the reps you ticked and what you learned from them.
 - `agent-actions.log`, `agent-actions.old.log`: what agents asked Point to do, if agent control is on
 - `control.sock`: the socket agents talk to Point through
 - `focus-sessions.jsonl`: one line per focus session: the task, how long you were on it and away, which apps you drifted to, and your answer at the end.
@@ -188,7 +190,17 @@ Sources/
   TriggerKey.swift    which modifier key drives Point, and the mark style
   Gesture.swift       trigger hold/double-tap, overlay, screenshot, paste
   Transcriber.swift   Transcriber protocol + Apple on-device implementation
-  Sticky.swift        the sticky pad and its List tab
+  Sticky.swift        Point's window: Today, Week, Notes and the box
+  HubData.swift       what Today and Week show, and what their buttons do
+  HubLook.swift       their shared look
+  TodayTop.swift      Today: missions and what's next
+  TodayBottom.swift   Today: chats waiting and this week's reps
+  WeekView.swift      Week: time, reps, lessons
+  Judge.swift         the box: to-do or question, decided on your Mac
+  Missions.swift      missions, and which one a to-do serves
+  MissionTime.swift   time per mission
+  Reps.swift          ships, bold claims and feedback asks
+  PanelPreview.swift  draws the panels to pictures, for checking
   CodeChats.swift     "what's going on": your Claude Code chats and which are working
   Reachout.swift      Point starting a conversation: when, and the line it says
   Companion.swift     the companion dot: follow, timer ring, messages, nudges

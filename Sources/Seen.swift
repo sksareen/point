@@ -1,7 +1,12 @@
 // The app-stay log: which app was in front, from when to when. Off unless you turn it on
 // (Settings > What Point sees). It is what lets Point answer "how long do I stay on one thing?".
-// One line per stay in stays.jsonl, on this Mac only: the app's name and two times. No window
-// titles, no keys, no screen. Time away from the keyboard isn't counted. Kept for 90 days.
+// One line per stay in stays.jsonl, on this Mac only: the app's name and two times. No keys, no
+// screen. Time away from the keyboard isn't counted. Kept for 90 days.
+//
+// A second switch, also off unless you turn it on, adds what the window was showing: its title,
+// or for the Claude app and terminals the project of the Claude Code chat that was just in use.
+// That is what lets Point say which mission the time went to (MissionTime.swift). With it off,
+// no title is read or stored.
 
 import Cocoa
 
@@ -18,7 +23,20 @@ final class StayLog {
         set { UserDefaults.standard.set(newValue, forKey: settingKey); shared.apply() }
     }
 
-    private var open: Stay?
+    static let titlesKey = "stayTitles"
+    /// Also note what the front window is showing. Only counts while the log itself is on.
+    static var titlesOn: Bool {
+        get { UserDefaults.standard.bool(forKey: titlesKey) }
+        set { UserDefaults.standard.set(newValue, forKey: titlesKey); if shared.ticker != nil { shared.look() } }
+    }
+
+    // `open` changes on the main thread only; the copy is what other threads read.
+    private static let openLock = NSLock()
+    private static var openCopy: Stay?
+    private var open: Stay? {
+        didSet { Self.openLock.lock(); Self.openCopy = open; Self.openLock.unlock() }
+    }
+    private let reader = DispatchQueue(label: "point.staylog.window", qos: .utility)
     private var ticker: Timer?
     private var observers: [NSObjectProtocol] = []
 
@@ -32,7 +50,7 @@ final class StayLog {
             observers = [
                 ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
                     let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                    self?.switchTo(app?.localizedName)
+                    self?.look(app)
                 },
                 ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
                     self?.close(at: Date())
@@ -41,7 +59,7 @@ final class StayLog {
             let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.tick() }
             RunLoop.main.add(t, forMode: .common)
             ticker = t
-            switchTo(NSWorkspace.shared.frontmostApplication?.localizedName)
+            look()
         } else if !on, ticker != nil {
             close(at: Date())
             ticker?.invalidate(); ticker = nil
@@ -57,15 +75,28 @@ final class StayLog {
         open = nil
         try? FileManager.default.removeItem(at: Self.url)
         try? FileManager.default.removeItem(at: Self.openURL)
-        if ticker != nil { switchTo(NSWorkspace.shared.frontmostApplication?.localizedName) }
+        if ticker != nil { look() }
     }
 
-    private func switchTo(_ app: String?) {
+    /// Note the app in front and, with titles on, what its window is showing. That part is read
+    /// off the main thread: another app answers it, and may be slow to.
+    private func look(_ app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) {
         let now = Date()
-        if open?.app == app { return }
+        guard Self.titlesOn, let app else { switchTo(app?.localizedName, what: nil, at: now); return }
+        reader.async { [weak self] in
+            let what = FrontWindow.what(of: app)
+            DispatchQueue.main.async { self?.switchTo(app.localizedName, what: what, at: now) }
+        }
+    }
+
+    /// A stay ends when the app changes or its window shows something else.
+    private func switchTo(_ app: String?, what: String?, at now: Date) {
+        guard ticker != nil else { return }   // the log was switched off while a title was being read
+        if open?.app == app, MissionTime.clean(open?.what) == MissionTime.clean(what) { return }
         close(at: now)
         guard let app, Self.idle() < Self.idleAfter else { return }
-        open = Stay(app: app, start: Int(now.timeIntervalSince1970), end: Int(now.timeIntervalSince1970))
+        let t = Int(now.timeIntervalSince1970)
+        open = Stay(app: app, start: t, end: t, what: what)
     }
 
     private func tick() {
@@ -73,11 +104,12 @@ final class StayLog {
         if idle >= Self.idleAfter {
             close(at: Date().addingTimeInterval(-idle))   // the stay ended when the input did
         } else if open == nil {
-            switchTo(NSWorkspace.shared.frontmostApplication?.localizedName)
+            look()
         } else {
             // Checkpoint, so a crash or a forced quit loses nothing.
             open?.end = Int(Date().timeIntervalSince1970)
             if let open, let data = try? JSONEncoder().encode(open) { try? data.write(to: Self.openURL, options: .atomic) }
+            if Self.titlesOn { look() }   // same app, another window or tab
         }
     }
 
@@ -87,6 +119,7 @@ final class StayLog {
         try? FileManager.default.removeItem(at: Self.openURL)
         stay.end = max(stay.start, Int(date.timeIntervalSince1970))
         Self.append(stay)
+        MissionTime.stayEnded()   // does nothing unless titles and missions are on
     }
 
     private func recoverOpenStay() {
@@ -122,13 +155,31 @@ final class StayLog {
         try? (text + (kept.isEmpty ? "" : "\n")).write(to: Self.url, atomically: true, encoding: .utf8)
     }
 
-    /// Finished stays that ended at or after `since`, plus the one in progress.
+    /// Finished stays that ended at or after `since`, plus the one in progress. Safe on any thread.
     static func load(since: Int) -> [Stay] {
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        var out = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Stay.self, from: Data($0.utf8)) }
-            .filter { $0.end >= since }
-            .map { Stay(app: $0.app, start: max($0.start, since), end: $0.end) }   // only the part inside the window
-        if var now = shared.open { now.end = Int(Date().timeIntervalSince1970); out.append(now) }
+        // Lines are in the order the stays ended, so read back from the newest and stop once
+        // they are well before `since`.
+        let decoder = JSONDecoder()
+        var out: [Stay] = []
+        var before = 0
+        for line in text.split(separator: "\n").reversed() {
+            guard var stay = try? decoder.decode(Stay.self, from: Data(line.utf8)) else { continue }
+            if stay.end < since {
+                before += 1
+                if before > 50 { break }
+                continue
+            }
+            stay.start = max(stay.start, since)   // only the part inside the window
+            out.append(stay)
+        }
+        out.reverse()
+        openLock.lock(); let open = openCopy; openLock.unlock()
+        if var now = open {
+            now.start = max(now.start, since)
+            now.end = Int(Date().timeIntervalSince1970)
+            out.append(now)
+        }
         return out
     }
 
@@ -153,6 +204,31 @@ final class StayLog {
             CompanionDot.shared.say("Reading what you've said…")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { SubjectReading.tell() }
+    }
+}
+
+/// What an app's front window is showing, in a few words. Only called with the titles switch on.
+enum FrontWindow {
+    /// The Claude app and terminals: their window titles say little, the chat's project says more.
+    static let chatApps: Set<String> = [
+        "com.anthropic.claudefordesktop", "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty",
+        "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper",
+    ]
+    static let chatPrefix = "Claude Code: "
+
+    static func what(of app: NSRunningApplication) -> String? {
+        if chatApps.contains(app.bundleIdentifier ?? ""), let project = CodeChats.recentProject() { return chatPrefix + project }
+        guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, 0.5)
+        var window: AnyObject?
+        guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &window) == .success
+                || AXUIElementCopyAttributeValue(ax, kAXMainWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        var title: AnyObject?
+        guard AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
+              let text = (title as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return String(text.prefix(160))
     }
 }
 

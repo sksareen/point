@@ -1,4 +1,4 @@
-// "Plan today": from the sticky pad's List tab. Tick the open items from earlier days you want
+// "Plan today": from the header of Point's window, on Today. Tick the open items from earlier days you want
 // to carry over, type (or dictate) what's new, and today's section is built at the top of list.md.
 // ListPlan.swift does the rewriting.
 //

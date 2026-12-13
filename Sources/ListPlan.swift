@@ -13,6 +13,13 @@ enum ListPlan {
         let section: String  // the heading it sits under, "" if none
     }
 
+    /// The list's text, to change and write back. "" when there is no list yet; nil when there is
+    /// one but it can't be read (another encoding, a read error), so nothing writes over it.
+    static func readForEdit() -> String? {
+        if let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) { return text }
+        return FileManager.default.fileExists(atPath: LIST_FILE.path) ? nil : ""
+    }
+
     static func heading(for date: Date) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

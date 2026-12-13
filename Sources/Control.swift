@@ -217,16 +217,29 @@ enum AgentControl {
             return ["ok": true, "memory": AskMemory.report()]
 
         case "note":
-            // What the sticky pad would get for these spoken words, without saving it; nil if they aren't a note.
+            // What the note in Point's window would get for these spoken words, without saving it; nil if they aren't a note.
             return ["ok": true, "note": VoiceCommand.noteBody(a["text"] as? String ?? "") ?? NSNull()]
 
         case "hub":
-            // Point's window. {"tab": "chat|list|note|status"} opens it there; {"next": true} is ⇧⇥;
-            // {"snapshot": path} saves a picture; {"hide": true} puts it away.
-            return onMain { () -> [String: Any] in
-                let hub = StickyNoteController.shared
-                let tabs: [String: StickyNoteController.Tab] = ["chat": .chat, "list": .list, "note": .note, "status": .status]
-                if let t = (a["tab"] as? String).flatMap({ tabs[$0] }) { hub.show(t) }
+            // Point's window. {"tab": "today|week|notes"} opens it on that tab; "chat" and "chats" open
+            // that sheet over the tab in front (the old names list, note and status still work).
+            // {"sheet": "close"} closes a sheet; {"fold": true|false} folds or unfolds the rest of the
+            // list under Next up; {"next": true} is ⇧⇥; {"snapshot": path} saves a picture;
+            // {"hide": true} puts it away, after the picture. With {"quiet": true} the window opens
+            // without taking the keyboard from the app in front. Reports "tab" (today, week or
+            // notes), "sheet" (chat, chats or none) and "box_cursor" (the box has the cursor).
+            // For testing the box: {"box": "a line"} types the line into it and presses Return, waits for
+            // what comes of it and reports that under "box" (kind, items, the line shown above the box
+            // and its button, what the field holds); with {"ask": true} it is ⌘Return, with {"esc": true}
+            // Esc. {"box_button": true} presses that button.
+            let hub = StickyNoteController.shared
+            onMain {
+                let tabs: [String: StickyNoteController.Tab] = [
+                    "today": .list, "week": .week, "notes": .note, "chat": .chat, "chats": .status,
+                    "list": .list, "note": .note, "status": .status]
+                if let t = (a["tab"] as? String).flatMap({ tabs[$0] }) { hub.show(t, activate: a["quiet"] as? Bool != true) }
+                if a["sheet"] as? String == "close" { hub.closeSheet() }
+                if let f = a["fold"] as? Bool { StickyNoteController.listFolded = f }
                 if let d = a["dock"] as? Bool { StickyNoteController.docked = d }
                 if let o = a["opacity"] as? Double { StickyNoteController.opacity = o }
                 if let t = a["tint"] as? String {
@@ -235,11 +248,31 @@ enum AgentControl {
                 }
                 if let z = a["text_step"] as? Int { Ask.stepTextScale(z) }
                 if a["next"] as? Bool == true { hub.nextTab() }
+            }
+            var box: [String: Any]?
+            if let line = a["box"] as? String {
+                // The judge answers on the main queue, so the wait is here, off it.
+                let done = DispatchSemaphore(value: 0)
+                let began = Date()
+                DispatchQueue.main.async {
+                    let key: StickyNoteController.BoxKey = a["esc"] as? Bool == true ? .esc : a["ask"] as? Bool == true ? .ask : .enter
+                    hub.typeInBox(line, key: key) { box = $0; done.signal() }
+                }
+                guard done.wait(timeout: .now() + 10) == .success else { throw Failure(description: "the box didn't answer") }
+                box?["ms"] = Int(Date().timeIntervalSince(began) * 1000)
+            }
+            if a["box_button"] as? Bool == true { box = onMain { hub.pressBoxButton() } }
+            return onMain { () -> [String: Any] in
+                let saved = (a["snapshot"] as? String).map { hub.snapshot(to: $0) }
                 if a["hide"] as? Bool == true { hub.hide() }
-                var out: [String: Any] = ["ok": true, "open": hub.isVisible, "tab": "\(hub.tab)",
+                let tab = hub.base == .week ? "week" : hub.base == .note ? "notes" : "today"
+                let sheet = hub.sheet == .chat ? "chat" : hub.sheet == .status ? "chats" : "none"
+                var out: [String: Any] = ["ok": true, "open": hub.isVisible, "tab": tab, "sheet": sheet,
+                                          "folded": StickyNoteController.listFolded, "box_cursor": hub.boxHasCursor,
                                           "docked": StickyNoteController.docked, "opacity": StickyNoteController.opacity,
                                           "frame": NSStringFromRect(hub.frame)]
-                if let path = a["snapshot"] as? String { out["saved"] = hub.snapshot(to: path) }
+                if let saved { out["saved"] = saved }
+                if let box { out["box"] = box }
                 // {"plan": path} opens Plan today and saves a picture of it; {"plan": "close"} puts it away.
                 if let path = a["plan"] as? String {
                     if path == "close" { PlanTodayController.shared.close() }
@@ -248,11 +281,80 @@ enum AgentControl {
                 return out
             }
 
+        case "hub_data":
+            // What the Today and Week views are showing: missions with their time and open counts,
+            // what is running, what is next, chats waiting, the week's reps and lessons. Read fresh, so
+            // it is the same with the window away. "loads" counts how often the window's own copy was
+            // loaded; it stands still while the window is away.
+            return ["ok": true, "data": HubModel.dump(), "loads": onMain { HubModel.shared.loads }]
+
+        case "hub_action":
+            // What the Today view's cards do, by the same path as a click. {"do": "start", "task": words}
+            // starts 25 minutes on a to-do ("minutes" for another length); "done" ends the session and
+            // ticks it; "add_time" gives the timer 10 more minutes ("minutes" for another amount); "stop"
+            // stops it; {"do": "filter", "label": name} shows that label alone, again for everything;
+            // "chats" opens the chats. Reports the timer and whether a focus session is going.
+            let action = a["do"] as? String ?? ""
+            let minutes = (a["minutes"] as? NSNumber)?.intValue
+            try onMain {
+                switch action {
+                case "start":
+                    guard let task = a["task"] as? String, !task.isEmpty else { throw Failure(description: "task is required") }
+                    HubActions.start(task, minutes: minutes ?? 25)
+                case "done": HubActions.done()
+                case "add_time": HubActions.addTime(minutes: minutes ?? 10)
+                case "stop": HubActions.stop()
+                case "filter":
+                    guard let label = (a["label"] as? String).flatMap({ Missions.resolve($0) }) else { throw Failure(description: "no such label") }
+                    HubActions.filter(label)
+                case "chats": HubActions.openChats()
+                default: throw Failure(description: "do is start, done, add_time, stop, filter or chats")
+                }
+            }
+            return onMain {
+                ["ok": true, "timer": timerState(), "focusing": FocusSession.shared.active,
+                 "filter": StickyNoteController.missionFilter ?? "all"]
+            }
+
+        case "judge":
+            // What the box would make of a line. {"text": …} gives the verdict and how long it took, and
+            // changes nothing; with {"box": true} it is read the way the "Ask or add" box reads it, where a
+            // line with no "add" in it can be a to-do. {"selftest": true} runs the built-in lines against a
+            // made-up list.
+            if a["selftest"] as? Bool == true {
+                var out = Judge.selfTestBlocking()
+                out["ok"] = true
+                return out
+            }
+            guard let text = a["text"] as? String else { throw Failure(description: "text or selftest needed") }
+            let began = Date()
+            let v = a["box"] as? Bool == true ? Judge.boxVerdictBlocking(text) : Judge.verdictBlocking(text)
+            return ["ok": true, "available": Judge.available, "kind": v.kind.rawValue, "items": v.items, "why": v.why,
+                    "bare": v.bare, "ms": Int(Date().timeIntervalSince(began) * 1000)]
+
+        case "reps":
+            // Exposure reps and lessons: the week's count, every list item's kind, the recent lessons.
+            // {"sort": true} tags untagged items first and waits for it; {"lesson": text} saves one;
+            // {"item": words, "kind": "ship|claim|ask|none"} corrects one.
+            var tagged: Int?
+            if a["sort"] as? Bool == true { tagged = Reps.tagNow() ?? -1 }
+            if let lesson = a["lesson"] as? String, !Reps.addLesson(lesson) { throw Failure(description: "nothing new to save") }
+            if let item = a["item"] as? String, let k = a["kind"] as? String {
+                guard let kind = Reps.Kind(words: k) else { throw Failure(description: "kind is ship, claim, ask or none") }
+                guard onMain({ Reps.correct(item, to: kind) }) else { throw Failure(description: "no such item") }
+            }
+            var out = onMain { Reps.status() }
+            if let tagged { out["tagged"] = tagged }
+            return out
+
         case "missions":
             // The missions and every list item's label. {"sort": true} sorts unlabeled items first and
-            // waits for it; {"item": words, "label": name} sets one by hand; {"view": "day|mission"} and
-            // {"filter": name or "all"} change what the List tab shows.
-            if let v = a["view"] as? String { onMain { StickyNoteController.byMission = v == "mission" } }
+            // waits for it; {"item": words, "label": name} sets one by hand; {"view": "next|day|mission"}
+            // and {"filter": name or "all"} change what Today's list shows.
+            if let v = a["view"] as? String {
+                guard let order = StickyNoteController.ListOrder(rawValue: v) else { throw Failure(description: "view is next, day or mission") }
+                onMain { StickyNoteController.listOrder = order }
+            }
             if let f = a["filter"] as? String { onMain { StickyNoteController.missionFilter = Missions.resolve(f) } }
             var sorted: Int?
             if a["sort"] as? Bool == true { sorted = Missions.sortNow() ?? -1 }
@@ -270,10 +372,58 @@ enum AgentControl {
                                                         "label": Missions.label(for: $0.text, names: names) ?? ""] as [String: Any] },
                 "counts": counts.labels.map { "\($0.name) \($0.open)" }.joined(separator: ", "),
                 "unsorted": counts.unsorted,
-                "view": onMain { StickyNoteController.byMission } ? "mission" : "day",
+                "view": onMain { StickyNoteController.listOrder.rawValue },
                 "filter": onMain { StickyNoteController.missionFilter } ?? "all",
             ]
             if let sorted { out["sorted"] = sorted }
+            return out
+
+        case "mission_time":
+            // Time per mission, from the activity log. {"days": n}: seconds per label for today (1) or
+            // the last n days, and the biggest things under Other. {"sort": true} sorts unlabeled things
+            // first and waits. {"thing": words, "label": name} (or {"app": name, "label": name} for a
+            // whole app) sets a rule by hand; the label "auto" takes it away. {"things": n} adds the
+            // top n things by time with the label each has. {"front": true} (or a bundle id) adds what
+            // Point would note right now for the app in front (or that app), without logging it.
+            // {"try": ["App: title", ...]} asks the sorter about those names and keeps nothing.
+            guard MissionTime.on else {
+                return ["ok": true, "on": false,
+                        "why": "Needs the activity log and its window titles (Settings > What Point sees), and a missions.md."]
+            }
+            var out: [String: Any] = ["ok": true, "on": true]
+            if let label = a["label"] as? String {
+                let done: Bool
+                if let app = a["app"] as? String { done = MissionTime.setRule(app: app, title: a["title"] as? String ?? "", to: label) }
+                else if let thing = a["thing"] as? String { done = MissionTime.setRule(thing, to: label) }
+                else { throw Failure(description: "thing or app is required with label") }
+                guard done else { throw Failure(description: "no such label, or nothing that was in front goes by those words") }
+            }
+            if a["sort"] as? Bool == true { out["sorted"] = MissionTime.sortNow() ?? -1 }
+            let days = min(90, max(1, (a["days"] as? NSNumber)?.intValue ?? 1))
+            let rows = { (r: [MissionTime.Row]) in r.map { ["name": $0.name, "seconds": $0.seconds] as [String: Any] } }
+            if let t = MissionTime.totals(days: days, top: 5) {
+                out["days"] = days; out["labels"] = rows(t.rows); out["mostly_other"] = rows(t.mostlyOther)
+                out["total_seconds"] = t.total; out["untitled_seconds"] = t.untitled
+                out["summary"] = t.rows.map { "\($0.name) \(MissionTime.clock($0.seconds))" }.joined(separator: ", ")
+            }
+            if let n = (a["things"] as? NSNumber)?.intValue, n > 0 {
+                out["things"] = MissionTime.things(days: days).prefix(min(n, 100)).map {
+                    ["name": $0.thing.name, "seconds": $0.seconds, "label": $0.label ?? ""] as [String: Any]
+                }
+            }
+            if let names = a["try"] as? [String], !names.isEmpty {
+                let got = Missions.sortActivity(Array(names.prefix(60)), taught: MissionTime.rules().map(\.line), missions: Missions.all())
+                guard let got else { throw Failure(description: "Claude didn't answer") }
+                out["tried"] = names.prefix(60).enumerated().map { ["name": $0.element, "label": got[$0.offset] ?? ""] }
+            }
+            if let front = a["front"] {
+                // A bundle id means that app, and nothing if it isn't running; anything else, the app in front.
+                let app = (front as? String).map { id in NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == id } }
+                    ?? onMain { NSWorkspace.shared.frontmostApplication }
+                if let app { out["front"] = ["app": app.localizedName ?? "", "what": FrontWindow.what(of: app) ?? ""] }
+            }
+            out["rules"] = MissionTime.rules().map { ["app": $0.app, "title": $0.title, "label": $0.label] }
+            out["unsorted"] = MissionTime.unsorted().count
             return out
 
         case "code_chats":

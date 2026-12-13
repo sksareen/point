@@ -1,13 +1,22 @@
-// Sticky pad: one persistent note that floats over everything.
-// Toggle: double-tap the trigger key (or ⌃⇧N, or the menu). Esc hides.
-// Text autosaves on every keystroke to ~/Library/Application Support/Point/sticky.txt and stays until you
-// delete it. Max 1440 chars. With the pad open, hold the trigger key to dictate into it.
+// Point's window. Double-tap the trigger key (or ⌃⇧N, or the menu) opens it; Esc puts it away.
+//
+// Three tabs. Today is the home view: the missions with today's time and what is running or
+// next (TodayTop), the to-do list from list.md, then the chats waiting and the week's reps
+// (TodayBottom). Week is the review (WeekView). Notes is one note, saved on every keystroke to
+// sticky.txt in Point's folder, at most 1440 characters; hold the trigger key to dictate into it.
+// At the bottom of every tab is one box: type a line and it is added to the list or asked.
+//
+// Two sheets slide up over whichever tab is in front: the conversation with Ask Point, and the
+// Claude Code chats. A slim strip above a sheet keeps the day in view (SheetStrip).
+//
+// The panels and Week draw a HubData (HubData.swift). This file owns the window, the list, the
+// note and the box, and says where everything sits.
 
 import Cocoa
 import SwiftUI
 
 let STICKY_FILE = POINT_DIR.appendingPathComponent("sticky.txt")
-/// A read-only list another tool keeps up to date (e.g. a notebook mirror), shown on the pad's List tab.
+/// The to-do list Today shows. Point edits it, and so may another tool (e.g. a notebook mirror).
 /// Markdown: "## " headings and "- [ ]" / "- [x]" / "- [-]" items.
 let LIST_FILE = POINT_DIR.appendingPathComponent("list.md")
 let NOTE_MAX_CHARS = 1440
@@ -16,7 +25,7 @@ let NOTE_MAX_CHARS = 1440
 private let NOTE_ACCENT = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.18, alpha: 1.0)
 private let NOTE_RADIUS: CGFloat = 14
 
-final class StickyNoteController: NSObject, NSTextViewDelegate {
+final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     static let shared = StickyNoteController()
 
     private static let originKey = "stickyOrigin"
@@ -25,7 +34,6 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private var panel: StickyPanel?
     private var textView: NSTextView!
     private var counter: NSTextField!
-    private var hint: NSTextField!
     private var returnTo: NSRunningApplication?
     private var noteScroll: NSScrollView!
     private var listScroll: NSScrollView!
@@ -33,18 +41,42 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private var tabs: NSSegmentedControl!
     private var planButton: NSButton!
     private var viewButton: NSButton!
+    private var newButton: NSButton!
+    private var closeButton: NSButton!
+    private var chatButton: NSButton!
     private var addField: NSTextField!
+    private var addBox: NSView!
+    /// The line just above the box that says what a typed line did, and its one button.
+    private var boxRow: NSView!
+    private var boxNote: InkLine!
+    private var boxButton: NSButton!
     private var listTimer: Timer?
     private var listStamp: Date?
-    /// Point's one window: the conversation, the to-do list, the note, and what's going on.
-    /// ⇧⇥ goes to the next one.
-    enum Tab: Int, CaseIterable { case chat, list, note, status }
+    /// Point's one window has three tabs: Today (`list`: the to-do list between its two panels),
+    /// Week and Notes. ⇧⇥ goes to the next one. The conversation (`chat`) and the Claude Code
+    /// chats (`status`) are sheets that slide up over whichever tab is in front.
+    enum Tab: Int, CaseIterable { case chat, list, note, status, week }
+    /// The tabs, in the order the control shows them.
+    private static let bases: [Tab] = [.list, .week, .note]
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
-    /// Kept between openings and launches.
-    private(set) var tab: Tab = Tab(rawValue: UserDefaults.standard.integer(forKey: "hubTab")) ?? .chat {
-        didSet { UserDefaults.standard.set(tab.rawValue, forKey: "hubTab") }
+    private var topHost: NSHostingView<AnyView>!
+    private var bottomHost: NSHostingView<AnyView>!
+    private var weekHost: NSHostingView<AnyView>!
+    private var stripHost: NSHostingView<AnyView>!
+    private var sheetView: NSView!
+    /// The tab in front, kept between openings and launches. A saved Chat or Status, from when
+    /// those were tabs, opens on Today.
+    private(set) var base: Tab = {
+        let saved = Tab(rawValue: UserDefaults.standard.integer(forKey: "hubTab")) ?? .list
+        return bases.contains(saved) ? saved : .list
+    }() {
+        didSet { UserDefaults.standard.set(base.rawValue, forKey: "hubTab") }
     }
+    /// The sheet over it: `.chat`, `.status`, or none. Not kept: the window opens on its tab.
+    private(set) var sheet: Tab?
+    /// What is in front: the sheet if one is open, else the tab.
+    var tab: Tab { sheet ?? base }
     private var showingList: Bool { tab == .list }
 
     var isVisible: Bool { panel?.isVisible == true }
@@ -65,13 +97,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         }
         textView.string = load()
         restyleDone()
-        updateCounter()
-        tab = t
-        tabs.selectedSegment = t.rawValue
-        applyTab()
+        let wasVisible = isVisible && !hiding
+        if !wasVisible { HubModel.shared.start() }
+        // Chat and the chats come up over the tab that is in front; anything else is a tab.
+        if t == .chat || t == .status { go(sheet: t, slide: wasVisible) } else { go(to: t, sheet: nil, slide: wasVisible) }
         applyFloat()
         applyLook()
-        let wasVisible = isVisible && !hiding
         hiding = false
         if activate {
             NSApp.activate(ignoringOtherApps: true)
@@ -124,9 +155,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         return 0.299 * t.redComponent + 0.587 * t.greenComponent + 0.114 * t.blueComponent > 0.62
     }
     static var ink: NSColor { onLight ? NSColor(white: 0.08, alpha: 1) : .white }
+    /// The one accent: the cursor, a waiting chat, the dot that says an answer is coming.
+    static var accent: NSColor { NOTE_ACCENT }
     static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
     static var inkDone: NSColor { ink.withAlphaComponent(0.55) }
-    static var inkFaint: NSColor { ink.withAlphaComponent(0.6) }
+    static var inkFaint: NSColor { ink.withAlphaComponent(0.66) }   // the same strength as the panels' soft text
     /// The system font's rounded cut: easier to read at list sizes over a busy background.
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let base = NSFont.systemFont(ofSize: size, weight: weight)
@@ -136,10 +169,25 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private var tintView: NSView?
     private var hiding = false
 
-    // The List tab, with missions written: by day or by mission, and all of it or one label.
-    static var byMission: Bool {
-        get { UserDefaults.standard.bool(forKey: "listByMission") }
-        set { UserDefaults.standard.set(newValue, forKey: "listByMission"); shared.listChanged() }
+    // Today's list, with missions written: what's next on top, by day or by mission, and all of
+    // it or one label. With no missions it is by day.
+    enum ListOrder: String, CaseIterable {
+        case next, day, mission
+        var title: String { self == .next ? "Next up" : self == .day ? "By day" : "By mission" }
+    }
+    static var listOrder: ListOrder {
+        get {
+            if let saved = UserDefaults.standard.string(forKey: "listOrder").flatMap(ListOrder.init(rawValue:)) { return saved }
+            // Before Next up there were two, kept as a Bool: true was by mission.
+            guard UserDefaults.standard.object(forKey: "listByMission") != nil else { return .next }
+            return UserDefaults.standard.bool(forKey: "listByMission") ? .mission : .day
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "listOrder"); shared.listChanged() }
+    }
+    /// In Next up, the rest of the list stays folded under the top few until its line is clicked.
+    static var listFolded: Bool {
+        get { !UserDefaults.standard.bool(forKey: "listRestShown") }
+        set { UserDefaults.standard.set(!newValue, forKey: "listRestShown"); shared.listChanged() }
     }
     static var missionFilter: String? {
         get { UserDefaults.standard.string(forKey: "listMissionFilter") }
@@ -184,13 +232,38 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         }
     }
 
-    /// The conversation tab's content (AskController decides what it shows).
+    /// The conversation sheet's content (AskController decides what it shows).
     func setChat(_ view: AnyView) {
         if panel == nil { build() }
         chatHost.rootView = view
+        layoutHeader()
     }
 
+    /// A conversation started or ended: the header's Chat and New buttons follow.
+    func conversationChanged() { if panel != nil { layoutHeader() } }
+
+    /// The conversation ended (New, or ended from elsewhere) and left nothing to read: no empty
+    /// sheet stays up. It goes, and the cursor goes to the box.
+    func conversationEnded() {
+        guard sheet == .chat, isVisible, !hiding else { return }
+        go(sheet: nil)
+        panel?.makeFirstResponder(addField)
+        // The conversation's own views settle a moment later and may drop the cursor or take it
+        // into the sheet going down: it comes back to the box, unless something else has it.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.sheet == nil, let panel = self.panel, !self.boxHasCursor else { return }
+            let holder = panel.firstResponder
+            if holder === panel || (holder as? NSView)?.isDescendant(of: self.chatHost) == true {
+                panel.makeFirstResponder(self.addField)
+            }
+        }
+    }
+
+    /// For testing: the box has the cursor.
+    var boxHasCursor: Bool { addField?.currentEditor() != nil }
+
     func snapshot(to path: String) -> Bool {
+        finishSlide()   // the picture shows where things end up, not a sheet half way
         guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
         view.cacheDisplay(in: view.bounds, to: rep)
         return (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
@@ -201,66 +274,371 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         case .note:
             panel?.makeFirstResponder(textView)
             textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        case .list: panel?.makeFirstResponder(addField)
+        case .list, .week: panel?.makeFirstResponder(addField)
         case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
         case .status: panel?.makeFirstResponder(nil)
         }
     }
 
-    // ─── List tab ────────────────────────────────────────────────────────────
+    // ─── Tabs and sheets ─────────────────────────────────────────────────────
 
     func nextTab() { switchTab() }
 
-    /// ⇧⇥: the next tab, round and round.
+    /// ⇧⇥: the next tab, round and round. A sheet goes away, as it does for a click on a tab.
     private func switchTab() {
-        tab = Tab(rawValue: (tab.rawValue + 1) % Tab.allCases.count) ?? .chat
-        tabs.selectedSegment = tab.rawValue
-        applyTab()
+        let at = Self.bases.firstIndex(of: base) ?? 0
+        go(to: Self.bases[(at + 1) % Self.bases.count], sheet: nil)
         focusTab()
     }
 
     @objc private func tabChanged() {
-        tab = Tab(rawValue: tabs.selectedSegment) ?? .chat
-        applyTab()
+        let at = tabs.selectedSegment
+        go(to: Self.bases.indices.contains(at) ? Self.bases[at] : .list, sheet: nil)
         focusTab()
     }
 
+    /// Esc, Close, or a click on a tab: the sheet goes back down and the tab under it is in front.
+    func closeSheet() {
+        guard sheet != nil else { return }
+        go(sheet: nil)
+        focusTab()
+    }
+
+    @objc private func closeClicked() { closeSheet() }
+    @objc private func chatClicked() { show(.chat) }
+
+    /// Changes what is in front: the tab, the sheet over it, or both. `slide` false when the
+    /// window itself is only now appearing.
+    private func go(to newBase: Tab? = nil, sheet newSheet: Tab?, slide: Bool = true) {
+        if panel == nil { build() }
+        finishSlide()
+        let before = sheet
+        let covered = baseViews.filter { !$0.isHidden }
+        if let newBase { base = newBase }
+        sheet = newSheet
+        tabs.selectedSegment = Self.bases.firstIndex(of: base) ?? 0
+        applyTab()
+        if slide, isVisible, !hiding, (before == nil) != (newSheet == nil) {
+            slideSheet(opening: newSheet != nil, was: before, covered: covered)
+        }
+    }
+
     private func applyTab() {
-        let list = tab == .list
-        planButton?.isHidden = !list
-        viewButton?.isHidden = !list || !Missions.on
-        addField?.isHidden = !list
-        noteScroll.isHidden = tab != .note
-        listScroll.isHidden = !list
-        chatHost.isHidden = tab != .chat
-        statusHost.isHidden = tab != .status
-        hint.isHidden = tab == .chat || tab == .status
-        if tab == .note { updateCounter() } else { counter.isHidden = true }
+        applyHidden()
         listTimer?.invalidate()
         listTimer = nil
-        if tab == .status { CodeChatsController.shared.model.start() } else { CodeChatsController.shared.model.stop() }
-        if tab == .chat { chatHost.rootView = AskController.shared.chatView() }
-        switch tab {
-        case .list:
-            hint.stringValue = Self.listHint
+        if sheet == .status { CodeChatsController.shared.model.start() } else { CodeChatsController.shared.model.stop() }
+        if sheet == .chat { chatHost.rootView = AskController.shared.chatView() }
+        // Under a sheet too, so Today is up to date when the sheet goes.
+        if base == .list {
             reloadList(force: true)
             // Cheap check of the file's date while the list is on screen, so updates show up live.
             listTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.reloadList(force: false) }
-        case .note: hint.stringValue = "⌘L done · ⇧⇥ next · esc to hide"
-        case .status, .chat: break
+        }
+        layoutHeader()
+    }
+
+    /// What a tab shows with no sheet over it.
+    private var baseViews: [NSView] {
+        ([topHost, listScroll, bottomHost, weekHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
+    }
+
+    /// Shows and hides the views for the tab and sheet as they are now.
+    private func applyHidden() {
+        let open = sheet != nil
+        sheetView.isHidden = !open
+        chatHost.isHidden = sheet != .chat
+        statusHost.isHidden = sheet != .status
+        listScroll.isHidden = base != .list || open
+        weekHost.isHidden = base != .week || open
+        noteScroll.isHidden = base != .note || open
+        addBox.isHidden = open
+        placeBoxNote()
+        updateCounter()   // the counter, then the two panels and where everything sits
+    }
+
+    // A sheet comes up from the bottom edge in 0.18 s while what it covers fades, and goes back
+    // the same way. The views are already where they end up: only what is drawn moves, so a
+    // slide can be cut short at any point (`finishSlide`).
+    private var slideEnd: (() -> Void)?
+    private var slides = 0
+
+    private func finishSlide() {
+        let end = slideEnd
+        slideEnd = nil
+        end?()
+    }
+
+    private func slideSheet(opening: Bool, was: Tab?, covered: [NSView]) {
+        guard let sheetView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let under = opening ? covered : baseViews.filter { !$0.isHidden }
+        if opening {
+            under.forEach { $0.isHidden = false }
+        } else {
+            sheetView.isHidden = false
+            (was == .status ? statusHost : chatHost)?.isHidden = false
+        }
+        let time = 0.18
+        // Which way is down for these layers: the tabs sit in the top half, so ask them.
+        let yUp = (tabs.layer?.position.y ?? .greatestFiniteMagnitude) > (tabs.superview?.layer?.bounds.midY ?? 0)
+        let drop = (yUp ? -1 : 1) * sheetView.frame.height
+        let move = CABasicAnimation(keyPath: "transform.translation.y")
+        move.fromValue = opening ? drop : 0
+        move.toValue = opening ? 0 : drop
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = opening ? 1 : 0
+        fade.toValue = opening ? 0 : 1
+        for a in [move, fade] {
+            a.duration = time
+            a.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
+            a.fillMode = .forwards
+            a.isRemovedOnCompletion = false
+        }
+        sheetView.layer?.add(move, forKey: "sheet")
+        under.forEach { $0.layer?.add(fade, forKey: "sheet") }
+        slides += 1
+        let this = slides
+        slideEnd = { [weak self] in
+            (under + [sheetView]).forEach { $0.layer?.removeAnimation(forKey: "sheet") }
+            self?.applyHidden()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) { [weak self] in
+            if self?.slides == this { self?.finishSlide() }
         }
     }
+
+    // ─── Where everything sits ───────────────────────────────────────────────
+    // Under the header row, placed by hand. Today: the top panel, the list, the bottom panel.
+    // Week: its view. Notes: the note. Then the box, on all three. A sheet covers all of it, the
+    // box too: the strip, then the conversation or the chats. The panels and the strip say how
+    // tall they are (HubLive's onHeight) and the list takes what is left.
+
+    private var topHeight: CGFloat = 0
+    private var bottomHeight: CGFloat = 0
+    private var stripHeight: CGFloat = 0
+    private var panelsSized = false
+
+    /// A panel, or the strip, kept up to date with the real data. It says how tall it is from
+    /// inside SwiftUI's own layout, so the window moves things a moment later, not during it.
+    private func hubHost<V: View>(_ height: ReferenceWritableKeyPath<StickyNoteController, CGFloat>,
+                                  @ViewBuilder _ content: @escaping (HubData) -> V) -> NSHostingView<AnyView> {
+        let host = NSHostingView(rootView: AnyView(HubLive(onHeight: { [weak self] h in
+            DispatchQueue.main.async {
+                guard let self, abs(self[keyPath: height] - h) > 0.5 else { return }
+                self[keyPath: height] = h
+                self.layoutContent()
+            }
+        }, content)))
+        host.sizingOptions = []   // the window sizes it, not the other way round
+        host.isHidden = true
+        return host
+    }
+
+    private func layoutContent() {
+        guard let box = addBox, let bg = box.superview, let sheetView, let counter else { return }
+        let w = bg.bounds.width, h = bg.bounds.height
+        let z = CGFloat(Ask.textScale)
+        let m = HubLook.margin
+        // Where the SwiftUI views start, right under the header row (taller at a large text size).
+        let hostTop = h - max(38, ceil(tabs?.frame.height ?? 20) + 18)
+        let textTop = hostTop + 2  // the list and the note pad themselves 2 points less
+
+        // The box, as tall as the text size asks, on the margin like the cards, its words starting
+        // where theirs do (the field's own cell adds 2).
+        let boxHeight = ceil(13 * z + 18)
+        box.frame = NSRect(x: m, y: 12, width: w - 2 * m, height: boxHeight)
+        if let add = addField, let font = add.font {
+            let line = ceil(font.ascender - font.descender) + 4
+            let pad = Self.cardPad(Ask.textScale) - 2
+            add.frame = NSRect(x: pad, y: floor((boxHeight - line) / 2), width: box.bounds.width - 2 * pad, height: line)
+        }
+        // The line that says what the box just did sits on top of it, the button right after the
+        // words, and takes room only while it shows.
+        var shelf = box.frame.maxY
+        if boxNoteShowing, let row = boxRow, let note = boxNote, let button = boxButton {
+            let small = Self.font(11 * z, .medium)
+            let lineHeight = ceil(small.ascender - small.descender)
+            row.frame = NSRect(x: 20, y: shelf + 6, width: w - 40, height: lineHeight + 8)
+            let pill = boxPress == nil ? 0 : ceil(button.attributedTitle.size().width + 2 * (6 + 3 * z))
+            let words = min(ceil(note.words.size().width) + 2, row.frame.width - (pill > 0 ? pill + 8 : 0))
+            note.frame = NSRect(x: 0, y: floor((row.frame.height - lineHeight) / 2), width: max(0, words), height: lineHeight)
+            button.frame = NSRect(x: note.frame.maxX + 8, y: 0, width: pill, height: row.frame.height)
+            button.layer?.cornerRadius = row.frame.height / 2
+            shelf = row.frame.maxY
+        }
+        let open = sheet != nil
+
+        // Today. A panel that says 1 point or less has nothing to show and gets no room. In a
+        // window too short for all three, the bottom panel gives way while the list has under
+        // three lines, then the top one if the list has not even one.
+        // The first time Today is laid out after launch, the panels haven't said how tall they are
+        // yet (they say it a moment after SwiftUI lays them out), and the first frame would draw
+        // them over the list. Ask them now; what they say next corrects any small difference.
+        if !panelsSized, base == .list, let topHost, let bottomHost {
+            panelsSized = true
+            let sane = { (v: CGFloat) in v.isFinite && v < h * 0.7 ? ceil(v) : 0 }
+            if topHeight == 0 { topHeight = sane(topHost.fittingSize.height) }
+            if bottomHeight == 0 { bottomHeight = sane(bottomHost.fittingSize.height) }
+        }
+        var top = topHeight > 1 ? topHeight : 0
+        var bottom = bottomHeight > 1 ? bottomHeight : 0
+        let line = ceil(14 * z * 1.5)
+        if hostTop - top - (shelf + 2 + bottom) < 3 * line { bottom = 0 }
+        if hostTop - top - (shelf + 6) < line { top = 0 }
+        var listBottom = bottom > 0 ? shelf + 2 + bottom : shelf + 6
+        let listTop = top > 0 ? hostTop - top : textTop
+        listScroll.frame = NSRect(x: 12, y: listBottom, width: w - 24, height: max(0, listTop - listBottom))
+        // A list shorter than its room is only as tall as what it holds, and the bottom panel sits
+        // right under it. One that runs over fills the room, the panel above the box, and fades
+        // out at its foot.
+        var over = false
+        if base == .list {
+            let held = listHeight()
+            over = held > listScroll.frame.height + 0.5
+            if !over {
+                listBottom = listTop - held
+                listScroll.frame = NSRect(x: 12, y: listBottom, width: w - 24, height: held)
+            }
+        }
+        fadeList(over)
+        // An empty panel keeps a sliver at its edge, so it can still say when it has something.
+        topHost.frame = NSRect(x: 0, y: hostTop - max(top, 1), width: w, height: max(top, 1))
+        let underList = bottom > 0 ? listBottom - bottom : shelf + 2
+        bottomHost.frame = NSRect(x: 0, y: max(shelf + 2, underList), width: w, height: max(bottom, 1))
+        // (Not while a sheet is sliding: what it covers is still fading under it.)
+        if slideEnd == nil {
+            let today = base == .list && !open
+            topHost.isHidden = !today || (top == 0 && topHeight > 1)
+            bottomHost.isHidden = !today || (bottom == 0 && bottomHeight > 1)
+        }
+
+        weekHost.frame = NSRect(x: 0, y: shelf + 2, width: w, height: max(0, hostTop - shelf - 2))
+
+        // The note ends above the box, and makes room for its count when that shows.
+        counter.frame = NSRect(x: w - 108, y: shelf + 6, width: 90, height: 13)
+        let noteBottom = shelf + 6 + (counter.isHidden ? 0 : 16)
+        noteScroll.frame = NSRect(x: 12, y: noteBottom, width: w - 24, height: max(0, textTop - noteBottom))
+
+        sheetView.frame = NSRect(x: 0, y: 0, width: w, height: hostTop)
+        let strip = stripHeight > 1 ? stripHeight : 0
+        stripHost.frame = NSRect(x: 0, y: hostTop - max(strip, 1), width: w, height: max(strip, 1))
+        let under = NSRect(x: 0, y: 0, width: w, height: max(0, hostTop - strip))
+        chatHost.frame = under
+        statusHost.frame = under
+    }
+
+    /// Inside a card: as TodayTop pads its cards, so text on a card, in the box and on a sheet
+    /// starts on one line.
+    static func cardPad(_ scale: Double) -> CGFloat { 9 * (1 + CGFloat(scale)) / 2 }
+
+    /// How tall the list's lines are at its width, with the text view's own inset.
+    private func listHeight() -> CGFloat {
+        guard let lm = listView?.layoutManager, let tc = listView.textContainer else { return 0 }
+        lm.ensureLayout(for: tc)
+        var foot: CGFloat = 0
+        if lm.numberOfGlyphs > 0 {
+            lm.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: lm.numberOfGlyphs)) { rect, _, _, _, _ in
+                foot = max(foot, rect.maxY)
+            }
+        }
+        return ceil(foot + 2 * listView.textContainerInset.height)
+    }
+
+    /// While the list runs over, its last 16 points fade out, the way the conversation fades its
+    /// end, so the line under the edge is never cut through its letters.
+    private func fadeList(_ on: Bool) {
+        guard let layer = listScroll.layer else { return }
+        let height = listScroll.bounds.height
+        guard on, height > 48 else { layer.mask = nil; return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let mask = layer.mask as? CAGradientLayer ?? CAGradientLayer()
+        mask.frame = listScroll.bounds
+        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
+        mask.locations = [0, NSNumber(value: Double(16 / height))]
+        // Which way is down for these layers: the tabs sit in the top half, so ask them (as the sheet's slide does).
+        let yUp = (tabs?.layer?.position.y ?? .greatestFiniteMagnitude) > (tabs?.superview?.layer?.bounds.midY ?? 0)
+        mask.startPoint = CGPoint(x: 0.5, y: yUp ? 0 : 1)
+        mask.endPoint = CGPoint(x: 0.5, y: yUp ? 1 : 0)
+        layer.mask = mask
+        CATransaction.commit()
+    }
+
+    // ─── The header row ──────────────────────────────────────────────────────
+    // The tabs on the right and, to their left, the buttons for what is in front. Today: how the
+    // list is grouped, and Plan today. Any tab: Chat, once a conversation is going, to bring it
+    // back up. A sheet: Close, and for the conversation, New. Nothing else lives up there.
+
+    /// What the View button says: the label being shown alone, else how the list is grouped.
+    private static var viewTitle: String {
+        if Missions.on, let f = missionFilter, Missions.labelNames().contains(f) { return f }
+        return listOrder.title
+    }
+
+    private func layoutHeader() {
+        guard let tabs, let top = tabs.superview?.bounds.height, let w = tabs.superview?.bounds.width else { return }
+        // The tabs end on the margin, like everything under them.
+        tabs.frame.origin = NSPoint(x: w - tabs.frame.width - HubLook.margin, y: top - 8 - tabs.frame.height)
+        let today = tab == .list
+        let talking = AskController.shared.session != nil
+        // Nearest the tabs first, each with the title it falls back to in a narrow window.
+        let wanted: [(button: NSButton, show: Bool, title: String, short: String)] = [
+            (closeButton, sheet != nil, "Close", "Close"),
+            (newButton, sheet == .chat && talking, "New", "New"),
+            (planButton, today, "Plan today", "Plan"),
+            (viewButton, today && Missions.on, Self.viewTitle, "View"),
+            (chatButton, sheet == nil && talking, "Chat", "Chat")]
+        for b in wanted where !b.show { b.button.isHidden = true }
+        let shown = wanted.filter(\.show)
+        let room = tabs.frame.minX - 8 - HubLook.margin
+        func fits(_ titles: [String]) -> Bool {
+            for (b, title) in zip(shown, titles) where b.button.title != title {
+                b.button.title = title
+                b.button.sizeToFit()
+            }
+            return shown.map(\.button.frame.width).reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 6 <= room
+        }
+        // Too narrow for the full titles: Plan today shortens first, then the view's name.
+        var short = 0
+        while !fits(shown.enumerated().map { $0.offset < short ? $0.element.short : $0.element.title }), short < shown.count { short += 1 }
+        var x = tabs.frame.minX - 8
+        for b in shown {
+            x -= b.button.frame.width
+            b.button.frame.origin = NSPoint(x: x, y: round(tabs.frame.midY - b.button.frame.height / 2))
+            b.button.isHidden = x < HubLook.margin   // still no room: the tabs stay, the extra goes
+            x -= 6
+        }
+    }
+
+    /// The header's words follow the text size up to 1.4 times, and its controls go up a size
+    /// past 1.3, so the row stays readable at a large text size without crowding out the tabs.
+    private func styleHeader() {
+        guard let tabs else { return }
+        let z = CGFloat(Ask.textScale)
+        let font = NSFont.systemFont(ofSize: 11 * min(z, 1.4))
+        let size: NSControl.ControlSize = z > 1.3 ? .regular : .small
+        for c in [tabs, planButton, viewButton, newButton, closeButton, chatButton] as [NSControl?] {
+            guard let c else { continue }
+            c.controlSize = size
+            c.font = font
+            c.sizeToFit()
+        }
+        layoutHeader()
+    }
+
+    /// New: the conversation ends, and with it the sheet; the cursor goes to the box (conversationEnded).
+    @objc private func newChat() { AskController.shared.endConversation() }
 
     @objc private func planToday() { PlanTodayController.shared.show() }
 
     /// The View button's menu: how the list is grouped, and which label it shows.
     @objc private func viewMenu(_ sender: NSButton) {
         let menu = NSMenu()
-        for (title, mission) in [("By day", false), ("By mission", true)] {
-            let item = NSMenuItem(title: title, action: #selector(pickGrouping(_:)), keyEquivalent: "")
+        for order in ListOrder.allCases {
+            let item = NSMenuItem(title: order.title, action: #selector(pickGrouping(_:)), keyEquivalent: "")
             item.target = self
-            item.tag = mission ? 1 : 0
-            item.state = Self.byMission == mission ? .on : .off
+            item.representedObject = order.rawValue
+            item.state = Self.listOrder == order ? .on : .off
             menu.addItem(item)
         }
         menu.addItem(.separator())
@@ -276,23 +654,19 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
     }
 
-    @objc private func pickGrouping(_ sender: NSMenuItem) { Self.byMission = sender.tag == 1 }
+    @objc private func pickGrouping(_ sender: NSMenuItem) {
+        if let order = (sender.representedObject as? String).flatMap(ListOrder.init(rawValue:)) { Self.listOrder = order }
+    }
     @objc private func pickFilter(_ sender: NSMenuItem) { Self.missionFilter = sender.representedObject as? String }
 
-    /// A click on a label in the count line or on a mission's heading: that label alone, or back to everything.
+    /// A click on a mission's heading: that label alone, or back to everything.
     private func toggleFilter(_ name: String) { Self.missionFilter = Self.missionFilter == name ? nil : name }
 
-    private static var listHint: String {
-        Missions.on && byMission ? "click to tick \u{00B7} drag to another mission \u{00B7} right-click for more"
-                                 : "click to tick \u{00B7} drag to another day \u{00B7} right-click for more"
-    }
-
-    /// For testing (`--sticky-list-shot=<png path>`): open the List tab, add one item through the
-    /// field, optionally move a line to a section ("line>section"), save a picture, quit.
+    /// For testing (`--sticky-list-shot=<png path>`): open Today, add one item through the
+    /// box, optionally move a line to a section ("line>section"), save a picture, quit.
     func selfTest(savingTo path: String, move: String?) {
         showList()
-        addField.stringValue = "Typed in the field"
-        addTyped()
+        boxDid(Judge.Verdict(kind: .add, items: ["Typed in the field"], why: "self test"), line: "Typed in the field")
         if let parts = move?.components(separatedBy: ">"), parts.count == 2, let line = Int(parts[0]) {
             moveItem(line, to: parts[1])
         }
@@ -305,24 +679,234 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         }
     }
 
-    /// Enter in the field under the list: the words become an open item under today's date.
-    /// The field keeps the cursor, so several can go in one after another.
-    @objc private func addTyped() {
-        let new = addField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-        guard !new.isEmpty else { return }
-        let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
-        let out = ListPlan.build(text, today: ListPlan.heading(for: Date()), carry: [], new: [new])
-        do { try out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
-        catch { NSLog("Point: list edit failed: \(error)"); return }
+    // ─── The box ─────────────────────────────────────────────────────────────
+    // One line at the bottom of every tab. Return, and the judge (Judge.swift) says what the line
+    // is: a change to the to-do list, made at once and named on a line above the box for a few
+    // seconds, or something to ask, which opens the conversation. ⌘Return always asks.
+
+    /// What the button on the line above the box does.
+    private enum BoxButton {
+        /// A line with no "add" in it went on the list: take it back and ask it.
+        case askInstead(Judge.Verdict, String)
+        /// Items were ticked or dropped: open them again.
+        case undo(Judge.Verdict)
+        var title: String { if case .undo = self { return "Undo" } else { return "Ask instead" } }
+    }
+    private var boxPress: BoxButton?
+    private var boxSaid = ""             // the words on the line above the box
+    private var boxNoteShowing = false
+    private var boxNotes = 0             // counts the lines shown, so an old one's timer hides nothing newer
+    private var boxWaiting: String?      // the line the judge is reading; the field shows it dimmed
+    private var boxLines = 0             // counts the lines sent, so the verdict on a stopped one is dropped
+    private var boxWarmed = Date.distantPast
+    private var boxThen: (([String: Any]) -> Void)?   // testing: hears what came of the next line
+
+    /// Return in the box (`ask`: ⌘Return).
+    private func boxEntered(ask: Bool) {
+        let then = boxThen
+        boxThen = nil
+        let line = addField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        // An empty line does nothing, and nor does a second Return while the first line is being read.
+        guard boxWaiting == nil, !line.isEmpty else { then?(boxReport(boxWaiting == nil ? "empty" : "busy")); return }
+        if ask {
+            boxAsk(line)
+            then?(boxReport("ask", why: "asked for"))
+            return
+        }
+        boxLines += 1
+        let mine = boxLines
+        boxWaiting = line
+        styleBox()
+        Judge.routeBox(line) { [weak self] verdict in
+            guard let self else { return }
+            // Esc stopped it meanwhile: the line is still in the field and nothing is done.
+            guard self.boxLines == mine else { then?(self.boxReport("stopped")); return }
+            self.boxWaiting = nil
+            self.styleBox()
+            self.boxDid(verdict, line: line)
+            var out = self.boxReport(verdict.kind.rawValue, verdict.items, why: verdict.why)
+            out["bare"] = verdict.bare
+            then?(out)
+        }
+    }
+
+    /// The verdict is in: ask the line, or change the list and say so above the box. The field
+    /// keeps the cursor, so several things can go in one after another.
+    private func boxDid(_ v: Judge.Verdict, line: String) {
+        guard v.kind != .ask else { boxAsk(line); return }
+        let before = try? String(contentsOf: LIST_FILE, encoding: .utf8)
+        let said = Judge.carryOut(v)   // writes the file and redraws the list
+        guard (try? String(contentsOf: LIST_FILE, encoding: .utf8)) != before else {
+            // Nothing changed. An item that was there already is dealt with; anything else stays
+            // in the field to be sent again.
+            if v.kind == .add { addField.stringValue = "" }
+            showBoxNote(said ?? "Nothing to change", button: nil)
+            return
+        }
         addField.stringValue = ""
-        reloadList(force: true)
-        listView.scroll(.zero)
+        let what = Self.named(v.items)
+        switch v.kind {
+        case .add:
+            if base == .list { listView.scroll(.zero) }
+            showBoxNote("Added to today: \(what)", button: v.bare && Ask.available ? .askInstead(v, line) : nil)
+        case .done: showBoxNote("Ticked: \(what)", button: Self.canReopen(v.items) ? .undo(v) : nil)
+        case .drop: showBoxNote("Dropped: \(what)", button: Self.canReopen(v.items) ? .undo(v) : nil)
+        case .remove: showBoxNote("Removed: \(what)", button: nil)
+        case .ask: break
+        }
+    }
+
+    private static func named(_ items: [String]) -> String {
+        items.count <= 2 ? items.joined(separator: ", ") : "\(items.count) items"
+    }
+
+    /// Can the items a line just ticked or dropped be opened again? Each has to be on the list
+    /// still, closed, and the only one its words name.
+    private static func canReopen(_ items: [String]) -> Bool {
+        let lines = ((try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? "").components(separatedBy: "\n")
+        return items.allSatisfy { item in
+            guard let i = ListEdit.find(item, in: lines, kind: .undo) else { return false }
+            return !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("- [ ] ")
+        }
+    }
+
+    /// Sends a line to the conversation, which comes up over the tab with the answer arriving.
+    private func boxAsk(_ line: String) {
+        guard Ask.available else {
+            showBoxNote("Ask Point is off. Turn it on in Settings.", button: nil)
+            return
+        }
+        addField.stringValue = ""
+        hideBoxNote()
+        // About the app that was in front before Point, as a question said out loud would be.
+        let front = NSWorkspace.shared.frontmostApplication
+        let app = returnTo ?? (front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front)
+        // The sheet first: with the conversation in front the answer arrives in it, not beside the pointer.
+        show(.chat, activate: isKey)
+        AskController.shared.ask(line, about: app)
+    }
+
+    @objc private func boxButtonPressed() {
+        guard let press = boxPress else { return }
+        switch press {
+        case .askInstead(let v, let line):
+            // Takes back only the lines that add put in, and only if they are still there as added.
+            _ = Judge.undo(v)
+            boxAsk(line)
+        case .undo(let v):
+            let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+            let (out, missed) = ListEdit.apply(v.items.map { ListEdit.Change(kind: .undo, item: $0) }, to: text,
+                                               today: ListPlan.heading(for: Date()))
+            guard missed.isEmpty, out != text, (try? out.write(to: LIST_FILE, atomically: true, encoding: .utf8)) != nil else {
+                showBoxNote("The list changed. Nothing undone.", button: nil)
+                return
+            }
+            listChanged()
+            showBoxNote("Open again: \(Self.named(v.items))", button: nil)
+        }
+    }
+
+    /// Says what the box just did, on the line above it, for five seconds.
+    private func showBoxNote(_ text: String, button: BoxButton?) {
+        boxPress = button
+        boxSaid = text
+        boxNoteShowing = true
+        boxNotes += 1
+        let mine = boxNotes
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            if self?.boxNotes == mine { self?.hideBoxNote() }
+        }
+        placeBoxNote()
+        styleBox()
+    }
+
+    private func hideBoxNote() {
+        guard boxNoteShowing else { return }
+        boxNoteShowing = false
+        boxPress = nil
+        placeBoxNote()
+        layoutContent()
+    }
+
+    /// The line and its button show only with the box, so not under a sheet.
+    private func placeBoxNote() {
+        boxRow.isHidden = sheet != nil || !boxNoteShowing
+        boxButton.isHidden = boxPress == nil
+    }
+
+    // Return and Esc in the box. Not through the field's own action: that ends editing and
+    // selects the line, and the box keeps the cursor.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === addField else { return false }
+        if selector == #selector(NSResponder.insertNewline(_:)) { boxEntered(ask: false); return true }
+        guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        // Esc stops a line that is being read, else empties the box, else does what it does anywhere.
+        if boxWaiting != nil {
+            boxWaiting = nil
+            boxLines += 1
+            styleBox()
+        } else if !addField.stringValue.isEmpty {
+            addField.stringValue = ""
+        } else {
+            escape()
+        }
+        return true
+    }
+
+    /// A line being read stays as it was sent.
+    func controlTextDidChange(_ obj: Notification) {
+        guard let line = boxWaiting, obj.object as? NSTextField === addField, addField.stringValue != line else { return }
+        addField.stringValue = line
+    }
+
+    private func boxReport(_ kind: String, _ items: [String] = [], why: String = "") -> [String: Any] {
+        ["kind": kind, "items": items, "why": why, "note": boxNoteShowing ? boxSaid : "",
+         "button": boxNoteShowing ? boxPress?.title ?? "" : "", "text": addField.stringValue,
+         "reading": boxWaiting != nil, "has_cursor": addField.currentEditor() != nil]
+    }
+
+    /// For testing (the control socket): a line typed into the box and a key pressed, both the
+    /// way the keyboard does it, so what is checked is what a person gets. `then` hears what
+    /// came of it; for Return, once the judge has answered.
+    enum BoxKey { case enter, ask, esc }
+    func typeInBox(_ line: String, key: BoxKey, then: @escaping ([String: Any]) -> Void) {
+        if !isVisible || hiding { show(base, activate: false) }
+        closeSheet()
+        panel?.makeFirstResponder(addField)   // the cursor, without taking the keyboard from the app in front
+        guard let editor = addField.currentEditor() as? NSTextView else { then(boxReport("no cursor")); return }
+        editor.selectAll(nil)
+        editor.insertText(line, replacementRange: editor.selectedRange())
+        boxThen = then
+        switch key {
+        case .enter: editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        case .esc: editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        case .ask:
+            if let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                            windowNumber: panel?.windowNumber ?? 0, context: nil, characters: "\r",
+                                            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                _ = panel?.performKeyEquivalent(with: press)
+            }
+        }
+        // Still here: the key never reached Return's handler. Esc never does.
+        if let left = boxThen {
+            boxThen = nil
+            left(boxReport(key == .esc ? "esc" : "not handled"))
+        }
+    }
+
+    /// For testing: a click on the button on the line above the box.
+    func pressBoxButton() -> [String: Any] {
+        guard boxNoteShowing, let press = boxPress else { return boxReport("none") }
+        boxButtonPressed()
+        var out = boxReport("button")
+        out["pressed"] = press.title
+        return out
     }
 
     /// An item dragged onto another day: its line moves there (and the day is created if it was
     /// only the stand-in "Today" heading).
     private func moveItem(_ index: Int, to section: String) {
-        if Missions.on, Self.byMission {
+        if Missions.on, Self.listOrder == .mission {
             // By mission, the headings are labels: dropping an item on one sorts it there, by hand.
             guard listIfUnchanged() != nil, let words = itemText(index), let label = Missions.resolve(section) else { return }
             Missions.set(words, to: label)
@@ -336,10 +920,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         reloadList(force: true)
     }
 
-    /// The list file changed elsewhere (Chat edited it): redraw if it's showing.
-    func listChanged() { if isVisible && tab == .list { reloadList(force: true) } }
+    /// The list file changed elsewhere (Chat edited it), or how it is shown did: redraw it if
+    /// Today is the tab, under a sheet too. On another tab only the panels' numbers follow.
+    func listChanged() {
+        guard isVisible else { return }
+        if base == .list { reloadList(force: true) } else { HubModel.shared.refresh() }
+    }
 
-    /// Open the pad on its List tab, freshly read (after Plan today rewrites the file).
+    /// Open the window on Today, freshly read (after Plan today rewrites the file).
     func showList() { show(.list) }
 
     /// list.md as last drawn. Clicks and menus carry line numbers from this text.
@@ -364,46 +952,87 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
         listShown = text
         Missions.catchUp()
-        viewButton?.isHidden = tab != .list || !Missions.on
+        Reps.look()
+        layoutHeader()
+        drawList()
+        HubModel.shared.refresh()   // the panels count what the list holds
+    }
+
+    /// What the card above the list offers (TodayTop's Now or Next up): whether one shows, and
+    /// the to-do on it. The list leaves that to-do out of its own next few.
+    struct ListCard: Equatable { var shows = false; var task: String? }
+    private static var listCard: ListCard {
+        let d = HubModel.shared.data
+        if let now = d.now { return ListCard(shows: true, task: now.focusing && !now.task.isEmpty ? now.task : nil) }
+        let strip = d.missionsOn && !d.missions.isEmpty
+        return ListCard(shows: strip && d.next != nil, task: strip ? d.next?.task : nil)
+    }
+    private var listCardDrawn = ListCard()
+
+    /// The list as last read, drawn again, keeping where it was scrolled to.
+    private func drawList() {
+        listCardDrawn = Self.listCard
         let scrollY = listScroll.contentView.bounds.origin.y
-        listView.textStorage?.setAttributedString(Self.render(text))
+        listView.textStorage?.setAttributedString(Self.render(listShown, card: listCardDrawn))
+        layoutContent()   // the list is as tall as what it holds, up to the room there is
         listView.scroll(NSPoint(x: 0, y: scrollY))
-        if let stamp {
-            hint.stringValue = "\(Self.listHint) · \(stamp.formatted(date: .omitted, time: .shortened))"
-        }
+    }
+
+    /// The panels' data changed: if the card above the list now offers something else, the list
+    /// follows, so the two never show the same to-do.
+    private func hubChanged() {
+        if panel != nil, base == .list, Self.listCard != listCardDrawn { drawList() } else { layoutContent() }
+    }
+
+    /// A day's heading as it's shown: "Today", "Yesterday", "Tue 8 Dec". The file keeps the date.
+    static func dayTitle(_ heading: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: heading) else { return heading }
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "Today" }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        if cal.isDateInTomorrow(d) { return "Tomorrow" }
+        let out = DateFormatter()
+        out.dateFormat = cal.isDate(d, equalTo: Date(), toGranularity: .year) ? "EEE d MMM" : "EEE d MMM yyyy"
+        return out.string(from: d)
     }
 
     /// Minimal markdown: headings, and items marked open, done (struck through) or dropped (faded).
-    /// With missions written, each item's mark takes its mission's colour, and the list can be
-    /// shown by mission instead of by day, or narrowed to one label.
-    private static func render(_ text: String) -> NSAttributedString {
+    /// With missions written, each item's mark takes its mission's colour, and the list can put
+    /// what's next on top, be shown by mission instead of by day, or be narrowed to one label.
+    private static func render(_ text: String, card: ListCard) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let today = ListPlan.heading(for: Date())
         var section = ""
         let z = CGFloat(Ask.textScale)
         let body = font(14 * z, .medium)
         let head = font(11.5 * z, .bold)
-        let small = font(11.5 * z, .semibold)
+        let small = font(10 * z, .semibold)
         let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
         let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
         let heading = { (name: String) -> NSAttributedString in
-            NSAttributedString(string: (name == today ? "Today" : name).uppercased() + "\n", attributes: [
+            NSAttributedString(string: dayTitle(name).uppercased() + "\n", attributes: [
                 .font: head, .kern: 1.0, .foregroundColor: inkHead, .paragraphStyle: headPara,
                 ListTextView.headKey: name, ListTextView.sectionKey: name])
         }
         let missions = Missions.all()
         let labels = Missions.labelNames(missions)
         let filter = missions.isEmpty ? nil : missionFilter.flatMap { f in labels.first { $0 == f } }
+        let order = missions.isEmpty ? ListOrder.day : listOrder
         let lines = text.components(separatedBy: "\n")   // split exactly as the edits do, so a line's number means the same in both
 
         /// One line of the file as it's drawn; nil for blanks, the title and day headings.
-        let draw = { (index: Int, section: String) -> NSAttributedString? in
+        /// With no section it is one of the next few on top: under no day, and not to be dragged.
+        let draw = { (index: Int, section: String?) -> NSAttributedString? in
             let line = lines[index].trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("# ") || line.hasPrefix("## ") { return nil }
-            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: ink, .paragraphStyle: para,
-                                                        ListTextView.sectionKey: section]
+            var attrs: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: ink, .paragraphStyle: para]
+            if let section { attrs[ListTextView.sectionKey] = section } else { attrs[ListTextView.fixedKey] = true }
             var shown = line
             var markColor: NSColor?
+            var struck = false
             for (prefix, mark) in [("- [ ] ", "○  "), ("- [x] ", "✓  "), ("- [X] ", "✓  "), ("- [-] ", "–  "), ("- ", "•  ")] where line.hasPrefix(prefix) {
                 shown = mark + line.dropFirst(prefix.count)
                 if mark != "•  " { attrs[ListTextView.lineKey] = index }
@@ -415,11 +1044,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                 if mark == "✓  " {
                     attrs[.foregroundColor] = inkDone
                     attrs[.font] = font(14 * z)
-                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                    struck = true
                 } else if mark == "–  " {
                     attrs[.foregroundColor] = inkDone.withAlphaComponent(0.45)
                     attrs[.font] = font(14 * z)
-                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                    struck = true
                 }
                 break
             }
@@ -429,64 +1058,96 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                 attrs[.font] = NSFontManager.shared.convert(body, toHaveTrait: .italicFontMask)
             }
             let drawn = NSMutableAttributedString(string: shown + "\n", attributes: attrs)
+            // The line goes through the words only, not through the mark and the gap after it.
+            let words = (shown as NSString).length - 3
+            if struck, words > 0 {
+                drawn.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 3, length: words))
+            }
             if let markColor {
                 drawn.addAttributes([.foregroundColor: markColor, .font: font(14 * z, .heavy)], range: NSRange(location: 0, length: 1))
-                drawn.removeAttribute(.strikethroughStyle, range: NSRange(location: 0, length: 1))
             }
             return drawn
         }
 
-        // ── By mission: each label a heading with its open count; click a heading to see it alone.
-        if !missions.isEmpty, byMission {
+        /// Items still waiting for a label, said quietly under everything. The counts themselves
+        /// are on the panel above the list now.
+        let sorting = { () -> NSAttributedString? in
+            guard !missions.isEmpty else { return nil }
+            let waiting = Missions.counts(in: text, missions: missions).unsorted
+            guard waiting > 0 else { return nil }
+            let notePara = NSMutableParagraphStyle(); notePara.paragraphSpacingBefore = 10
+            return NSAttributedString(string: "Sorting \(waiting) \(waiting == 1 ? "item" : "items")\u{2026}\n", attributes: [
+                .font: small, .foregroundColor: inkFaint.withAlphaComponent(0.4), .paragraphStyle: notePara])
+        }
+
+        // ── By mission: each label a heading with its open count, and only what's still open
+        // under it. Click a heading to see it alone, again for everything.
+        if order == .mission {
             for group in Missions.groups(in: text, missions: missions) where filter == nil || group.label == filter {
                 let name = group.label ?? "Not sorted yet"
-                let color = Missions.color(for: group.label, missions: missions, onLight: onLight) ?? inkHead
-                let open = group.items.filter(\.open).count
+                let mission = Missions.color(for: group.label, missions: missions, onLight: onLight)
+                let color = mission ?? inkHead
+                let items = group.items.filter(\.open)
+                if items.isEmpty, mission == nil, filter == nil { continue }   // only a mission is worth showing empty
                 let h = NSMutableAttributedString(string: name.uppercased(), attributes: [.font: head, .kern: 1.0, .foregroundColor: color])
-                h.append(NSAttributedString(string: "  \(open)", attributes: [.font: head, .foregroundColor: inkFaint]))
-                if filter != nil { h.append(NSAttributedString(string: "   show all", attributes: [.font: small, .foregroundColor: inkFaint])) }
+                h.append(NSAttributedString(string: "  \(items.count)", attributes: [.font: head, .foregroundColor: inkFaint]))
                 h.append(NSAttributedString(string: "\n"))
                 var keys: [NSAttributedString.Key: Any] = [.paragraphStyle: headPara, ListTextView.sectionKey: group.label ?? ""]
                 if let label = group.label { keys[ListTextView.headKey] = label; keys[ListTextView.filterKey] = label }
                 h.addAttributes(keys, range: NSRange(location: 0, length: h.length))
                 out.append(h)
-                if group.items.isEmpty {
+                if items.isEmpty {
                     out.append(NSAttributedString(string: "Nothing open.\n", attributes: [
                         .font: font(13 * z), .foregroundColor: inkFaint, .paragraphStyle: para, ListTextView.sectionKey: group.label ?? ""]))
                 }
-                for item in group.items { if let drawn = draw(item.line, group.label ?? "") { out.append(drawn) } }
+                for item in items { if let drawn = draw(item.line, group.label ?? "") { out.append(drawn) } }
             }
             if out.length == 0 { out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: inkHead])) }
             return out
         }
 
-        // ── By day. With missions, a line on top counts the open items under each label; click
-        // one to see only that label, again to see everything.
-        if !missions.isEmpty, !text.isEmpty {
-            let bar = NSMutableAttributedString()
-            let (tally, unsorted) = Missions.counts(in: text, missions: missions)
-            for (i, entry) in tally.enumerated() {
-                if i > 0 { bar.append(NSAttributedString(string: "  \u{00B7}  ", attributes: [.font: small, .foregroundColor: inkFaint])) }
-                var color = Missions.color(for: entry.name, missions: missions, onLight: onLight) ?? inkFaint
-                if let filter, filter != entry.name { color = color.withAlphaComponent(0.4) }
-                var attrs: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: color, ListTextView.filterKey: entry.name]
-                if filter == entry.name { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-                bar.append(NSAttributedString(string: "\(entry.name)\u{00A0}\(entry.open)", attributes: attrs))
+        // ── Next up: what to do next on top (one per mission first), then one line that counts
+        // the open items left and folds them away. With one label shown alone this is By day.
+        var onTop = Set<Int>()
+        if order == .next, filter == nil {
+            let next = Missions.nextUp(in: text, missions: missions, today: today)
+            // The card above the list already offers one of these: it counts here, but shows once.
+            var offered = card.task
+            var drewTop = false
+            for item in next {
+                guard let drawn = draw(item.line, nil) else { continue }
+                onTop.insert(item.line)
+                if let o = offered, item.text == o { offered = nil; continue }
+                if !drewTop {
+                    out.append(NSAttributedString(string: (card.shows ? "THEN" : "NEXT") + "\n", attributes: [
+                        .font: head, .kern: 1.0, .foregroundColor: inkHead, .paragraphStyle: headPara]))
+                    drewTop = true
+                }
+                out.append(drawn)
             }
-            if unsorted > 0 {
-                bar.append(NSAttributedString(string: "  \u{00B7}  sorting\u{00A0}\(unsorted)\u{2026}", attributes: [.font: small, .foregroundColor: inkFaint]))
+            if !onTop.isEmpty {
+                let more = Missions.items(in: text).filter { $0.open && !onTop.contains($0.line) }.count
+                let rest = more > 0 || lines.indices.contains { !onTop.contains($0) && draw($0, "") != nil }
+                if rest {
+                    let foldPara = NSMutableParagraphStyle(); foldPara.paragraphSpacingBefore = 6; foldPara.paragraphSpacing = 4
+                    let words = (more > 0 ? "\(more) more" : "The rest") + (listFolded ? "  \u{25BE}" : "  \u{25B4}")
+                    out.append(NSAttributedString(string: words + "\n", attributes: [
+                        .font: font(12 * z, .medium), .foregroundColor: inkFaint, .paragraphStyle: foldPara, ListTextView.foldKey: true]))
+                }
+                if !rest || listFolded {
+                    if let note = sorting() { out.append(note) }
+                    return out
+                }
             }
-            bar.append(NSAttributedString(string: "\n"))
-            let barPara = NSMutableParagraphStyle(); barPara.paragraphSpacing = 2; barPara.lineSpacing = 2
-            bar.addAttribute(.paragraphStyle, value: barPara, range: NSRange(location: 0, length: bar.length))
-            out.append(bar)
         }
+
+        // ── By day, and under Next up the rest of the list, without what is already on top.
         // No section for today yet: a stand-in heading, so there's somewhere to drag things to.
         // Dropping on it (or adding an item) creates the real one.
         if !text.isEmpty, filter == nil, !ListPlan.hasSection(text, today: today) { out.append(heading(today)) }
         var pending: NSAttributedString?   // a day's heading, held back until one of its items is drawn (filtering)
         var drew = false
-        for (index, raw) in lines.enumerated() {
+        for (index, raw) in lines.enumerated() where !onTop.contains(index) {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.hasPrefix("## ") {
                 section = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
@@ -507,6 +1168,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         } else if out.length == 0 {
             out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: inkHead]))
         }
+        if let note = sorting() { out.append(note) }
         return out
     }
 
@@ -601,6 +1263,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
             }
             remind.submenu = sub
             menu.addItem(.separator())
+            // Focus on this for 25 min: one click, the same session the Now card starts.
+            let start = NSMenuItem(title: "Focus on this for 25 min", action: #selector(focusNow(_:)), keyEquivalent: "")
+            start.target = self
+            start.representedObject = text
+            menu.addItem(start)
             menu.addItem(remind)
             // Focus on this for… : the same timer, but Point watches and the dot brings you back if you drift.
             let focus = NSMenuItem(title: "Focus on this for…", action: nil, keyEquivalent: "")
@@ -652,7 +1319,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     }
 
     private func insertItem(_ new: String, near: Int?) {
-        let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+        guard let text = ListPlan.readForEdit() else { NSSound.beep(); return }
         var lines = text.components(separatedBy: "\n")
         let isHead = { (l: String) in l.hasPrefix("## ") }
         // The section: from the heading above the clicked line (or the first heading) to the next heading.
@@ -721,6 +1388,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         FocusSession.shared.start(label: text, minutes: sender.tag, fromList: true)
     }
 
+    @objc private func focusNow(_ sender: NSMenuItem) {
+        if let text = sender.representedObject as? String { HubActions.start(text) }
+    }
+
     /// The item's words, without its box.
     private func itemText(_ index: Int) -> String? {
         guard let text = try? String(contentsOf: LIST_FILE, encoding: .utf8) else { return nil }
@@ -755,17 +1426,32 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
                 guard let self, self.hiding else { return }   // shown again meanwhile
                 self.hiding = false
                 self.panel?.orderOut(nil)
+                self.dropSheet()
             })
         } else {
             UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
             UserDefaults.standard.set(NSStringFromSize(panel.frame.size), forKey: Self.sizeKey)
             panel.orderOut(nil)
+            dropSheet()
         }
         listTimer?.invalidate()
         listTimer = nil
         CodeChatsController.shared.model.stop()
+        HubModel.shared.stop()
         returnTo?.activate()
         returnTo = nil
+    }
+
+    /// Esc and ⌘W: a sheet goes first, then the window.
+    private func escape() { if sheet != nil { closeSheet() } else { hide() } }
+
+    /// The window is away: the next time it opens on its tab, with no sheet over it.
+    private func dropSheet() {
+        finishSlide()
+        guard sheet != nil else { return }
+        sheet = nil
+        applyHidden()
+        layoutHeader()
     }
 
     // ─── Persistence ─────────────────────────────────────────────────────────
@@ -849,12 +1535,19 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         // Appear on whatever Space you're on (incl. over full-screen apps).
         // Note: .canJoinAllSpaces + .moveToActiveSpace together throws — keep only one.
         p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        p.onEscape = { [weak self] in self?.hide() }
+        p.onEscape = { [weak self] in self?.escape() }
         p.onToggleDone = { [weak self] in self?.toggleDone() }
         p.onShiftTab = { [weak self] in self?.switchTab() }
+        p.onAskReturn = { [weak self] in
+            guard let self, self.addField.currentEditor() != nil else { return false }
+            self.boxEntered(ask: true)
+            return true
+        }
         p.onNew = { [weak self] in
-            guard let self, self.showingList else { return false }
-            self.panel?.makeFirstResponder(self.addField); return true
+            guard let self else { return false }
+            if self.tab == .chat, AskController.shared.session != nil { self.newChat(); return true }
+            if self.sheet == nil { self.panel?.makeFirstResponder(self.addField); return true }
+            return false
         }
 
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
@@ -876,23 +1569,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         bg.addSubview(wash)
         tintView = wash
 
-        let dot = NSView(frame: NSRect(x: 18, y: size.height - 24, width: 6, height: 6))
-        dot.autoresizingMask = [.minYMargin]
-        dot.wantsLayer = true
-        dot.layer?.backgroundColor = NOTE_ACCENT.cgColor
-        dot.layer?.cornerRadius = 3
-        bg.addSubview(dot)
-
-        let title = NSTextField(labelWithString: "POINT")
-        title.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-        title.textColor = .tertiaryLabelColor
-        title.attributedStringValue = NSAttributedString(string: "POINT", attributes: [.kern: 1.2, .font: title.font!, .foregroundColor: NSColor.tertiaryLabelColor])
-        title.frame = NSRect(x: 30, y: size.height - 28, width: 200, height: 14)
-        title.autoresizingMask = [.minYMargin]
-        bg.addSubview(title)
-
-        let scroll = NSScrollView(frame: NSRect(x: 12, y: 32, width: size.width - 24, height: size.height - 68))
-        scroll.autoresizingMask = [.width, .height]
+        // Text starts 20 points in on every tab: 12 here, 3 of inset, 5 the text view pads by itself.
+        // (layoutContent places everything under the header row, here and whenever the window,
+        // the text size or a panel's height changes.)
+        let scroll = NSScrollView(frame: NSRect(x: 12, y: 12, width: size.width - 24, height: size.height - 48))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -915,10 +1595,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         tv.textColor = Self.ink
         tv.insertionPointColor = NOTE_ACCENT
         tv.selectedTextAttributes = [.backgroundColor: NOTE_ACCENT.withAlphaComponent(0.3)]
-        tv.textContainerInset = NSSize(width: 6, height: 4)
-        let para = NSMutableParagraphStyle(); para.lineSpacing = 3
-        tv.defaultParagraphStyle = para
-        tv.typingAttributes[.paragraphStyle] = para
+        tv.textContainerInset = NSSize(width: 3, height: 4)
+        tv.defaultParagraphStyle = Self.notePara
+        tv.typingAttributes[.paragraphStyle] = Self.notePara
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.delegate = self
         scroll.documentView = tv
@@ -926,7 +1605,6 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         noteScroll = scroll
 
         let listScroll = NSScrollView(frame: scroll.frame)
-        listScroll.autoresizingMask = [.width, .height]
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
@@ -939,6 +1617,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         }
         lv.onMove = { [weak self] i, section in self?.moveItem(i, to: section) }
         lv.onFilter = { [weak self] name in self?.toggleFilter(name) }
+        lv.onFold = { StickyNoteController.listFolded.toggle() }
         lv.onMenu = { [weak self] i in
             guard let self else { return nil }
             if let i { return self.listMenu(for: i) }
@@ -950,96 +1629,173 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         lv.isEditable = false
         lv.isSelectable = true
         lv.drawsBackground = false
-        lv.textContainerInset = NSSize(width: 6, height: 4)
+        lv.textContainerInset = NSSize(width: 3, height: 4)
+        // As tall as its lines and no taller, so a short list can be given just that (layoutContent).
+        lv.minSize = .zero
+        lv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        lv.isVerticallyResizable = true
         listScroll.documentView = lv
         listScroll.isHidden = true
         bg.addSubview(listScroll)
         self.listScroll = listScroll
 
-        // Under the list: type, Enter, and it's on today's list.
-        let add = NSTextField(frame: NSRect(x: 16, y: 32, width: size.width - 32, height: 24))
-        add.placeholderString = "Add to today, then ↩"
-        add.font = NSFont.systemFont(ofSize: 13)
-        add.bezelStyle = .roundedBezel
+        // The two panels around Today's list, and the Week tab. Each draws the same data
+        // (HubData.swift) and says how tall it is, so the list can take what is left.
+        topHost = hubHost(\.topHeight) { TodayTop(data: $0) }
+        bottomHost = hubHost(\.bottomHeight) { TodayBottom(data: $0) }
+        weekHost = NSHostingView(rootView: AnyView(WeekLive()))
+        weekHost.sizingOptions = []
+        weekHost.isHidden = true
+        for host in [topHost, bottomHost, weekHost] { bg.addSubview(host!) }
+
+        // The box at the bottom of every tab: type, Return, and the line is added to today's list
+        // or asked ("The box", above). Drawn like Chat's field: a soft fill, no bezel, the text
+        // size of the list (styleBox sets the font and colours, layoutContent its place).
+        let box = NSView(frame: NSRect(x: 12, y: 12, width: size.width - 24, height: 34))
+        box.wantsLayer = true
+        box.layer?.cornerRadius = 10
+        box.isHidden = true
+        let add = BoxField(frame: box.bounds.insetBy(dx: 6, dy: 8))
+        add.isBordered = false
+        add.isBezeled = false
+        add.drawsBackground = false
         add.focusRingType = .none
-        add.target = self
-        add.action = #selector(addTyped)
+        add.usesSingleLineMode = true
+        add.cell?.isScrollable = true
+        add.cell?.wraps = false
+        add.delegate = self
         add.cell?.sendsActionOnEndEditing = false
-        add.autoresizingMask = [.width, .maxYMargin]
-        add.isHidden = true
-        bg.addSubview(add)
+        add.autoresizingMask = [.width]
+        add.onFocus = { [weak self] in
+            // The Mac's model is slow on its first line: load it as the box takes the keyboard.
+            guard let self, Date().timeIntervalSince(self.boxWarmed) > 30 else { return }
+            self.boxWarmed = Date()
+            Judge.prewarm()
+        }
+        box.addSubview(add)
+        bg.addSubview(box)
         addField = add
-        listScroll.frame = NSRect(x: scroll.frame.minX, y: scroll.frame.minY + 30,
-                                  width: scroll.frame.width, height: scroll.frame.height - 30)
+        addBox = box
+        // What the box just did, on one line above it, and the button that takes it back.
+        let row = NSView(frame: .zero)
+        row.wantsLayer = true
+        row.isHidden = true
+        bg.addSubview(row)
+        boxRow = row
+        let said = InkLine(frame: .zero)
+        row.addSubview(said)
+        boxNote = said
+        let press = PillButton(title: "", target: self, action: #selector(boxButtonPressed))
+        press.isBordered = false
+        press.wantsLayer = true
+        press.refusesFirstResponder = true   // a click on it leaves the cursor in the box
+        row.addSubview(press)
+        boxButton = press
         listView = lv
 
-        // The conversation and what's going on: SwiftUI, filling the window under the tabs.
+        // The sheet: everything under the header row, over the tab and the box. At its top the
+        // strip (the day in one line), under it the conversation or the Claude Code chats.
+        let over = NSView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height - 38))
+        over.isHidden = true
+        bg.addSubview(over)
+        sheetView = over
+        stripHost = hubHost(\.stripHeight) { SheetStrip(data: $0) }
+        stripHost.isHidden = false
+        over.addSubview(stripHost)
         func host() -> NSHostingView<AnyView> {
             let h = NSHostingView(rootView: AnyView(EmptyView()))
-            h.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height - 38)
-            h.autoresizingMask = [.width, .height]
+            h.frame = over.bounds
             h.isHidden = true
-            bg.addSubview(h)
+            over.addSubview(h)
             return h
         }
         chatHost = host()
         statusHost = host()
-        statusHost.rootView = AnyView(StatusView(model: CodeChatsController.shared.model))
+        statusHost.rootView = AnyView(ChatsCard(model: CodeChatsController.shared.model))
 
-        let tabs = NSSegmentedControl(labels: ["Chat", "List", "Notes", "Status"], trackingMode: .selectOne,
+        let tabs = NSSegmentedControl(labels: ["Today", "Week", "Notes"], trackingMode: .selectOne,
                                       target: self, action: #selector(tabChanged))
-        tabs.controlSize = .mini
-        tabs.font = NSFont.systemFont(ofSize: 10)
-        tabs.selectedSegment = tab.rawValue
+        tabs.selectedSegment = Self.bases.firstIndex(of: base) ?? 0
         tabs.sizeToFit()
-        tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - 14, y: size.height - 30)
+        tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - HubLook.margin, y: size.height - 8 - tabs.frame.height)
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
         bg.addSubview(tabs)
         self.tabs = tabs
 
-        // List tab only: build today's section from earlier days' open items plus new ones.
-        let plan = NSButton(title: "Plan today", target: self, action: #selector(planToday))
-        plan.bezelStyle = .accessoryBarAction
-        plan.controlSize = .mini
-        plan.font = NSFont.systemFont(ofSize: 10)
-        plan.sizeToFit()
-        plan.frame.origin = NSPoint(x: tabs.frame.minX - plan.frame.width - 8, y: size.height - 30)
-        plan.autoresizingMask = [.minXMargin, .minYMargin]
-        plan.isHidden = true
-        bg.addSubview(plan)
-        planButton = plan
-
-        // List tab, with missions written: by day or by mission, everything or one label.
-        let view = NSButton(title: "View", target: self, action: #selector(viewMenu(_:)))
-        view.bezelStyle = .accessoryBarAction
-        view.controlSize = .mini
-        view.font = NSFont.systemFont(ofSize: 10)
-        view.sizeToFit()
-        view.frame.origin = NSPoint(x: plan.frame.minX - view.frame.width - 6, y: size.height - 30)
-        view.autoresizingMask = [.minXMargin, .minYMargin]
-        view.isHidden = true
-        bg.addSubview(view)
-        viewButton = view
-
-        let hint = NSTextField(labelWithString: "")
-        self.hint = hint
-        hint.font = NSFont.systemFont(ofSize: 10)
-        hint.textColor = Self.inkFaint
-        hint.frame = NSRect(x: 18, y: 12, width: 400, height: 13)
-        hint.autoresizingMask = [.maxYMargin]
-        bg.addSubview(hint)
+        // What is in front offers, to the left of the tabs (layoutHeader places and shows them).
+        // Today: Plan today builds today's section from earlier days' open items plus new ones, and
+        // the other button says how the list is grouped and changes it. A sheet: Close, and New for
+        // the conversation. Chat brings a conversation that is going back up.
+        func action(_ title: String, _ selector: Selector) -> NSButton {
+            let b = NSButton(title: title, target: self, action: selector)
+            b.bezelStyle = .accessoryBarAction   // its size and font: styleHeader
+            b.autoresizingMask = [.minXMargin, .minYMargin]
+            b.isHidden = true
+            bg.addSubview(b)
+            return b
+        }
+        planButton = action("Plan today", #selector(planToday))
+        viewButton = action("By day", #selector(viewMenu(_:)))
+        newButton = action("New", #selector(newChat))
+        newButton.toolTip = "Start a new conversation (\u{2318}N)"
+        closeButton = action("Close", #selector(closeClicked))
+        closeButton.toolTip = "Close this (Esc)"
+        chatButton = action("Chat", #selector(chatClicked))
+        chatButton.toolTip = "Back to the conversation"
+        NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak self] _ in
+            self?.layoutHeader()
+            self?.layoutContent()
+        }
+        NotificationCenter.default.addObserver(forName: HubModel.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.hubChanged()
+        }
 
         let count = NSTextField(labelWithString: "")
         count.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         count.alignment = .right
         count.frame = NSRect(x: size.width - 108, y: 12, width: 90, height: 13)
-        count.autoresizingMask = [.minXMargin, .maxYMargin]
+        count.isHidden = true
         bg.addSubview(count)
 
         p.contentView = bg
         panel = p
         textView = tv
         counter = count
+        styleHeader()
+        styleBox()
+    }
+
+    /// The note's lines breathe with the text size.
+    private static var notePara: NSParagraphStyle {
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = 3 * CGFloat(Ask.textScale)
+        return p
+    }
+
+    /// The box follows the text size and the tint; what is above it ends where the box begins.
+    private func styleBox() {
+        guard let box = addBox, let add = addField, let note = boxNote, let button = boxButton else { return }
+        let z = CGFloat(Ask.textScale)
+        let font = Self.font(13 * z, .medium)
+        add.font = font
+        // A line the judge is reading stays in the field, dimmed, until it has said what it is.
+        let colour = boxWaiting == nil ? Self.ink : Self.inkFaint
+        add.textColor = colour
+        if let editor = add.currentEditor() as? NSTextView {
+            editor.textColor = colour
+            editor.typingAttributes[.foregroundColor] = colour
+        }
+        add.placeholderAttributedString = NSAttributedString(string: "Ask or add", attributes: [.font: font, .foregroundColor: Self.ink.withAlphaComponent(0.7)])
+        let fill = Self.ink.withAlphaComponent(0.12).cgColor
+        box.layer?.backgroundColor = fill
+        let cut = NSMutableParagraphStyle()
+        cut.lineBreakMode = .byTruncatingTail
+        note.words = NSAttributedString(string: boxSaid, attributes: [
+            .font: Self.font(11 * z, .medium), .foregroundColor: Self.inkFaint, .paragraphStyle: cut])
+        button.attributedTitle = NSAttributedString(string: boxPress?.title ?? "", attributes: [
+            .font: Self.font(11 * z, .semibold), .foregroundColor: Self.inkHead])
+        button.layer?.backgroundColor = fill
+        layoutContent()
     }
 
     /// Stretchable rounded-rect mask so the frosted glass gets real rounded corners.
@@ -1058,9 +1814,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     private func updateCounter() {
         let n = textView.string.count
         // the count only matters near the cap; stay out of the way until then
-        counter.isHidden = n < NOTE_MAX_CHARS * 8 / 10
+        counter.isHidden = tab != .note || n < NOTE_MAX_CHARS * 8 / 10
         counter.stringValue = "\(NOTE_MAX_CHARS - n) left"
         counter.textColor = n >= NOTE_MAX_CHARS ? .systemRed : .tertiaryLabelColor
+        // The note runs down to the box until the count shows; then it makes room for it.
+        layoutContent()
     }
 
     // Hard cap at NOTE_MAX_CHARS (handles typing, paste, and dictation).
@@ -1090,7 +1848,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
 
     /// Toggle done on every line touched by the selection (or the caret's line).
     func toggleDone() {
-        guard !showingList, let tv = textView else { return }   // ⌘L is for the note, not the list
+        guard tab == .note, let tv = textView else { return }   // ⌘L is for the note, not the list
         let text = tv.string as NSString
         var lines: [NSRange] = []
         var loc = text.lineRange(for: tv.selectedRange()).location
@@ -1133,10 +1891,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         guard let tv = textView else { return }
         tv.font = Self.font(14 * CGFloat(Ask.textScale), .medium)
         tv.textColor = Self.ink
-        hint?.textColor = Self.inkFaint
+        tv.defaultParagraphStyle = Self.notePara
+        tv.typingAttributes[.paragraphStyle] = Self.notePara
         restyleDone()
-        if tab == .list { reloadList(force: true) }
-        addField?.font = NSFont.systemFont(ofSize: min(15, 13 * CGFloat(Ask.textScale)))   // the field is one fixed height
+        styleHeader()
+        styleBox()
+        if base == .list { reloadList(force: true) }
     }
 
     /// Strike through and dim done lines; everything else gets the normal style.
@@ -1149,6 +1909,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
         storage.removeAttribute(.strikethroughStyle, range: all)
         storage.addAttribute(.foregroundColor, value: Self.ink, range: all)
         storage.addAttribute(.font, value: font, range: all)
+        storage.addAttribute(.paragraphStyle, value: Self.notePara, range: all)
         text.enumerateSubstrings(in: all, options: .byLines) { sub, range, _, _ in
             guard let sub, sub.hasPrefix(Self.doneMark) else { return }
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
@@ -1161,22 +1922,64 @@ final class StickyNoteController: NSObject, NSTextViewDelegate {
     }
 }
 
-/// The List tab's text: a click on an item ticks it, a right-click offers drop and delete.
+/// A sheet's content on a card, so it reads as something laid over the tab: the soft fill the
+/// panels' cards use, on the margin, 10 points under the strip. `below` is the room under it: the
+/// window's edge, or none when the sheet's own field follows.
+struct SheetCard<Content: View>: View {
+    var below: CGFloat = 12
+    @ViewBuilder var content: Content
+    @ObservedObject private var look = HubLook.shared
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(look.fill, in: RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, HubLook.margin).padding(.top, 10).padding(.bottom, below)
+    }
+}
+
+/// The chats sheet. The chats pad themselves to the window's margin; on the card that is taken
+/// back to the card's own padding.
+private struct ChatsCard: View {
+    @ObservedObject var model: CodeChatsModel
+    @AppStorage(Ask.textScaleKey) private var scale = 1.0
+
+    var body: some View {
+        let pad = StickyNoteController.cardPad(scale)
+        SheetCard { StatusView(model: model).padding(.horizontal, pad - HubLook.margin).padding(.top, max(0, pad - 4)) }
+    }
+}
+
+/// The Week tab, kept up to date with the real data. Not through HubLive: that gives a view the
+/// height it asks for, and this one fills the room it is given and scrolls.
+private struct WeekLive: View {
+    @ObservedObject private var model = HubModel.shared
+    var body: some View { WeekView(data: model.data) }
+}
+
+/// Today's list: a click on an item ticks it, a right-click offers drop and delete.
 final class ListTextView: NSTextView {
     static let lineKey = NSAttributedString.Key("pointListLine")
     /// On every line: the heading it sits under. `headKey` marks the heading lines themselves.
     static let sectionKey = NSAttributedString.Key("pointListSection")
     static let headKey = NSAttributedString.Key("pointListHead")
-    /// On a label's name in the count line, and on a mission's heading: a click shows that label alone.
+    /// On a mission's heading: a click shows that label alone.
     static let filterKey = NSAttributedString.Key("pointListFilter")
+    /// On the next few items on top (Next up): they tick like any other, and stay where they are.
+    static let fixedKey = NSAttributedString.Key("pointListFixed")
+    /// On the line under them that counts the rest: a click folds or unfolds it.
+    static let foldKey = NSAttributedString.Key("pointListFold")
     var onFilter: ((String) -> Void)?
+    var onFold: (() -> Void)?
     var onTick: ((Int) -> Void)?
     var onMove: ((Int, String) -> Void)?
     var onMenu: ((Int?) -> NSMenu?)?
 
     // A press on an item is a tick if the mouse stays put, and a drag to another day if it moves.
-    private var press: (line: Int, section: String, at: NSPoint, range: NSRange)?
+    private var press: (line: Int, section: String, at: NSPoint, range: NSRange, fixed: Bool)?
     private var dragging = false
+    private var strayed = false     // the mouse left an item that can't be dragged: no tick either
     private var target: String?
 
     private func charIndex(at event: NSEvent) -> Int? {
@@ -1211,6 +2014,7 @@ final class ListTextView: NSTextView {
         let p = convert(event.locationInWindow, from: nil)
         if !dragging {
             guard hypot(p.x - press.at.x, p.y - press.at.y) > 5 else { return }
+            if press.fixed { strayed = true; return }
             dragging = true
             NSCursor.closedHand.set()
         }
@@ -1221,10 +2025,11 @@ final class ListTextView: NSTextView {
 
     override func mouseUp(with event: NSEvent) {
         guard let press else { super.mouseUp(with: event); return }
-        let moved = dragging, to = target
-        self.press = nil; dragging = false; target = nil
+        let moved = dragging, to = target, off = strayed
+        self.press = nil; dragging = false; target = nil; strayed = false
         clearMarks()
         NSCursor.pointingHand.set()
+        if off { return }
         if !moved { onTick?(press.line) }
         else if let to, to != press.section { onMove?(press.line, to) }
     }
@@ -1253,16 +2058,29 @@ final class ListTextView: NSTextView {
         return storage.attribute(Self.filterKey, at: char, effectiveRange: nil) as? String
     }
 
+    /// The click landed on the line that folds the rest, anywhere along it.
+    private func onFoldLine(_ event: NSEvent) -> Bool {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let lm = layoutManager, let tc = textContainer, let storage = textStorage, storage.length > 0 else { return false }
+        let inContainer = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+        let glyph = lm.glyphIndex(for: inContainer, in: tc)
+        guard lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).contains(inContainer) else { return false }
+        let char = lm.characterIndexForGlyph(at: glyph)
+        return char < storage.length && storage.attribute(Self.foldKey, at: char, effectiveRange: nil) != nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         if let name = filterName(at: event) { onFilter?(name); return }
+        if onFoldLine(event) { onFold?(); return }
         guard let i = line(at: event), let c = charIndex(at: event), let storage = textStorage else {
             super.mouseDown(with: event); return
         }
         var range = NSRange()
         _ = storage.attribute(Self.lineKey, at: c, effectiveRange: &range)
         let section = storage.attribute(Self.sectionKey, at: c, effectiveRange: nil) as? String ?? ""
-        press = (i, section, convert(event.locationInWindow, from: nil), range)
-        dragging = false; target = nil
+        let fixed = storage.attribute(Self.fixedKey, at: c, effectiveRange: nil) != nil
+        press = (i, section, convert(event.locationInWindow, from: nil), range, fixed)
+        dragging = false; strayed = false; target = nil
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -1272,8 +2090,43 @@ final class ListTextView: NSTextView {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
 
+/// The box's field. It says when it takes the keyboard.
+private final class BoxField: NSTextField {
+    var onFocus: (() -> Void)?
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { onFocus?() }
+        return took
+    }
+}
+
+/// A small button in the window's look: its words on a capsule of the soft fill.
+private final class PillButton: NSButton {
+    // Drawn by hand: a button's own title comes out twice as strong as a see-through colour asks.
+    override func draw(_ dirtyRect: NSRect) {
+        let title = attributedTitle, size = title.size()
+        NSGraphicsContext.current?.cgContext.setAlpha(isHighlighted ? 0.5 : 1)
+        title.draw(at: NSPoint(x: floor((bounds.width - size.width) / 2), y: floor((bounds.height - size.height) / 2)))
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+}
+
+/// One line of words, cut short with an ellipsis where it runs out of room. Drawn by hand for
+/// the same reason: a label draws the soft ink near full strength.
+private final class InkLine: NSView {
+    var words = NSAttributedString() { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        words.draw(with: bounds, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    override func accessibilityValue() -> Any? { words.string }
+}
+
 final class StickyPanel: NSPanel {
     var onEscape: (() -> Void)?
+    /// ⌘Return: true if the box had the keyboard and took it.
+    var onAskReturn: (() -> Bool)?
     var onToggleDone: (() -> Void)?
     var onShiftTab: (() -> Void)?
     var onNew: (() -> Bool)?
@@ -1306,6 +2159,7 @@ final class StickyPanel: NSPanel {
         default: break
         }
         if key == "n" && !shift, onNew?() == true { return true }
+        if event.keyCode == 36 || event.keyCode == 76, onAskReturn?() == true { return true }
         let action: Selector?
         switch key {
         case "v": action = #selector(NSText.paste(_:))

@@ -45,7 +45,7 @@ func postCommandV() {
 // ─── Controller: watches the trigger key ────────────────────────────────────────
 
 let TAP_MAX: TimeInterval = 0.25            // a press shorter than this is a "tap"
-let DOUBLE_TAP_WINDOW: TimeInterval = 0.45  // two taps within this → toggle sticky pad
+let DOUBLE_TAP_WINDOW: TimeInterval = 0.45  // two taps within this → toggle Point's window
 
 final class CircleTalkController {
     private var monitors: [Any] = []
@@ -130,7 +130,7 @@ final class CircleTalkController {
         }
     }
 
-    /// Double-tap the trigger key toggles the sticky pad. Single taps are ignored.
+    /// Double-tap the trigger key toggles Point's window. Single taps are ignored.
     private func registerTap() {
         let now = Date()
         if now.timeIntervalSince(lastTapAt) < DOUBLE_TAP_WINDOW {

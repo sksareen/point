@@ -130,6 +130,7 @@ final class Reachout {
         case .morning:
             situation = "It is the first time they have used their Mac today (\(Self.clock(Date()))). Ask what the one thing to get done today is."
             if !items.isEmpty { situation += " Their open to-dos, top first: \(items.joined(separator: "; ")). You may name one." }
+            situation += Reps.morningLine() ?? ""
         case .longRead:
             situation = "They have been reading \"\(doc?.title ?? "a document")\" for \(max(readMinutes, 20)) minutes. Offer to pull out the main points, or to answer a question about it."
         case .drift:
@@ -157,6 +158,17 @@ final class Reachout {
                 AskController.shared.reachOut(line, about: app)
             }
         }
+    }
+
+    /// A line from another part of Point (the question after a rep), said the same way. False when
+    /// now is a bad time; the caller may try again later.
+    func say(_ line: String) -> Bool {
+        guard Self.enabled, !writing, present, !Offers.microphoneInUse, !FocusSession.shared.active,
+              FocusSession.shared.asking == nil, !AskController.shared.isOpen, !AskController.shared.awaitingReply,
+              !AskController.shared.hasConversation, Offers.shared.pending == nil else { return false }
+        last = Date(); lastLine = line; lastKind = nil; yes = nil
+        AskController.shared.reachOut(line, about: NSWorkspace.shared.frontmostApplication)
+        return true
     }
 
     /// You answered: the waits go back to normal.

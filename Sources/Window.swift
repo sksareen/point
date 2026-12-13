@@ -539,7 +539,7 @@ struct SettingsView: View {
                     ForEach(MarkStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .onChange(of: markStyle) { _, new in MarkStyle.current = new }
-                Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: chat, list, notes, and what’s going on (⇧⇥ to switch).")
+                Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: today, the week and notes (⇧⇥ to switch).")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -564,7 +564,7 @@ struct SettingsView: View {
             } header: {
                 Text("Point’s window")
             } footer: {
-                Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Chat, List, Notes and Status; ⌘, opens these settings.")
+                Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Today, Week and Notes; ⌘, opens these settings.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -949,7 +949,7 @@ struct FocusSettingsSection: View {
         } header: {
             Text("Focus")
         } footer: {
-            Text("Start a focus session from the menu bar (Focus) or by right-clicking a list item in the sticky. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair. Suggestions: when nothing is running, the dot offers \(Offers.tryMinutes) minutes on the next unticked list item. Hold the key and say “yes”, or “not now”. It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say “what should I do?” to ask it yourself.")
+            Text("Start a focus session from the menu bar (Focus), with Start on Today in Point’s window, or by right-clicking a list item there. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair. Suggestions: when nothing is running, the dot offers \(Offers.tryMinutes) minutes on the next unticked list item. Hold the key and say “yes”, or “not now”. It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say “what should I do?” to ask it yourself.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -957,6 +957,7 @@ struct FocusSettingsSection: View {
 
 struct SeenSettingsSection: View {
     @State private var on = StayLog.enabled
+    @State private var titles = StayLog.titlesOn
     @State private var summary = ""
     @State private var confirmDelete = false
 
@@ -970,6 +971,10 @@ struct SeenSettingsSection: View {
                 .onChange(of: on) { _, new in StayLog.enabled = new; refresh() }
             if on {
                 Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle("Also note window titles", isOn: $titles)
+                    .onChange(of: titles) { _, new in StayLog.titlesOn = new }
+                Text("Each stay then keeps the title of the window in front (for the Claude app and terminals, the project of the Claude Code chat in use). The titles are stored on this Mac. To sort your time under your missions, Point sends the distinct titles to Claude, through Claude Code.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 LabeledContent("The log") {
                     HStack {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([StayLog.url]) }
@@ -980,7 +985,7 @@ struct SeenSettingsSection: View {
         } header: {
             Text("What Point sees")
         } footer: {
-            Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No window titles, no keys, nothing from your screen. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Menu bar: What do you see? also reads your last two weeks of captures through Claude Code, with or without this log.")
+            Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No keys, nothing from your screen, and no window titles unless you turn on the second switch. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Menu bar: What do you see? also reads your last two weeks of captures through Claude Code, with or without this log.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear(perform: refresh)

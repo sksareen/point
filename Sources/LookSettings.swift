@@ -96,13 +96,16 @@ enum LookSettings {
         Setting(name: "window_floats", help: "Point's window floats above other windows: on/off",
                 get: { Ask.floats ? "on" : "off" },
                 set: { v in guard let b = bool(v) else { return false }; Ask.floats = b; return true }),
-        Setting(name: "list_view", help: "how the List tab is grouped: day or mission",
-                get: { StickyNoteController.byMission ? "mission" : "day" },
+        Setting(name: "list_view", help: "how Today's list is ordered: next (what to do next on top), day or mission",
+                get: { StickyNoteController.listOrder.rawValue },
                 set: { v in
                     let s = v.lowercased()
-                    guard s.contains("mission") || s.contains("day") || s.contains("date") else { return false }
-                    StickyNoteController.byMission = s.contains("mission"); return true }),
-        Setting(name: "list_filter", help: "which to-dos the List tab shows: all, or one label (a mission, Maintenance or Misc)",
+                    if s.contains("next") { StickyNoteController.listOrder = .next }
+                    else if s.contains("mission") { StickyNoteController.listOrder = .mission }
+                    else if s.contains("day") || s.contains("date") { StickyNoteController.listOrder = .day }
+                    else { return false }
+                    return true }),
+        Setting(name: "list_filter", help: "which to-dos Today's list shows: all, or one label (a mission, Maintenance or Misc)",
                 get: { StickyNoteController.missionFilter ?? "all" },
                 set: { v in
                     if ["all", "everything", "none", "off"].contains(v.lowercased().trimmingCharacters(in: .whitespaces)) {

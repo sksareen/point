@@ -355,7 +355,7 @@ struct OnboardingView: View {
                 Rectangle().fill(OB.line).frame(height: 1)
                 tip("Tap Space while holding", "Hands-free until you press the key again")
                 Rectangle().fill(OB.line).frame(height: 1)
-                tip("Double-tap the key", "A floating sticky pad")
+                tip("Double-tap the key", "Point’s window: your day, your list, a note")
             }
             Toggle(isOn: Binding(get: { model.launchAtLogin },
                                  set: { _ in model.launchAtLogin = LoginItem.toggle() })) {

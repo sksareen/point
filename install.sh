@@ -24,6 +24,6 @@ cat <<MSG
 Point $VERSION ($BUILD) installed and running.
   hold Fn + talk             → dictate at your text cursor
   … and draw a loop          → + screenshot with your loop on it
-  double-tap Fn / ⌃⇧N        → sticky pad
+  double-tap Fn / ⌃⇧N        → Point’s window: today, week, notes
 First run: grant Accessibility, Microphone, and (on first loop) Screen Recording.
 MSG

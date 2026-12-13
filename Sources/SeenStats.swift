@@ -7,6 +7,9 @@ struct Stay: Codable, Equatable {
     var app: String
     var start: Int   // seconds since 1970
     var end: Int
+    /// What the window was showing: its title, or "Claude Code: project". Only there when the
+    /// titles switch was on; lines written before it, or with it off, have none.
+    var what: String? = nil
     var seconds: Int { max(0, end - start) }
 }
 

@@ -1,4 +1,4 @@
-// Which modifier key drives Point (hold = talk/circle, double-tap = sticky pad). Default: Fn.
+// Which modifier key drives Point (hold = talk/circle, double-tap = Point's window). Default: Fn.
 // Chosen in Settings; persisted in UserDefaults.
 
 import Cocoa

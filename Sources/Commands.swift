@@ -15,7 +15,7 @@ enum VoiceCommand: Equatable {
     case done
     /// Answers to the dot's offer ("3 minutes on …?"), and asking it for one.
     case acceptOffer, declineOffer, suggest
-    /// "Save a note: …": the words after it go on the sticky pad.
+    /// "Save a note: …": the words after it go on the note in Point's window.
     case note(String)
     /// An answer to "Done, another 10, or stop?" after a focus session: done, more_time or stopped.
     case focusAnswer(String)

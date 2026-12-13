@@ -42,6 +42,8 @@ final class FocusSession {
 
     /// A session's timer is running (watching may have been stopped).
     var active: Bool { brain != nil }
+    /// The running session's task and when it began; nil with no session or no task. Main thread.
+    var current: (task: String, start: Int)? { active ? item.map { ($0, Int(began.timeIntervalSince1970)) } : nil }
     var watching: Bool { brain.map { !$0.stopped } ?? false }
     var taskAppNames: [String] { (brain?.taskApps ?? []).map { names[$0] ?? Self.name(of: $0) } }
     var taskApps: [String] { brain?.taskApps ?? [] }
@@ -91,6 +93,15 @@ final class FocusSession {
 
     /// Stop nudging; the timer keeps running and the record keeps counting.
     func stopWatching() { brain?.stop() }
+
+    /// This session's timer was given more time (Countdown.extend). Called before the timer says
+    /// it changed, so the new end isn't taken for another timer replacing this one. The record
+    /// keeps counting, and its planned minutes grow by what was added.
+    func timerExtended(from old: Date, to new: Date) {
+        guard brain != nil, end == old else { return }
+        end = new
+        planned += Int((new.timeIntervalSince(old) / 60).rounded())
+    }
 
     /// Finished before the timer: end it, and that answers the question too.
     func done() {

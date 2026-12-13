@@ -90,6 +90,21 @@ final class Countdown {
         changedNow()
     }
 
+    /// More time on the running timer: it ends that much later, under the same label, and the
+    /// ring grows to match. False, and nothing happens, for a stopwatch or with no timer running.
+    @discardableResult
+    func extend(seconds: Int) -> Bool {
+        guard let old = end, seconds > 0 else { return false }
+        let new = old.addingTimeInterval(TimeInterval(seconds))
+        end = new
+        total += TimeInterval(seconds)
+        // A focus session ends itself when its timer's end changes. It hears first that this
+        // is the same timer running longer, so it and its record keep going.
+        FocusSession.shared.timerExtended(from: old, to: new)
+        changedNow()
+        return true
+    }
+
     private func startTicking() {
         ticker?.invalidate()
         // .common so it keeps ticking while a menu is open.

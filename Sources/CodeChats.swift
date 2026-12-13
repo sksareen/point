@@ -1,5 +1,5 @@
-// "What's going on?": a small window listing your Claude Code chats from the last day, and which
-// are working, which are waiting for you, and which are idle. Read from the chat files Claude Code
+// "What's going on?": your Claude Code chats from the last day, on a sheet of Point's window, and
+// which are working, which are waiting for you, and which are idle. Read from the chat files Claude Code
 // keeps in ~/.claude/projects (the end of each file only). Nothing is sent anywhere.
 
 import Cocoa
@@ -66,6 +66,48 @@ enum CodeChats {
             }
         }
         return out.sorted { ($0.state.rawValue, -$0.updated.timeIntervalSince1970) < ($1.state.rawValue, -$1.updated.timeIntervalSince1970) }
+    }
+
+    /// The chat files `list` would read, by when each was last written. Only the folders are
+    /// read, so it is cheap: it tells whether anything moved since the last `list`.
+    static func files(hours: Double = 24, now: Date = Date()) -> [String: Date] {
+        let fm = FileManager.default
+        guard let dirs = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [:] }
+        var out: [String: Date] = [:]
+        for dir in dirs where !dir.lastPathComponent.hasSuffix("point-ask") {
+            guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for f in files where f.pathExtension == "jsonl" {
+                if let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                   now.timeIntervalSince(m) < hours * 3600 { out[f.path] = m }
+            }
+        }
+        return out
+    }
+
+    /// The first moment after `now` that a chat written at one of these times may change state
+    /// with no new line: 20 seconds (working to waiting), 10 minutes (silent mid-turn to idle)
+    /// and an hour (waiting to idle) after its last write. See `parse`.
+    static func nextTurn(_ files: [String: Date], after now: Date) -> Date {
+        files.values.flatMap { m in [20.0, 600, 3600].map { m.addingTimeInterval($0) } }
+            .filter { $0 > now }.min() ?? .distantFuture
+    }
+
+    /// The project of the chat that last wrote something, if that was within `seconds`.
+    static func recentProject(within seconds: Double = 120, now: Date = Date()) -> String? {
+        let fm = FileManager.default
+        guard let dirs = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return nil }
+        var fresh: [(file: URL, modified: Date)] = []
+        for dir in dirs where !dir.lastPathComponent.hasSuffix("point-ask") {
+            guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for f in files where f.pathExtension == "jsonl" {
+                if let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                   now.timeIntervalSince(m) < seconds { fresh.append((f, m)) }
+            }
+        }
+        for (f, m) in fresh.sorted(by: { $0.modified > $1.modified }) {
+            if let chat = read(f, modified: m, now: now), !chat.project.isEmpty { return chat.project }
+        }
+        return nil
     }
 
     static func read(_ url: URL, modified: Date, now: Date) -> CodeChat? {
@@ -136,8 +178,10 @@ enum CodeChats {
         return (cwd as NSString).lastPathComponent
     }
 
+    /// The last thing a chat said, as one plain line: no table bars or rules, no markdown marks.
     static func oneLine(_ s: String) -> String {
-        let flat = s.replacingOccurrences(of: #"[*_`#>]+"#, with: "", options: .regularExpression)
+        let flat = s.replacingOccurrences(of: #"\|+|-{3,}"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[*_`#>]+"#, with: "", options: .regularExpression)
             .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
         return flat.count > 140 ? String(flat.prefix(139)) + "…" : flat
     }
@@ -148,8 +192,6 @@ enum CodeChats {
 final class CodeChatsModel: ObservableObject {
     @Published var chats: [CodeChat] = []
     @Published var loaded = false
-    /// The timer or focus session running now, as one line; empty when nothing runs.
-    @Published var now = ""
     private var timer: Timer?
 
     func start() {
@@ -160,11 +202,6 @@ final class CodeChatsModel: ObservableObject {
     func stop() { timer?.invalidate(); timer = nil }
 
     private func reload() {
-        let c = Countdown.shared
-        let line = !c.running ? "" : FocusSession.shared.active
-            ? "Focusing: \(c.label ?? "this") · \(c.displayText) left"
-            : c.isStopwatch ? "Stopwatch · \(c.displayText)" : "\(c.label.map { "\($0) · " } ?? "Timer · ")\(c.displayText) left"
-        if line != now { now = line }
         DispatchQueue.global(qos: .userInitiated).async {
             let list = CodeChats.list()
             DispatchQueue.main.async {
@@ -179,12 +216,13 @@ struct CodeChatsView: View {
     @ObservedObject var model: CodeChatsModel
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
     @State private var showAllIdle = false
+    @ObservedObject private var look = HubLook.shared
 
     private func color(_ s: CodeChat.State) -> Color {
         switch s {
         case .working: return .green
-        case .waiting: return Color(nsColor: CompanionDot.attentionColor)
-        case .idle: return .secondary.opacity(0.5)
+        case .waiting: return look.accent      // the one that needs you: the colour that stands out on any tint
+        case .idle: return look.faint
         }
     }
     private func heading(_ s: CodeChat.State) -> String {
@@ -197,51 +235,50 @@ struct CodeChatsView: View {
     private func ago(_ d: Date) -> String {
         let s = Int(-d.timeIntervalSinceNow)
         if s < 60 { return "now" }
-        if s < 3600 { return "\(s / 60) min ago" }
-        return "\(s / 3600) h ago"
+        if s < 3600 { return "\(s / 60) min" }
+        return "\(s / 3600) h"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Your Claude Code chats").font(.system(size: 13 * scale, weight: .semibold))
-                Spacer()
-                let w = model.chats.filter { $0.state == .working }.count
-                let n = model.chats.filter { $0.state == .waiting }.count
-                Text("\(w) working · \(n) waiting").font(.system(size: 10.5 * scale)).foregroundStyle(.secondary).monospacedDigit()
-            }
-            .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
-            Divider()
             if model.loaded && model.chats.isEmpty {
-                Text("No Claude Code chats in the last day.").font(.system(size: 13 * scale)).foregroundStyle(.secondary).padding(14)
+                Text("No Claude Code chats in the last day.").font(.system(size: 13 * scale)).foregroundStyle(look.soft)
+                    .padding(.horizontal, HubLook.margin).padding(.top, 6)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach([CodeChat.State.working, .waiting, .idle], id: \.rawValue) { state in
+                    // What needs you first, then what's running, then the rest.
+                    let order: [CodeChat.State] = [.waiting, .working, .idle]
+                    let top = order.first { s in model.chats.contains { $0.state == s } }
+                    ForEach(order, id: \.rawValue) { state in
                         let all = model.chats.filter { $0.state == state }
                         let rows = state == .idle && !showAllIdle ? Array(all.prefix(6)) : all
                         if !all.isEmpty {
-                            Text(heading(state).uppercased())
-                                .font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(heading(state).uppercased()).kerning(1.0).foregroundStyle(look.head)
+                                Text("\(all.count)").foregroundStyle(look.soft)
+                            }
+                            .font(.system(size: 11.5 * scale, weight: .bold))
+                            .padding(.horizontal, HubLook.margin).padding(.top, state == top ? 4 : 14).padding(.bottom, 4)
                             ForEach(rows) { chat in
                                 HStack(alignment: .top, spacing: 9) {
                                     Circle().fill(color(chat.state)).frame(width: 8 * scale, height: 8 * scale).padding(.top, 5 * scale)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        HStack {
+                                        HStack(alignment: .firstTextBaseline) {
                                             Text(chat.title).font(.system(size: 13 * scale, weight: .medium)).lineLimit(1)
-                                            Spacer(minLength: 6)
-                                            Text(ago(chat.updated)).font(.system(size: 10.5 * scale)).foregroundStyle(.secondary)
+                                            Spacer(minLength: 8)
+                                            Text([chat.project, ago(chat.updated)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                                                .font(.system(size: 10.5 * scale)).foregroundStyle(look.soft).lineLimit(1).layoutPriority(1)
                                         }
-                                        if !chat.project.isEmpty {
-                                            Text(chat.project).font(.system(size: 10.5 * scale)).foregroundStyle(.secondary)
-                                        }
-                                        if !chat.lastLine.isEmpty {
-                                            Text(chat.lastLine).font(.system(size: 12 * scale)).foregroundStyle(.secondary).lineLimit(2)
+                                        if chat.state != .idle, !chat.lastLine.isEmpty {
+                                            Text(chat.lastLine).font(.system(size: 11 * scale)).foregroundStyle(look.soft).lineLimit(1)
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 14).padding(.vertical, 6)
+                                .padding(.horizontal, HubLook.margin).padding(.vertical, 6)
+                                // A new row when the state changes: kept as the same row, a chat
+                                // that went idle went on showing its dot and its last line.
+                                .id("\(chat.id)-\(chat.state.rawValue)")
                                 .contentShape(Rectangle())
                                 .onTapGesture { chat.open() }
                                 .help("Open this chat in the Claude app")
@@ -255,7 +292,8 @@ struct CodeChatsView: View {
                             }
                             if state == .idle, all.count > 6 {
                                 Button(showAllIdle ? "Show fewer" : "Show \(all.count - 6) more") { showAllIdle.toggle() }
-                                    .buttonStyle(.link).font(.system(size: 10.5 * scale)).padding(.horizontal, 31).padding(.vertical, 4)
+                                    .buttonStyle(.plain).font(.system(size: 10.5 * scale, weight: .medium)).foregroundStyle(look.soft)
+                                    .padding(.leading, HubLook.margin + 8 * scale + 9).padding(.vertical, 4)
                             }
                         }
                     }
@@ -263,31 +301,23 @@ struct CodeChatsView: View {
                 .padding(.bottom, 10)
             }
         }
+        .foregroundStyle(look.ink)
     }
 }
 
-/// The Status tab: a running timer or focus session, then the chats.
+/// The chats sheet: the chats and nothing else. Today's time and a running timer are on the
+/// strip above the sheet and on Today.
 struct StatusView: View {
     @ObservedObject var model: CodeChatsModel
-    @AppStorage(Ask.textScaleKey) private var scale = 1.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !model.now.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "timer").foregroundStyle(.orange)
-                    Text(model.now).font(.system(size: 13 * scale, weight: .medium)).monospacedDigit()
-                }
-                .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 8)
-                Divider()
-            }
-            CodeChatsView(model: model)
-        }
-        .preferredColorScheme(.dark)
+        CodeChatsView(model: model)
+            .fontDesign(.rounded)
+            .preferredColorScheme(.dark)
     }
 }
 
-/// "What's going on": the Status tab of Point's window.
+/// "What's going on": the chats sheet of Point's window.
 final class CodeChatsController {
     static let shared = CodeChatsController()
     let model = CodeChatsModel()
@@ -295,5 +325,4 @@ final class CodeChatsController {
 
     func show() { StickyNoteController.shared.show(.status) }
     func close() { if isOpen { StickyNoteController.shared.hide() } }
-    func toggle() { isOpen ? close() : show() }
 }

@@ -84,6 +84,7 @@ enum Ask {
         var answer = ""
         var done = false
         var failed: String?
+        let began = Date()             // when it was asked, for the seconds shown while it works
         var route = ""                 // what the router chose; "default" when it wasn't asked or didn't say
         var routeSeconds: Double?      // how long the router took, when it ran
         var status = "" { didSet { if status != oldValue, !status.isEmpty { steps.append(status) } } }
@@ -228,8 +229,8 @@ extension Ask {
             p += "\nTheir to-do list in Point (open items, top first). This is their list; use it when they ask what to do or what's on it:\n"
                 + items.prefix(30).map { "- \($0)" + (Missions.label(for: $0, names: names).map { " [\($0)]" } ?? "") }.joined(separator: "\n") + "\n"
         }
-        DispatchQueue.main.async { Missions.catchUp() }   // new items get their label for next time
-        return p + Missions.promptSection() + LookSettings.promptSection() + "\n"
+        DispatchQueue.main.async { Missions.catchUp(); Reps.look() }   // new items get their label for next time
+        return p + Missions.promptSection() + MissionTime.promptSection() + Reps.promptSection() + LookSettings.promptSection() + "\n"
     }
 
     /// ⟦remember: …⟧ and ⟦forget: …⟧ lines in an answer.
@@ -648,37 +649,18 @@ extension AskSession {
 
 // ─── Window ──────────────────────────────────────────────────────────────────
 
-private final class AskPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { close() }
-
-    // Point has no menu bar to carry these, so the window takes them itself. Editing keys go to
-    // the follow-up field by hand for the same reason.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags.contains(.command), let key = event.charactersIgnoringModifiers else { return super.performKeyEquivalent(with: event) }
-        switch key.lowercased() {
-        case "=", "+": Ask.stepTextScale(1); return true
-        case "-", "_": Ask.stepTextScale(-1); return true
-        case "0": Ask.stepTextScale(0); return true
-        case "w": close(); return true
-        case "c": return NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self)
-        case "v": return NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self)
-        case "x": return NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self)
-        case "a": return NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self)
-        default: return super.performKeyEquivalent(with: event)
-        }
-    }
-}
-
 final class AskController: NSObject, NSWindowDelegate {
     static let shared = AskController()
     private var hub: StickyNoteController { .shared }
-    private(set) var session: AskSession?
+    /// The window's header offers Chat while there is one, on whichever tab is in front.
+    private(set) var session: AskSession? { didSet { hub.conversationChanged() } }
 
     /// Point's window is open on the conversation.
     var onChat: Bool { hub.isVisible && hub.tab == .chat }
     var isOpen: Bool { onChat && session != nil }
+    /// A conversation you took part in is going: answering now, or a question of yours in it.
+    /// Point's own unanswered opening line doesn't count.
+    var hasConversation: Bool { session.map { $0.busy || $0.turns.contains { !$0.question.isEmpty } } ?? false }
     /// Point's window is the window you're in, on the conversation: whatever you say next is for it.
     var isKey: Bool { hub.isKey && hub.tab == .chat }
 
@@ -755,17 +737,23 @@ final class AskController: NSObject, NSWindowDelegate {
         let changes = ListEdit.directives(turn.answer)
         var notFound: [String] = []
         if !changes.isEmpty {
-            let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
-            let (out, missed) = ListEdit.apply(changes, to: text, today: ListPlan.heading(for: Date()))
-            if out != text { try? out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
-            StickyNoteController.shared.listChanged()
-            notFound += missed.map(\.item)
+            if let text = ListPlan.readForEdit() {
+                let (out, missed) = ListEdit.apply(changes, to: text, today: ListPlan.heading(for: Date()))
+                if out != text { try? out.write(to: LIST_FILE, atomically: true, encoding: .utf8) }
+                StickyNoteController.shared.listChanged()
+                notFound += missed.map(\.item)
+            } else {
+                notFound += changes.map(\.item)   // the list is there but can't be read: leave it alone
+            }
         }
         notFound += Missions.apply(Missions.directives(turn.answer))   // after the edits, so a new item can be sorted too
-        if !notFound.isEmpty {
-            let names = notFound.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
-            s.setAnswer(turn.id, clean + "\n\nCouldn\u{2019}t find \(names) on your list, so I left it alone.")
-        }
+        notFound += Reps.apply(Reps.directives(turn.answer))
+        let quoted = { (words: [String]) in words.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ") }
+        var note = ""
+        if !notFound.isEmpty { note += "\n\nCouldn\u{2019}t find \(quoted(notFound)) on your list, so I left it alone." }
+        let notSeen = MissionTime.apply(MissionTime.directives(turn.answer))   // where an app or a window's time belongs
+        if !notSeen.isEmpty { note += "\n\nCouldn\u{2019}t find \(quoted(notSeen)) in what you\u{2019}ve had open, so I left it alone." }
+        if !note.isEmpty { s.setAnswer(turn.id, clean + note) }
         if let focus {
             FocusSession.shared.start(label: focus.task, minutes: focus.minutes, fromList: Offers.openItems().contains(focus.task))
         }
@@ -851,7 +839,8 @@ final class AskController: NSObject, NSWindowDelegate {
         endConversation()
     }
 
-    /// End it: the next question starts fresh. "New conversation" in the window.
+    /// End it: the next question starts fresh. "New conversation" in the window. The sheet would
+    /// be left with nothing in it, so it goes and the cursor is in the box.
     func endConversation() {
         session?.end()
         session = nil
@@ -859,9 +848,10 @@ final class AskController: NSObject, NSWindowDelegate {
         byDot = false
         dotUntil = nil
         hub.setChat(chatView())
+        hub.conversationEnded()
     }
 
-    /// What the Chat tab shows: the conversation, or a field to start one.
+    /// What the conversation sheet shows: the conversation, or a field to start one.
     func chatView() -> AnyView {
         if let session {
             return AnyView(AskView(session: session, close: { StickyNoteController.shared.hide() },
@@ -870,7 +860,7 @@ final class AskController: NSObject, NSWindowDelegate {
         return AnyView(AskStartView())
     }
 
-    /// Into Point's window, on the Chat tab, without taking the keyboard from what you're in.
+    /// Into Point's window, as the sheet over its tab, without taking the keyboard from what you're in.
     private func show(_ s: AskSession) {
         hub.setChat(chatView())
         if !onChat { hub.show(.chat, activate: hub.isKey) }
@@ -882,127 +872,190 @@ struct AskView: View {
     let close: () -> Void
     var restart: () -> Void = {}
     @State private var typed = ""
+    @State private var copied: UUID?
     @FocusState private var fieldFocused: Bool
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
+    @ObservedObject private var look = HubLook.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(session.source).font(.system(size: 12)).foregroundStyle(RF.muted).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("New") { restart() }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(RF.muted).help("Start a new conversation")
-            }
-            .padding(.init(top: 2, leading: 20, bottom: 10, trailing: 16))
-
             // A new question goes to the top of the window and stays there: the answer fills in
-            // below it while you read from the start, and nothing moves under your eyes.
+            // below it while you read from the start, and nothing moves under your eyes. All of it
+            // on the sheet's card, so it reads as laid over the tab.
+            let pad = StickyNoteController.cardPad(scale)
+            SheetCard(below: 0) {
             GeometryReader { area in
             ScrollViewReader { scroller in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 24) {
                         ForEach(session.turns) { turn in
-                            VStack(alignment: .leading, spacing: 8) {
-                                if !turn.question.isEmpty {
-                                    Text(turn.question).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(RF.muted)
-                                        .textSelection(.enabled)
-                                }
-                                if turn.answer.isEmpty && turn.failed == nil {
-                                    Text(session.context == nil ? "Reading it…" : (turn.status.isEmpty ? "Thinking…" : turn.status))
-                                        .font(.system(size: 14 * scale)).foregroundStyle(RF.muted)
-                                } else {
-                                    AskMarkdown(text: turn.answer, scale: scale)
-                                }
-                                if let failed = turn.failed {
-                                    Text(failed).font(.system(size: 13 * scale)).foregroundStyle(RF.loop)
-                                }
-                            }
-                            .id(turn.id)
-                            // Room under the latest turn, so even a short answer can sit at the top.
-                            .frame(minHeight: turn.id == session.turns.last?.id ? max(0, area.size.height - 12) : nil,
-                                   alignment: .top)
+                            turnView(turn)
+                                .id(turn.id)
+                                // Room under the latest turn, so even a short answer can sit at the top.
+                                .frame(minHeight: turn.id == session.turns.last?.id ? max(0, area.size.height - pad - 20) : nil,
+                                       alignment: .top)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.bottom, 12)
+                    .padding(.horizontal, pad).padding(.top, pad).padding(.bottom, 20)
                 }
+                .mask(Self.fade(area.size.height))
                 .onChange(of: session.turns.count) { _, _ in
                     guard let last = session.turns.last else { return }
                     withAnimation(.easeOut(duration: 0.25)) { scroller.scrollTo(last.id, anchor: .top) }
                 }
             }
             }
-
-            HStack(spacing: 8) {
-                TextField("Ask more, or hold \(TriggerKey.current.symbol) and say it", text: $typed)
-                    .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(RF.ink)
-                    .padding(.horizontal, 12).frame(height: 34)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(RF.raised))
-                    .focused($fieldFocused)
-                    .onSubmit { session.ask(typed); typed = "" }
-                if session.busy {
-                    Button("Stop") { session.stop() }.buttonStyle(AskSmall())
-                } else if let last = session.turns.last, !last.answer.isEmpty {
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(last.answer, forType: .string)
-                    }.buttonStyle(AskSmall())
-                }
             }
-            .padding(.init(top: 10, leading: 16, bottom: 16, trailing: 16))
+
+            AskComposer(text: $typed, placeholder: "Ask a follow-up", busy: session.busy, focused: $fieldFocused,
+                        submit: { session.ask(typed); typed = "" }, stop: { session.stop() })
         }
-        .foregroundStyle(RF.ink)
+        .fontDesign(.rounded)
+        .foregroundStyle(look.ink)
         .preferredColorScheme(.dark)
         .onAppear { fieldFocused = true }
     }
+
+    /// The last few points of the conversation fade out above the field, so a line is never cut in half.
+    private static func fade(_ height: CGFloat) -> LinearGradient {
+        let edge = height > 60 ? 16 / height : 0
+        return LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 1 - edge),
+                                      .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+    }
+
+    /// One question and its answer: the question as a small label, then the answer (or what Point
+    /// is doing about it), then Copy under the latest one.
+    @ViewBuilder
+    private func turnView(_ turn: Ask.Turn) -> some View {
+        VStack(alignment: .leading, spacing: max(6, 5 * scale)) {
+            if !turn.question.isEmpty {
+                Text(turn.question).font(.system(size: 12 * scale, weight: .semibold)).foregroundStyle(look.ink.opacity(0.65))
+                    .lineLimit(3).truncationMode(.tail).textSelection(.enabled)
+                // What the answer is about, only when something in front was actually read.
+                if turn.id == session.turns.first?.id, session.context?.hasMaterial == true {
+                    Text(session.source).font(.system(size: 10.5 * scale)).foregroundStyle(look.soft)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            if turn.answer.isEmpty && turn.failed == nil {
+                AskWorking(status: session.context == nil ? "Reading it…" : (turn.status.isEmpty ? "Thinking…" : turn.status),
+                           began: turn.began, scale: scale)
+            } else if !turn.answer.isEmpty {
+                AskMarkdown(text: turn.answer, scale: scale)
+                if !turn.done { PulseDot(size: max(8, 5 * scale)).padding(.top, 4) }
+            }
+            if let failed = turn.failed {
+                Text(failed).font(.system(size: 13 * scale)).foregroundStyle(look.ink).textSelection(.enabled)
+                if !turn.question.isEmpty, !session.busy {
+                    Button("Try again") { session.ask(turn.question) }.buttonStyle(.plain)
+                        .font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(look.soft)
+                }
+            }
+            if turn.id == session.turns.last?.id, turn.done, turn.failed == nil, !turn.answer.isEmpty {
+                Button(copied == turn.id ? "Copied" : "Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(turn.answer, forType: .string)
+                    copied = turn.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copied == turn.id { copied = nil } }
+                }
+                .buttonStyle(.plain).font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(look.soft)
+                .padding(.top, 2 * scale).help("Copy this answer")
+            }
+        }
+    }
 }
 
-/// The Chat tab with no conversation yet: one field. Holding the key and talking works too.
+/// While an answer is on its way: a breathing dot, what Point is doing, and how long it has been.
+private struct AskWorking: View {
+    let status: String
+    let began: Date
+    let scale: Double
+    @ObservedObject private var look = HubLook.shared
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            PulseDot(size: max(8, 5 * scale))
+            Text(status).font(.system(size: 14 * scale)).foregroundStyle(look.ink.opacity(0.7))
+                .contentTransition(.opacity).animation(.easeInOut(duration: 0.2), value: status)
+            TimelineView(.periodic(from: began, by: 1)) { now in
+                let seconds = Int(now.date.timeIntervalSince(began))
+                if seconds >= 3 {
+                    Text("\(seconds)s").font(.system(size: 14 * scale)).monospacedDigit().foregroundStyle(look.ink.opacity(0.45))
+                }
+            }
+        }
+    }
+}
+
+/// The one place to type in Chat. It follows the text size, sits on the margin like the box, its
+/// words starting where a card's do, and carries Stop while an answer is on its way.
+struct AskComposer: View {
+    @Binding var text: String
+    let placeholder: String
+    var busy = false
+    var focused: FocusState<Bool>.Binding
+    let submit: () -> Void
+    var stop: () -> Void = {}
+    @AppStorage(Ask.textScaleKey) private var scale = 1.0
+    @ObservedObject private var look = HubLook.shared
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(look.ink.opacity(0.7)), axis: .vertical)
+                .lineLimit(1...5)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13 * scale, weight: .medium, design: .rounded))
+                .foregroundStyle(look.ink)
+                .focused(focused)
+                .onSubmit(submit)
+            if busy {
+                Button("Stop", action: stop).buttonStyle(.plain)
+                    .font(.system(size: 11 * scale, weight: .semibold, design: .rounded)).foregroundStyle(look.head)
+                    .help("Stop this answer")
+            }
+        }
+        .padding(.horizontal, StickyNoteController.cardPad(scale)).padding(.vertical, 9)
+        .frame(minHeight: 13 * scale + 18)
+        .background(RoundedRectangle(cornerRadius: 10).fill(look.fill))
+        .padding(.init(top: 10, leading: HubLook.margin, bottom: 12, trailing: HubLook.margin))
+    }
+}
+
+/// The conversation sheet with no conversation yet: the field, and nothing else. Holding the key and talking works too.
 struct AskStartView: View {
     @State private var typed = ""
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Spacer()
-            Text("Ask anything.").font(.system(size: 20, weight: .semibold)).foregroundStyle(RF.ink)
-            Text("Type it, or hold \(TriggerKey.current.symbol) and say it. ⇧⇥ for your list, notes, and what's going on.")
-                .font(.system(size: 12)).foregroundStyle(RF.muted)
-            Spacer()
-            TextField("Ask Point", text: $typed)
-                .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(RF.ink)
-                .padding(.horizontal, 12).frame(height: 34)
-                .background(RoundedRectangle(cornerRadius: 10).fill(RF.raised))
-                .focused($fieldFocused)
-                .onSubmit {
-                    let q = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !q.isEmpty else { return }
-                    typed = ""
-                    AskController.shared.ask(q, about: NSRunningApplication.current)
-                }
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            AskComposer(text: $typed, placeholder: "Ask anything, or hold \(TriggerKey.current.symbol) and say it",
+                        focused: $fieldFocused, submit: {
+                let q = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !q.isEmpty else { return }
+                typed = ""
+                AskController.shared.ask(q, about: NSRunningApplication.current)
+            })
         }
-        .padding(.init(top: 4, leading: 20, bottom: 16, trailing: 16))
+        .fontDesign(.rounded)
         .preferredColorScheme(.dark)
-        .onAppear { fieldFocused = true }
-    }
-}
-
-private struct AskSmall: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: .semibold)).foregroundStyle(RF.ink)
-            .padding(.horizontal, 12).frame(height: 34)
-            .background(RoundedRectangle(cornerRadius: 10).fill(RF.raised)).opacity(configuration.isPressed ? 0.7 : 1)
+        // Only on the open sheet: an ended conversation puts this in as the sheet goes down, and
+        // then the cursor belongs in the box.
+        .onAppear { if StickyNoteController.shared.sheet == .chat { fieldFocused = true } }
     }
 }
 
 /// Just enough markdown for an answer: headings, bullets, numbered lines, code blocks, and
-/// bold / italic / `code` inside a line.
+/// bold / italic / `code` inside a line. A closing list of sources is set small on one line.
 struct AskMarkdown: View {
     let text: String
     var scale = 1.0
+    @ObservedObject private var look = HubLook.shared
 
+    struct Source: Equatable { let title: String; let url: URL? }
     enum Block: Equatable {
-        case heading(String), bullet(String, String), paragraph(String), code(String)
+        case heading(String), bullet(String, String), paragraph(String), code(String), sources([Source])
     }
 
     static func blocks(_ text: String) -> [Block] {
@@ -1036,34 +1089,130 @@ struct AskMarkdown: View {
         }
         flush()
         if let c = code { out.append(.code(c.joined(separator: "\n"))) }   // still streaming in
-        return out
+        return collapseSources(out)
     }
 
+    // ─── Sources ──────────────────────────────────────────────────────────────
+
+    private static let linkPattern = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\((https?://[^)\s]+)\)"#)
+
+    /// The links in a line: [title](url) pairs, or bare addresses named by their site.
+    static func links(in s: String) -> [Source] {
+        let ns = s as NSString
+        let found = linkPattern.matches(in: s, range: NSRange(location: 0, length: ns.length)).map {
+            Source(title: ns.substring(with: $0.range(at: 1)), url: URL(string: ns.substring(with: $0.range(at: 2))))
+        }
+        if !found.isEmpty { return found }
+        let bare = try! NSRegularExpression(pattern: #"https?://[^\s)>\]]+"#)
+        return bare.matches(in: s, range: NSRange(location: 0, length: ns.length)).compactMap {
+            guard let url = URL(string: ns.substring(with: $0.range)), let host = url.host else { return nil }
+            return Source(title: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, url: url)
+        }
+    }
+
+    /// One bullet as a source: a short line that is a link, or names one. nil if it's a sentence.
+    private static func source(_ bullet: String) -> Source? {
+        let found = links(in: bullet)
+        let ns = bullet as NSString
+        var plain = linkPattern.stringByReplacingMatches(in: bullet, range: NSRange(location: 0, length: ns.length), withTemplate: "$1")
+        plain = plain.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[*_`]+"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " :-–—.,"))
+        guard plain.count <= 60, found.count <= 1 else { return nil }
+        if let link = found.first { return Source(title: plain.isEmpty ? link.title : plain, url: link.url) }
+        return plain.isEmpty ? nil : Source(title: plain, url: nil)
+    }
+
+    private static func isSourcesLabel(_ s: String) -> Bool {
+        let bare = s.lowercased().filter(\.isLetter)
+        return bare == "sources" || bare == "source"
+    }
+
+    /// An answer that ends "Sources:" and then only short links, one per bullet (or all on that
+    /// line): one block in place of the lot.
+    static func collapseSources(_ blocks: [Block]) -> [Block] {
+        // "Sources: [A](…), [B](…)" as the closing line.
+        if case .paragraph(let p)? = blocks.last, let colon = p.firstIndex(of: ":"), isSourcesLabel(String(p[..<colon])) {
+            let found = links(in: String(p[p.index(after: colon)...]))
+            if !found.isEmpty { return Array(blocks.dropLast()) + [.sources(found)] }
+        }
+        guard let at = blocks.lastIndex(where: { block in
+            switch block {
+            case .paragraph(let s), .heading(let s): return isSourcesLabel(s)
+            default: return false
+            }
+        }), at < blocks.count - 1 else { return blocks }
+        var found: [Source] = []
+        for block in blocks[(at + 1)...] {
+            guard case .bullet(_, let s) = block, let one = source(s) else { return blocks }
+            found.append(one)
+        }
+        return Array(blocks[..<at]) + [.sources(found)]
+    }
+
+    private func sourcesLine(_ list: [Source]) -> AttributedString {
+        var line = AttributedString("Sources")
+        line.font = .system(size: 11 * scale, weight: .semibold)
+        for (i, s) in list.enumerated() {
+            line += AttributedString(i == 0 ? "   " : "  \u{00B7}  ")
+            var name = AttributedString(s.title)
+            if let url = s.url { name.link = url; name.underlineStyle = .single }
+            line += name
+        }
+        return line
+    }
+
+    // ─── Drawing ──────────────────────────────────────────────────────────────
+
     private func inline(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(s)
+        // Links in the text's own colour, underlined: the system blue doesn't read on a tinted window.
+        for range in a.runs.filter({ $0.link != nil }).map(\.range) { a[range].underlineStyle = .single }
+        return a
+    }
+
+    /// Space above a block: bullets sit close together, a heading gets a little more air.
+    private func gap(above block: Block, after previous: Block) -> CGFloat {
+        if case .bullet = block, case .bullet = previous { return 6 * scale }
+        if case .heading = block { return 14 * scale }
+        return 10 * scale
+    }
+
+    @ViewBuilder
+    private func view(_ block: Block) -> some View {
+        switch block {
+        case .heading(let s):
+            Text(inline(s)).font(.system(size: 14 * scale, weight: .semibold))
+        case .bullet(let mark, let s):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(mark).font(.system(size: 14 * scale)).foregroundStyle(look.soft)
+                Text(inline(s)).font(.system(size: 14 * scale)).lineSpacing(4 * scale)
+            }
+        case .paragraph(let s):
+            Text(inline(s)).font(.system(size: 14 * scale)).lineSpacing(4 * scale)
+        case .code(let s):
+            // Code keeps its lines: it scrolls sideways instead of wrapping.
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(s).font(.system(size: 11.5 * scale, design: .monospaced)).fontDesign(.monospaced)
+                    .fixedSize().padding(10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.25)))
+        case .sources(let list):
+            Text(sourcesLine(list)).font(.system(size: 11 * scale)).lineSpacing(3 * scale)
+                .foregroundStyle(look.soft).tint(look.soft)
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9 * scale) {
-            ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .heading(let s):
-                    Text(inline(s)).font(.system(size: 15 * scale, weight: .bold)).padding(.top, 4)
-                case .bullet(let mark, let s):
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(mark).font(.system(size: 14 * scale)).foregroundStyle(RF.muted)
-                        Text(inline(s)).font(.system(size: 14 * scale)).lineSpacing(3 * scale)
-                    }
-                case .paragraph(let s):
-                    Text(inline(s)).font(.system(size: 14 * scale)).lineSpacing(3 * scale)
-                case .code(let s):
-                    Text(s).font(.system(size: 12 * scale, design: .monospaced))
-                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(RF.panel))
-                }
+        let blocks = Self.blocks(text)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                view(block).padding(.top, i == 0 ? 0 : gap(above: block, after: blocks[i - 1]))
             }
         }
+        .tint(look.ink)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

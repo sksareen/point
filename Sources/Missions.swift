@@ -1,7 +1,7 @@
 // Missions: the few things you are really working toward, in your own words, one per line in
 // missions.md ("- Name: what it covers"). Every to-do on the list is sorted under one of them, or
-// under Maintenance (the routine that keeps life running) or Misc (the rest), so the List tab can
-// show where a day's items go and which mission has nothing on it.
+// under Maintenance (the routine that keeps life running) or Misc (the rest), so Today can show
+// where a day's items go and which mission has nothing on it.
 //
 // Claude does the sorting, a batch at a time, off the main thread. A label you set by hand
 // (right-click an item, drag it to another mission, or say so in Chat) sticks, and the last few
@@ -26,7 +26,7 @@ enum Missions {
     // One colour per mission, in the order they're written: (on a dark or tinted window, on a light one).
     private static let palette: [(NSColor, NSColor)] = [
         (NSColor(srgbRed: 1.00, green: 0.84, blue: 0.30, alpha: 1), NSColor(srgbRed: 0.60, green: 0.42, blue: 0.00, alpha: 1)),
-        (NSColor(srgbRed: 1.00, green: 0.62, blue: 0.78, alpha: 1), NSColor(srgbRed: 0.69, green: 0.13, blue: 0.42, alpha: 1)),
+        (NSColor(srgbRed: 1.00, green: 0.70, blue: 0.84, alpha: 1), NSColor(srgbRed: 0.69, green: 0.13, blue: 0.42, alpha: 1)),
         (NSColor(srgbRed: 0.49, green: 0.94, blue: 0.75, alpha: 1), NSColor(srgbRed: 0.04, green: 0.48, blue: 0.35, alpha: 1)),
         (NSColor(srgbRed: 1.00, green: 0.69, blue: 0.40, alpha: 1), NSColor(srgbRed: 0.66, green: 0.29, blue: 0.00, alpha: 1)),
         (NSColor(srgbRed: 0.79, green: 0.71, blue: 1.00, alpha: 1), NSColor(srgbRed: 0.36, green: 0.25, blue: 0.71, alpha: 1)),
@@ -69,6 +69,12 @@ enum Missions {
         if let exact = names.first(where: { bare($0) == want }) { return exact }
         let hits = names.filter { want.contains(bare($0)) || bare($0).contains(want) }
         return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// The colour of the mission in that place (they go round after the fifth).
+    static func color(at index: Int, onLight: Bool = false) -> NSColor {
+        let pair = palette[((index % palette.count) + palette.count) % palette.count]
+        return onLight ? pair.1 : pair.0
     }
 
     static func color(for label: String?, missions: [Mission]? = nil, onLight: Bool = false) -> NSColor? {
@@ -158,6 +164,32 @@ enum Missions {
         return out
     }
 
+    /// What to do next, in order. The first open to-do of each mission leads, so mission work is
+    /// always on top: one planned for today if the mission has one, else its first anywhere on the
+    /// list. Missions with something planned today go first, in their order, then the others. After
+    /// them, the rest of what is planned for today; with nothing planned, the first Maintenance item.
+    /// The list shows these on top, and the first one is what the Now card offers to start.
+    static func nextUp(in text: String, missions: [Mission]? = nil, today: String = ListPlan.heading(for: Date())) -> [Item] {
+        let missions = missions ?? all()
+        let names = labelNames(missions)
+        let open = items(in: text).filter(\.open)
+        let label = { (item: Item) in Self.label(for: item.text, names: names) }
+        let planned = open.filter { $0.section == today }
+        var plannedPicks: [Item] = [], laterPicks: [Item] = []
+        for m in missions {
+            if let item = planned.first(where: { label($0) == m.name }) { plannedPicks.append(item) }
+            else if let item = open.first(where: { label($0) == m.name }) { laterPicks.append(item) }
+        }
+        var out = plannedPicks + laterPicks
+        let shown = Set(out.map(\.line))
+        if planned.isEmpty {
+            if let chore = open.first(where: { label($0) == maintenance }) { out.append(chore) }
+        } else {
+            out += planned.filter { !shown.contains($0.line) }
+        }
+        return out
+    }
+
     /// Open items per label across the whole list, in label order, and how many are still unsorted.
     static func counts(in text: String, missions: [Mission]? = nil) -> (labels: [(name: String, open: Int)], unsorted: Int) {
         let names = labelNames(missions)
@@ -241,11 +273,16 @@ enum Missions {
         return got.count
     }
 
-    static func sortPrompt(_ items: [String], missions: [Mission]) -> String {
-        let labels = missions.map { "- \($0.name)" + ($0.about.isEmpty ? "" : ": \($0.about)") } + [
+    /// The labels as a sorting prompt lists them.
+    private static func labelLines(_ missions: [Mission]) -> [String] {
+        missions.map { "- \($0.name)" + ($0.about.isEmpty ? "" : ": \($0.about)") } + [
             "- \(maintenance): the routine that keeps life running, such as exercise, sleep, food, groceries, chores, health, daily habits",
             "- \(misc): anything that fits none of the above",
         ]
+    }
+
+    static func sortPrompt(_ items: [String], missions: [Mission]) -> String {
+        let labels = labelLines(missions)
         let names = labelNames(missions)
         let taught = examples(names: names).suffix(20).map { "- \($0.item) \u{2192} \($0.label)" }
         let lead = taught.isEmpty ? "" : "\nThe person sorted these themselves. Follow their lead:\n" + taught.joined(separator: "\n") + "\n"
@@ -266,23 +303,68 @@ enum Missions {
         """
     }
 
-    /// "3: Label" lines → the items' keys and their labels. Lines that name no label are skipped.
-    static func parseSorted(_ reply: String, items: [String], missions: [Mission]) -> [String: String] {
-        let names = labelNames(missions)
-        var out: [String: String] = [:]
+    /// "3: Label" lines → each line's place in the list (from 0) and its label. Lines that name no label are skipped.
+    static func parseNumbered(_ reply: String, count: Int, names: [String]) -> [Int: String] {
+        var out: [Int: String] = [:]
         let re = try! NSRegularExpression(pattern: #"^\s*(\d+)\s*[:.)\-]\s*(.+?)\s*$"#, options: .anchorsMatchLines)
         let ns = reply as NSString
         for m in re.matches(in: reply, range: NSRange(location: 0, length: ns.length)) {
-            guard let n = Int(ns.substring(with: m.range(at: 1))), items.indices.contains(n - 1),
+            guard let n = Int(ns.substring(with: m.range(at: 1))), n >= 1, n <= count,
                   let label = resolve(ns.substring(with: m.range(at: 2)), among: names) else { continue }
-            out[key(items[n - 1])] = label
+            out[n - 1] = label
         }
+        return out
+    }
+
+    /// The same, as the items' keys and their labels.
+    static func parseSorted(_ reply: String, items: [String], missions: [Mission]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (i, label) in parseNumbered(reply, count: items.count, names: labelNames(missions)) { out[key(items[i])] = label }
         return out
     }
 
     private static func sort(_ items: [String], missions: [Mission]) -> [String: String]? {
         guard let reply = Agents.quick(sortPrompt(items, missions: missions), timeout: 45) else { return nil }
         return parseSorted(reply, items: items, missions: missions)
+    }
+
+    // ─── Sorting what was on screen (MissionTime) ─────────────────────────────
+
+    /// The same labels, for things the person had in front of them, each written "App: what its
+    /// window showed". `taught` are the rules they set by hand, one per line.
+    static func activityPrompt(_ things: [String], taught: [String], missions: [Mission]) -> String {
+        let names = labelNames(missions)
+        // To-dos already under a label show what that label looks like day to day.
+        let text = (try? String(contentsOf: LIST_FILE, encoding: .utf8)) ?? ""
+        let todos = items(in: text).filter(\.open).compactMap { item -> String? in
+            guard let label = label(for: item.text, names: names), label != misc else { return nil }
+            return "- \(item.text) [\(label)]"
+        }.prefix(25)
+        let context = todos.isEmpty ? "" : "\nSome of their to-dos, already sorted, to show what each label covers:\n" + todos.joined(separator: "\n") + "\n"
+        let lead = taught.isEmpty ? "" : "\nThe person sorted these themselves. Follow their lead:\n" + taught.suffix(30).joined(separator: "\n") + "\n"
+        return """
+        Below are things one person had in front of them on their computer: the app, then what its window was \
+        showing (a page or document title, or the project of a coding chat). Sort each under exactly one label. \
+        The first \(missions.count) labels are the person's missions. Put a thing under a mission only when the \
+        app or the title itself shows it is work on that mission: the project, document, page or people it names. \
+        A tool, a feed, an inbox, a search, a chat app or a new tab with no sign of which mission it serves is \
+        \(misc). So is an app with nothing after its name, and anything for fun. Judge each thing alone.
+
+        Labels:
+        \(labelLines(missions).joined(separator: "\n"))
+        \(context)\(lead)
+        Things:
+        \(things.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+
+        Reply with one line per thing, exactly like "3: Label". Nothing else.
+        """
+    }
+
+    /// One Claude call for the lot: each thing's place in the list and its label. Nil if Claude didn't answer.
+    /// The larger model: on window titles the small one was right most of the time but not steadily.
+    static func sortActivity(_ things: [String], taught: [String], missions: [Mission]) -> [Int: String]? {
+        guard let reply = Agents.quick(activityPrompt(things, taught: taught, missions: missions), model: "sonnet", timeout: 90) else { return nil }
+        return parseNumbered(reply, count: things.count, names: labelNames(missions))
     }
 
     // ─── Chat ─────────────────────────────────────────────────────────────────
