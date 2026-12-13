@@ -86,6 +86,19 @@ enum LookSettings {
                         StickyNoteController.tint = nil; return true
                     }
                     guard let c = color(v) else { return false }; StickyNoteController.tint = c; return true }),
+        Setting(name: "window_theme", help: "a named look for Point's window: " + StickyNoteController.themes.map(\.name).joined(separator: ", "),
+                get: { StickyNoteController.theme ?? "custom" },
+                set: { v in StickyNoteController.setTheme(v) }),
+        Setting(name: "window_font", help: "the typeface in Point's window: rounded, plain, serif or mono",
+                get: { StickyNoteController.typeface.rawValue },
+                set: { v in
+                    let s = v.lowercased()
+                    let pick: StickyNoteController.Typeface? = s.contains("serif") && !s.contains("sans") ? .serif
+                        : s.contains("mono") || s.contains("code") ? .mono
+                        : s.contains("round") ? .rounded
+                        : s.contains("plain") || s.contains("system") || s.contains("default") || s.contains("sans") ? .plain : nil
+                    guard let pick else { return false }
+                    StickyNoteController.typeface = pick; return true }),
         Setting(name: "window_opacity", help: "how solid Point's window is (0.4…1)",
                 get: { String(format: "%g", StickyNoteController.opacity) },
                 set: { v in guard var n = number(v) else { return false }; if n > 1 { n /= 100 }

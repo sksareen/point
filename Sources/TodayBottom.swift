@@ -19,7 +19,7 @@ struct TodayBottom: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // The list scrolls under the top edge: room there, so a cut line doesn't sit on the card.
             .padding(.horizontal, HubLook.margin).padding(.top, 10).padding(.bottom, 6)
-            .fontDesign(.rounded)
+            .fontDesign(HubLook.shared.design)
         }
     }
 
@@ -109,7 +109,7 @@ struct SheetStrip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .padding(.horizontal, HubLook.margin).padding(.vertical, 4)
-        .fontDesign(.rounded)
+        .fontDesign(HubLook.shared.design)
     }
 
     private var hasTail: Bool { data.now != nil || (data.missionsOn && data.next?.task.isEmpty == false) }

@@ -28,6 +28,10 @@ final class HubLook: ObservableObject {
     /// would read too faint.
     var softOnFill: Color { ink.opacity(0.8) }
     var accent: Color { Color(nsColor: StickyNoteController.accent) }
+    /// The window's typeface, as SwiftUI names it.
+    var design: Font.Design {
+        switch StickyNoteController.typeface { case .rounded: .rounded; case .plain: .default; case .serif: .serif; case .mono: .monospaced }
+    }
 }
 
 /// A small amber dot that breathes: something is on its way.

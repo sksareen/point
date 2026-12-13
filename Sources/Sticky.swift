@@ -55,14 +55,15 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// Point's one window has three tabs: Today (`list`: the to-do list between its two panels),
     /// Week and Notes. ⇧⇥ goes to the next one. The conversation (`chat`) and the Claude Code
     /// chats (`status`) are sheets that slide up over whichever tab is in front.
-    enum Tab: Int, CaseIterable { case chat, list, note, status, week }
-    /// The tabs, in the order the control shows them.
-    private static let bases: [Tab] = [.list, .week, .note]
+    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita }
+    /// The tabs, in the order the control shows them. Geeta only with its notes file.
+    private static var bases: [Tab] { [.list, .week, .note] + (Gita.on ? [.gita] : []) }
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
     private var topHost: NSHostingView<AnyView>!
     private var bottomHost: NSHostingView<AnyView>!
     private var weekHost: NSHostingView<AnyView>!
+    private var gitaHost: NSHostingView<AnyView>!
     private var stripHost: NSHostingView<AnyView>!
     private var sheetView: NSView!
     /// The tab in front, kept between openings and launches. A saved Chat or Status, from when
@@ -160,10 +161,47 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
     static var inkDone: NSColor { ink.withAlphaComponent(0.55) }
     static var inkFaint: NSColor { ink.withAlphaComponent(0.66) }   // the same strength as the panels' soft text
-    /// The system font's rounded cut: easier to read at list sizes over a busy background.
+    /// The window's typeface: a cut of the system font. Rounded by default, easier to read at
+    /// list sizes over a busy background.
+    enum Typeface: String, CaseIterable {
+        case rounded, plain, serif, mono
+        var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        var design: NSFontDescriptor.SystemDesign {
+            switch self { case .rounded: .rounded; case .plain: .default; case .serif: .serif; case .mono: .monospaced }
+        }
+    }
+    static var typeface: Typeface {
+        get { UserDefaults.standard.string(forKey: "hubFont").flatMap(Typeface.init(rawValue:)) ?? .rounded }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "hubFont"); shared.applyLook() }
+    }
+
+    /// Named looks: a tint over the glass (none: the plain glass). Picking one sets the tint;
+    /// any other colour is Custom.
+    static let themes: [(name: String, tint: NSColor?)] = [
+        ("Glass", nil),
+        ("Ocean", NSColor(srgbRed: 0.2, green: 0.3, blue: 0.55, alpha: 1)),
+        ("Midnight", NSColor(srgbRed: 0.09, green: 0.11, blue: 0.2, alpha: 1)),
+        ("Forest", NSColor(srgbRed: 0.13, green: 0.29, blue: 0.22, alpha: 1)),
+        ("Plum", NSColor(srgbRed: 0.31, green: 0.17, blue: 0.33, alpha: 1)),
+        ("Ember", NSColor(srgbRed: 0.42, green: 0.18, blue: 0.12, alpha: 1)),
+        ("Saffron", NSColor(srgbRed: 0.85, green: 0.55, blue: 0.2, alpha: 1)),
+        ("Sand", NSColor(srgbRed: 0.91, green: 0.86, blue: 0.77, alpha: 1)),
+        ("Paper", NSColor(srgbRed: 0.96, green: 0.95, blue: 0.92, alpha: 1)),
+    ]
+    /// The theme the tint is now, or nil for a custom colour.
+    static var theme: String? {
+        let now = tint.map(LookSettings.hex)
+        return themes.first { $0.tint.map(LookSettings.hex) == now }?.name
+    }
+    static func setTheme(_ name: String) -> Bool {
+        guard let t = themes.first(where: { $0.name.lowercased() == name.lowercased().trimmingCharacters(in: .whitespaces) }) else { return false }
+        tint = t.tint
+        return true
+    }
+
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let base = NSFont.systemFont(ofSize: size, weight: weight)
-        return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+        return base.fontDescriptor.withDesign(typeface.design).flatMap { NSFont(descriptor: $0, size: size) } ?? base
     }
 
     private var tintView: NSView?
@@ -274,7 +312,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         case .note:
             panel?.makeFirstResponder(textView)
             textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        case .list, .week: panel?.makeFirstResponder(addField)
+        case .list, .week, .gita: panel?.makeFirstResponder(addField)
         case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
         case .status: panel?.makeFirstResponder(nil)
         }
@@ -335,12 +373,13 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             // Cheap check of the file's date while the list is on screen, so updates show up live.
             listTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.reloadList(force: false) }
         }
+        styleBox()   // its hint says what the box does on this tab
         layoutHeader()
     }
 
     /// What a tab shows with no sheet over it.
     private var baseViews: [NSView] {
-        ([topHost, listScroll, bottomHost, weekHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
+        ([topHost, listScroll, bottomHost, weekHost, gitaHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
     }
 
     /// Shows and hides the views for the tab and sheet as they are now.
@@ -351,6 +390,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         statusHost.isHidden = sheet != .status
         listScroll.isHidden = base != .list || open
         weekHost.isHidden = base != .week || open
+        gitaHost.isHidden = base != .gita || open
+        Gita.inView = base == .gita
         noteScroll.isHidden = base != .note || open
         addBox.isHidden = open
         placeBoxNote()
@@ -513,6 +554,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
 
         weekHost.frame = NSRect(x: 0, y: shelf + 2, width: w, height: max(0, hostTop - shelf - 2))
+        gitaHost.frame = weekHost.frame
 
         // The note ends above the box, and makes room for its count when that shows.
         counter.frame = NSRect(x: w - 108, y: shelf + 6, width: 90, height: 13)
@@ -708,9 +750,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let line = addField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         // An empty line does nothing, and nor does a second Return while the first line is being read.
         guard boxWaiting == nil, !line.isEmpty else { then?(boxReport(boxWaiting == nil ? "empty" : "busy")); return }
-        if ask {
+        if ask || base == .gita {
             boxAsk(line)
-            then?(boxReport("ask", why: "asked for"))
+            then?(boxReport("ask", why: base == .gita ? "geeta tab" : "asked for"))
             return
         }
         boxLines += 1
@@ -1646,7 +1688,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         weekHost = NSHostingView(rootView: AnyView(WeekLive()))
         weekHost.sizingOptions = []
         weekHost.isHidden = true
-        for host in [topHost, bottomHost, weekHost] { bg.addSubview(host!) }
+        gitaHost = NSHostingView(rootView: AnyView(GitaView()))
+        gitaHost.sizingOptions = []
+        gitaHost.isHidden = true
+        for host in [topHost, bottomHost, weekHost, gitaHost] { bg.addSubview(host!) }
 
         // The box at the bottom of every tab: type, Return, and the line is added to today's list
         // or asked ("The box", above). Drawn like Chat's field: a soft fill, no bezel, the text
@@ -1713,7 +1758,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         statusHost = host()
         statusHost.rootView = AnyView(ChatsCard(model: CodeChatsController.shared.model))
 
-        let tabs = NSSegmentedControl(labels: ["Today", "Week", "Notes"], trackingMode: .selectOne,
+        let tabs = NSSegmentedControl(labels: ["Today", "Week", "Notes"] + (Gita.on ? ["Geeta"] : []), trackingMode: .selectOne,
                                       target: self, action: #selector(tabChanged))
         tabs.selectedSegment = Self.bases.firstIndex(of: base) ?? 0
         tabs.sizeToFit()
@@ -1785,7 +1830,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             editor.textColor = colour
             editor.typingAttributes[.foregroundColor] = colour
         }
-        add.placeholderAttributedString = NSAttributedString(string: "Ask or add", attributes: [.font: font, .foregroundColor: Self.ink.withAlphaComponent(0.7)])
+        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow)" : "Ask or add", attributes: [.font: font, .foregroundColor: Self.ink.withAlphaComponent(0.7)])
         let fill = Self.ink.withAlphaComponent(0.12).cgColor
         box.layer?.backgroundColor = fill
         let cut = NSMutableParagraphStyle()

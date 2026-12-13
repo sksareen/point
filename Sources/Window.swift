@@ -488,6 +488,18 @@ private func screenshotDragProvider(_ url: URL) -> NSItemProvider {
 // ─── Settings ────────────────────────────────────────────────────────────────
 
 struct SettingsView: View {
+    /// A small round colour sample for the theme menu (the plain glass is drawn as an outline).
+    static func swatch(_ c: NSColor?) -> NSImage {
+        let img = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { r in
+            let path = NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1))
+            if let c { c.setFill(); path.fill() } else { NSColor.secondaryLabelColor.setStroke(); path.lineWidth = 1; path.stroke() }
+            return true
+        }
+        return img
+    }
+    static func design(_ face: StickyNoteController.Typeface) -> Font.Design {
+        switch face { case .rounded: .rounded; case .plain: .default; case .serif: .serif; case .mono: .monospaced }
+    }
     @EnvironmentObject var store: CaptureStore
     @State private var trigger = TriggerKey.current
     @State private var markStyle = MarkStyle.current
@@ -500,6 +512,8 @@ struct SettingsView: View {
     @State private var hubTinted = StickyNoteController.tint != nil
     @State private var hubTint = Color(nsColor: StickyNoteController.tint ?? NSColor(srgbRed: 0.2, green: 0.3, blue: 0.55, alpha: 1))
     @State private var hubOpacity = StickyNoteController.opacity
+    @State private var hubTheme = StickyNoteController.theme ?? "Custom"
+    @State private var hubFont = StickyNoteController.typeface
     @State private var askMemory = AskMemory.enabled
     @State private var askWeb = Ask.webOn
     @State private var micUID = Microphone.chosenUID ?? ""
@@ -548,12 +562,33 @@ struct SettingsView: View {
                     .onChange(of: askFloat) { _, on in Ask.floats = on }
                 Toggle("Slide out from the right edge of the screen", isOn: $hubDocked)
                     .onChange(of: hubDocked) { _, on in StickyNoteController.docked = on }
-                Toggle("Tint it", isOn: $hubTinted)
-                    .onChange(of: hubTinted) { _, on in StickyNoteController.tint = on ? NSColor(hubTint) : nil }
-                if hubTinted {
-                    ColorPicker("Color", selection: $hubTint, supportsOpacity: false)
-                        .onChange(of: hubTint) { _, c in StickyNoteController.tint = NSColor(c) }
+                Picker("Theme", selection: $hubTheme) {
+                    ForEach(StickyNoteController.themes, id: \.name) { theme in
+                        Label {
+                            Text(theme.name)
+                        } icon: {
+                            Image(nsImage: Self.swatch(theme.tint))
+                        }
+                        .tag(theme.name)
+                    }
+                    Text("Custom").tag("Custom")
                 }
+                .onChange(of: hubTheme) { _, name in
+                    if name == "Custom" { StickyNoteController.tint = NSColor(hubTint) } else { _ = StickyNoteController.setTheme(name) }
+                    hubTinted = StickyNoteController.tint != nil
+                    if let t = StickyNoteController.tint { hubTint = Color(nsColor: t) }
+                }
+                if hubTheme == "Custom" {
+                    ColorPicker("Color", selection: $hubTint, supportsOpacity: false)
+                        .onChange(of: hubTint) { _, c in if hubTheme == "Custom" { StickyNoteController.tint = NSColor(c) } }
+                }
+                Picker("Font", selection: $hubFont) {
+                    ForEach(StickyNoteController.Typeface.allCases, id: \.self) { face in
+                        Text(face.title).fontDesign(Self.design(face)).tag(face)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: hubFont) { _, face in StickyNoteController.typeface = face }
                 LabeledContent("Opacity") {
                     HStack(spacing: 10) {
                         Slider(value: $hubOpacity, in: 0.4...1, step: 0.05).frame(width: 180)

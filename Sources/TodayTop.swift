@@ -24,7 +24,7 @@ struct TodayTop: View {
             }
             // The bottom space keeps the list below from touching the card.
             .padding(.horizontal, HubLook.margin).padding(.top, 4).padding(.bottom, 12)
-            .fontDesign(.rounded)
+            .fontDesign(HubLook.shared.design)
             .foregroundStyle(look.ink)
         }
     }

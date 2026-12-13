@@ -312,7 +312,7 @@ struct StatusView: View {
 
     var body: some View {
         CodeChatsView(model: model)
-            .fontDesign(.rounded)
+            .fontDesign(HubLook.shared.design)
             .preferredColorScheme(.dark)
     }
 }

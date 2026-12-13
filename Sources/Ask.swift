@@ -230,7 +230,7 @@ extension Ask {
                 + items.prefix(30).map { "- \($0)" + (Missions.label(for: $0, names: names).map { " [\($0)]" } ?? "") }.joined(separator: "\n") + "\n"
         }
         DispatchQueue.main.async { Missions.catchUp(); Reps.look() }   // new items get their label for next time
-        return p + Missions.promptSection() + MissionTime.promptSection() + Reps.promptSection() + LookSettings.promptSection() + "\n"
+        return p + Missions.promptSection() + MissionTime.promptSection() + Reps.promptSection() + LookSettings.promptSection() + Gita.promptSection() + "\n"
     }
 
     /// ⟦remember: …⟧ and ⟦forget: …⟧ lines in an answer.
@@ -911,7 +911,7 @@ struct AskView: View {
             AskComposer(text: $typed, placeholder: "Ask a follow-up", busy: session.busy, focused: $fieldFocused,
                         submit: { session.ask(typed); typed = "" }, stop: { session.stop() })
         }
-        .fontDesign(.rounded)
+        .fontDesign(HubLook.shared.design)
         .foregroundStyle(look.ink)
         .preferredColorScheme(.dark)
         .onAppear { fieldFocused = true }
@@ -1038,7 +1038,7 @@ struct AskStartView: View {
                 AskController.shared.ask(q, about: NSRunningApplication.current)
             })
         }
-        .fontDesign(.rounded)
+        .fontDesign(HubLook.shared.design)
         .preferredColorScheme(.dark)
         // Only on the open sheet: an ended conversation puts this in as the sheet goes down, and
         // then the cursor belongs in the box.

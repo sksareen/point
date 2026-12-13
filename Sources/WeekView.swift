@@ -25,7 +25,7 @@ struct WeekView: View {
                 off
             }
         }
-        .fontDesign(.rounded)
+        .fontDesign(HubLook.shared.design)
         .foregroundStyle(look.ink)
     }
 
