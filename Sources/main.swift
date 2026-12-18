@@ -208,7 +208,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         AppPresence.installMainMenu()
         CompanionDot.shared.apply()
-        DiskWatch.shared.start()   // menu-bar drive icon only when free space runs low
+        // DiskWatch.shared.start()   // disk space now lives in Shakti's menu bar panel
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil,
                                                queue: .main) { note in
