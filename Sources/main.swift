@@ -98,6 +98,17 @@ if CommandLine.arguments.contains("--hub-data") {
     exit(0)
 }
 
+// Your Claude Code and other agents' chats as Chat's Earlier lists them, without the app.
+if CommandLine.arguments.contains("--code-chats-dry") {
+    let held = CodeSessions.held()
+    for s in CodeSessions.list(limit: 40) {
+        let h = CodeSessions.history(s)
+        let mark = held.contains(s.id) ? "held" : (s.canReply ? "reply" : "read")
+        print("\(ChatHistoryList.ago(s.updated))\t\(mark)\t\(s.sourceName)\t\(s.project)\t\(s.title.prefix(50))\t\(h.count) entries, you: \(h.filter { $0.who == .you }.count)")
+    }
+    exit(0)
+}
+
 // For looking at the Today and Week panels without the app: draws each from made-up data into a folder.
 if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--render-panels=") }) {
     PanelPreview.render(to: String(arg.dropFirst("--render-panels=".count)))
@@ -186,6 +197,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         Offers.shared.apply()
         Reachout.shared.apply()
         Reps.start()   // watches the list for ticks, wherever they are made
+        Phone.start()  // the list on your phone, only if turned on in Settings
         DispatchQueue.global(qos: .utility).async { Ask.forgetSaved(chat: nil) }
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--sticky-list-shot=") }) {
             let move = CommandLine.arguments.first { $0.hasPrefix("--move=") }.map { String($0.dropFirst("--move=".count)) }
@@ -196,6 +208,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         AppPresence.installMainMenu()
         CompanionDot.shared.apply()
+        DiskWatch.shared.start()   // menu-bar drive icon only when free space runs low
         DispatchQueue.global(qos: .utility).async { Agents.refreshMovedEntries() }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil,
                                                queue: .main) { note in
@@ -261,6 +274,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
+        add("Print to-do list", #selector(printList))
         add("What’s going on…", #selector(openChats))
         add("What do you see?", #selector(whatDoYouSee))
         add("Reflect…", #selector(openReflect))
@@ -282,6 +296,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func toggleSticky() { StickyNoteController.shared.toggle() }
+    @objc func printList() {
+        ListPrint.now { CompanionDot.shared.say($0) }
+    }
     @objc func openWindow() { PointWindowController.shared.show(.captures) }
     @objc func openSettings() { PointWindowController.shared.show(.settings) }
     @objc func openWelcome() { OnboardingController.shared.show() }

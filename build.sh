@@ -31,6 +31,7 @@ swiftc -O \
     -framework AVFoundation \
     -framework Speech \
     -framework ServiceManagement \
+    -framework ScreenCaptureKit \
     -swift-version 5 \
     "$SCRIPT_DIR"/Sources/*.swift
 

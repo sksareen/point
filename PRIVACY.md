@@ -54,6 +54,8 @@ A connected agent can ask Point for your latest capture, or up to five recent on
 
 **The dot's suggestions** (off by default, Settings → Focus): while this is on and nothing is running, Point checks every 30 seconds how long it has been since your last key press or mouse move, whether another app is using the microphone, and whether the screen is asleep, so it can stay quiet when you're away or on a call. It reads your unticked list items to pick one to offer. None of this is written to disk or sent anywhere.
 
+**Your list on your phone** (off unless you turn it on in Settings): Point serves a small page with your to-do list on port 8473. It answers only this Mac and devices on your Tailscale network, and only with the key in the page's address. The phone reads and changes `list.md` itself; nothing is copied to any server of ours or anyone else's. Tailscale encrypts the traffic between your devices. The page's Print button prints the list on your Mac's printer.
+
 **The to-do list** (Today, in Point's window) is `list.md` in Point's folder, whether Point or another tool wrote it. Point reads and edits that file and nothing else.
 
 **Missions and reps** (only if you have a `missions.md` in Point's folder): Point sends the words of your to-dos, with your missions, to Claude through Claude Code on this Mac, to sort each to-do under a mission. The same to-dos are also sent to Claude to be tagged as a ship, a bold claim, a feedback ask, or none of those, so Point can count the week's reps. The answers are kept in `mission-labels.json` and `rep-kinds.json`, and the last few you corrected go along as examples. A ticked rep is one line in `reps.jsonl`, and what you tell Ask Point you learned from it is kept in `lessons.md`. With no `missions.md`, none of this runs.
@@ -69,3 +71,7 @@ The plugin only reads capture files Point already saved on your Mac, when you as
 ## Contact
 
 Questions: open an issue at https://github.com/sksareen/point/issues.
+
+## Screen recordings
+
+The circle at the top left of the window records that screen and your microphone, only between your two presses (five minutes at most). Everything on the screen is in it. It is saved, with still pictures and your words, in `~/Library/Application Support/Point/recordings` and stays there until you delete it. Point sends it nowhere; if you ask an AI agent to watch one, what it reads goes to that agent.

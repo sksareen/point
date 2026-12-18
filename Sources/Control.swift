@@ -180,6 +180,13 @@ enum AgentControl {
             // window; neither: a follow-up to the open conversation, or about the app in front if there is
             // none. With no question, reports the conversation so far. {"end": true} ends the conversation first.
             if a["end"] as? Bool == true { onMain { AskController.shared.endConversation() } }
+            // {"reopen": "words"}: opens the earlier chat whose first question has those words.
+            if let words = a["reopen"] as? String, !words.isEmpty {
+                guard let chat = ChatHistory.all().first(where: { $0.title.localizedCaseInsensitiveContains(words) }) else {
+                    throw Failure(description: "no earlier chat like that")
+                }
+                onMain { AskController.shared.reopen(chat) }
+            }
             let question = (a["question"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             if !question.isEmpty {
                 guard Ask.available else { throw Failure(description: "Ask Point is off (Settings → General), or Claude Code isn't installed") }
@@ -220,6 +227,37 @@ enum AgentControl {
             // What the note in Point's window would get for these spoken words, without saving it; nil if they aren't a note.
             return ["ok": true, "note": VoiceCommand.noteBody(a["text"] as? String ?? "") ?? NSNull()]
 
+        case "code_chat":
+            // Your Claude Code and other agents' chats in Chat. {"earlier": true} shows the list;
+            // {"list": true} reports what it lists; {"open": words} opens the first whose title has
+            // those words; {"send": text} replies in the open one. Reports the open chat.
+            var listed: [[String: Any]]?
+            if a["list"] as? Bool == true {
+                let held = CodeSessions.held()
+                listed = CodeSessions.list(limit: 60).map { ["title": $0.title, "project": $0.project, "source": $0.sourceName,
+                                                             "can_reply": $0.canReply, "held": held.contains($0.id)] }
+            }
+            if a["earlier"] as? Bool == true { onMain { StickyNoteController.shared.show(.chat); AskController.shared.showList() } }
+            if let words = a["open"] as? String {
+                guard let s = CodeSessions.list(limit: 300).first(where: { $0.title.localizedCaseInsensitiveContains(words) }) else {
+                    throw Failure(description: "no chat like that")
+                }
+                onMain { StickyNoteController.shared.show(.chat); AskController.shared.openCode(s) }
+                Thread.sleep(forTimeInterval: 1.5)
+            }
+            if let text = a["send"] as? String { onMain { AskController.shared.code?.send(text) } }
+            return onMain { () -> [String: Any] in
+                var out: [String: Any] = ["ok": true, "earlier": AskController.shared.showingEarlier,
+                                          "sheet": StickyNoteController.shared.sheet == .chat ? "chat" : "none"]
+                if let listed { out["list"] = listed }
+                if let c = AskController.shared.code {
+                    out["open"] = ["title": c.session.title, "busy": c.busy, "held": c.heldElsewhere, "can_reply": c.session.canReply,
+                                   "failed": c.failed ?? NSNull(), "entries": c.entries.count,
+                                   "last": c.entries.suffix(3).map { ["who": "\($0.who)", "text": String($0.text.prefix(200)), "steps": $0.steps.count] }]
+                }
+                return out
+            }
+
         case "hub":
             // Point's window. {"tab": "today|week|notes"} opens it on that tab; "chat" and "chats" open
             // that sheet over the tab in front (the old names list, note and status still work).
@@ -231,7 +269,7 @@ enum AgentControl {
             // For testing the box: {"box": "a line"} types the line into it and presses Return, waits for
             // what comes of it and reports that under "box" (kind, items, the line shown above the box
             // and its button, what the field holds); with {"ask": true} it is ⌘Return, with {"esc": true}
-            // Esc. {"box_button": true} presses that button.
+            // Esc. {"box_button": true} presses that button; {"chat_button": true} presses Chat.
             let hub = StickyNoteController.shared
             onMain {
                 let tabs: [String: StickyNoteController.Tab] = [
@@ -239,6 +277,7 @@ enum AgentControl {
                     "list": .list, "note": .note, "status": .status]
                 if let t = (a["tab"] as? String).flatMap({ tabs[$0] }) { hub.show(t, activate: a["quiet"] as? Bool != true) }
                 if a["sheet"] as? String == "close" { hub.closeSheet() }
+                if a["chat_button"] as? Bool == true { hub.pressChat() }
                 if let f = a["fold"] as? Bool { StickyNoteController.listFolded = f }
                 if let d = a["dock"] as? Bool { StickyNoteController.docked = d }
                 if let o = a["opacity"] as? Double { StickyNoteController.opacity = o }
@@ -315,6 +354,16 @@ enum AgentControl {
                 ["ok": true, "timer": timerState(), "focusing": FocusSession.shared.active,
                  "filter": StickyNoteController.missionFilter ?? "all"]
             }
+
+        case "phone":
+            return onMain { Phone.status() }   // read only: it can only be turned on in Settings
+
+        case "print_preview":
+            // Makes the printed page as a PDF at `path`; prints nothing.
+            let path = a["path"] as? String ?? ""
+            guard !path.isEmpty, let page = onMain({ ListPrint.pdf() }) else { throw Failure(description: "path is required") }
+            try page.write(to: URL(fileURLWithPath: path))
+            return ["ok": true, "printer": ListPrint.brother ?? "default"]
 
         case "judge":
             // What the box would make of a line. {"text": …} gives the verdict and how long it took, and
@@ -504,6 +553,13 @@ enum AgentControl {
             guard !text.isEmpty else { throw Failure(description: "text is required") }
             onMain { CompanionDot.shared.say(text) }
             return ["ok": true]
+
+        case "record":
+            // {"do": "start" | "stop"}; with neither, says what the recorder is doing and where the last one is.
+            if let act = a["do"] as? String {
+                onMain { act == "start" ? ScreenRecorder.shared.start() : ScreenRecorder.shared.stop() }
+            }
+            return onMain { ["state": "\(ScreenRecorder.shared.state)", "last": ScreenRecorder.shared.last?.path ?? ""] }
 
         case "transcribe":
             var isDir: ObjCBool = false

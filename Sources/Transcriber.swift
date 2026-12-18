@@ -73,6 +73,26 @@ final class AppleTranscriber: Transcriber {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A saved recording's words, each stretch with when it was said.
+    static func timed(_ url: URL) async throws -> [(at: TimeInterval, text: String)] {
+        let module = SpeechTranscriber(locale: locale ?? Locale(identifier: "en-US"), preset: .progressiveTranscription)
+        let analyzer = SpeechAnalyzer(modules: [module])
+        let reading = Task { () -> [(at: TimeInterval, text: String)] in
+            var out: [(at: TimeInterval, text: String)] = []
+            for try await r in module.results where r.isFinal {
+                let text = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { out.append((r.range.start.seconds, Replacements.apply(text))) }
+            }
+            return out
+        }
+        if let last = try await analyzer.analyzeSequence(from: AVAudioFile(forReading: url)) {
+            try await analyzer.finalizeAndFinish(through: last)
+        } else {
+            await analyzer.cancelAndFinishNow()
+        }
+        return try await reading.value
+    }
+
     let engineName = "apple-speechtranscriber"
     var onPartial: ((String) -> Void)?
     var onFirstAudio: (() -> Void)?

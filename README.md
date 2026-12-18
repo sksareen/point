@@ -113,7 +113,7 @@ Off by default: **Settings → AI agents → Let agents control Point**. With it
 | `point_point_at` | Fly the dot to a spot on screen with a short label |
 | `point_say` | Show a few words beside the dot |
 
-The agent's `Point --mcp` process talks to the running app through a socket in Point's folder that only your user account can open. Nothing listens on the network. That means any program running as you can use it while agent control is on, not only the agents you connected. Agents can't type into other apps or start the microphone, and there is no command that turns agent control on; Point reads the setting once at launch and after that only the switch in Settings changes it. While control is on, every request is written to `agent-actions.log` (kept to about 2 MB, with the previous file as `agent-actions.old.log`).
+The agent's `Point --mcp` process talks to the running app through a socket in Point's folder that only your user account can open. Agent control listens on nothing but that socket. That means any program running as you can use it while agent control is on, not only the agents you connected. Agents can't type into other apps or start the microphone, and there is no command that turns agent control on; Point reads the setting once at launch and after that only the switch in Settings changes it. While control is on, every request is written to `agent-actions.log` (kept to about 2 MB, with the previous file as `agent-actions.old.log`).
 
 ### Know when Claude Code is waiting for you
 
@@ -126,7 +126,13 @@ With agent control on, the dot can tell you when a Claude Code session finishes 
 
 If Point isn't running or agent control is off, the hook does nothing.
 
+### Your list on your phone
+
+*Settings → Your list on your phone* (off by default) serves your to-do list to your phone over [Tailscale](https://tailscale.com): scan the code, add the page to your home screen, and see, tick, add, edit, delete or print items. It is the same `list.md`, so there is nothing to sync. Your Mac has to be awake.
+
 ### Your to-do list
+
+**Print** it from the menu bar (*Print to-do list*), a right-click on the list, by typing "print my list" in the box, or from the phone page: one page, what's open with boxes to tick and then what you finished in the last few days, each grouped by mission. It goes to a printer with Brother in its name, else your default printer.
 
 Today shows `list.md` from Point's folder, and any tool can write it: `## ` headings and `- [ ]`, `- [x]`, `- [-]` items. Click an item to tick it; right-click to edit, drop or delete it, or to start a timer named after it. The button by **Plan today** changes the order: next up, by day or by mission. By day, drag an item onto another day to move it there (there is always a Today heading to drop on). To add an item, type it in the box and press Return: it goes under today's date. **Plan today** builds today's section: tick the open items from earlier days to carry over, add what's new, and they go under a heading with today's date at the top. A carried item moves; what you leave stays where it was. Point writes your changes back to the same file.
 
@@ -204,6 +210,10 @@ Sources/
   Reps.swift          ships, bold claims and feedback asks
   PanelPreview.swift  draws the panels to pictures, for checking
   Gita.swift          the Geeta tab: chapters, verse notes, what Ask knows of them
+  Phone.swift         your list on your phone, over Tailscale
+  Print.swift         the list on paper
+  Record.swift        record your screen and voice, to show what isn't working
+  ChatHistory.swift   earlier conversations, to read and carry on
   CodeChats.swift     "what's going on": your Claude Code chats and which are working
   Reachout.swift      Point starting a conversation: when, and the line it says
   Companion.swift     the companion dot: follow, timer ring, messages, nudges

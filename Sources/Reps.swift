@@ -217,6 +217,9 @@ enum Reps {
         (try? Data(contentsOf: ticksFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
     }
 
+    /// The day each ticked item was seen ticked, by `id`.
+    static func tickDays() -> [String: String] { ticks() ?? [:] }
+
     static func parseReps(_ text: String) -> [Rep] {
         text.split(separator: "\n").compactMap { line in
             guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: String],
