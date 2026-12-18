@@ -255,8 +255,10 @@ final class SelfEdit: ObservableObject {
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
+        // Edits are let through file by file, only for the allowed ones; reading only in the copy.
         p.arguments = ["-p", "--safe-mode", "--model", "sonnet", "--no-session-persistence",
-                       "--tools", "Read,Grep,Glob,Edit", "--permission-mode", "acceptEdits"]
+                       "--tools", "Read,Grep,Glob,Edit", "--permission-mode", "default",
+                       "--allowedTools", "Read(./**)", "Grep", "Glob"] + Self.allowed.map { "Edit(./\($0))" }
         p.currentDirectoryURL = copy
         let stdin = Pipe(), stdout = Pipe()
         p.standardInput = stdin
