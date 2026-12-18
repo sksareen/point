@@ -247,8 +247,9 @@ final class SelfEdit: ObservableObject {
         comments in plain words included.
         - Don't build or run anything: Point builds and checks your change after you.
 
-        When you are done, reply with one short sentence in plain words saying what you changed. If it \
-        can't be done within those files, change nothing and reply with CAN'T: and the reason.
+        When you are done, reply with one short sentence saying what is different in Point's window, as \
+        its user would see it: no file names, numbers from the code or notes about building. If it can't \
+        be done within those files, change nothing and reply with CAN'T: and the reason.
         """
         if let buildErrors {
             prompt += "\n\nYou already made the change, but the build failed with:\n\(buildErrors)\nFix it, keeping to the same rules."
@@ -414,7 +415,8 @@ final class SelfEdit: ObservableObject {
         }
         last = Last(said: built.said, commit: built.commit, parent: built.parent, files: built.files, previous: kept.path)
         UserDefaults.standard.set("Point changed: \(built.said)", forKey: noticeKey)
-        swap(to: built.app)
+        for d in ["base", "copy"] { try? fm.removeItem(at: folder.appendingPathComponent(d)) }   // the disk is often tight
+        swap(to: built.app, thenRemove: true)
     }
 
     /// Undo the last change: the code back as it was, the kept build back in place, restart.
