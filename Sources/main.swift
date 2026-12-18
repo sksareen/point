@@ -256,8 +256,11 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
             item.target = self
             (target ?? menu).addItem(item)
         }
-        howItem.isEnabled = false
-        menu.addItem(howItem)
+        // What Point is doing now and which build this is (StatusLine.swift).
+        menu.delegate = statusLine
+        menu.addItem(statusLine.lineItem)
+        menu.addItem(statusLine.versionItem)
+        menu.addItem(.separator())
         add("Open Point…", #selector(openWindow), key: "o")
         stickyItem.action = #selector(toggleSticky)
         stickyItem.target = self
@@ -297,11 +300,12 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         helpItem.submenu = help
         menu.addItem(helpItem)
         refreshTriggerLabels()
-        addVersionItem(to: menu)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Point", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
+
+    private let statusLine = StatusLineMenu()
 
     @objc func toggleSticky() { StickyNoteController.shared.toggle() }
 

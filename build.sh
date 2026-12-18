@@ -23,6 +23,9 @@ BUILD="$(git -C "$SCRIPT_DIR" rev-list --count HEAD 2>/dev/null || echo 0)"
 SHA="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo nogit)"
 git -C "$SCRIPT_DIR" diff --quiet HEAD 2>/dev/null || SHA="$SHA+dirty"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD.$SHA" "$APP_DIR/Contents/Info.plist"
+# When this copy was built, shown as "installed" at the top of the menu (StatusLine.swift).
+/usr/libexec/PlistBuddy -c "Add :PointBuiltAt string $(date -u +%Y-%m-%dT%H:%M:%SZ)" "$APP_DIR/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Set :PointBuiltAt $(date -u +%Y-%m-%dT%H:%M:%SZ)" "$APP_DIR/Contents/Info.plist"
 
 swiftc -O \
     -o "$APP_DIR/Contents/MacOS/Point" \
