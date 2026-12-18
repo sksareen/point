@@ -196,7 +196,7 @@ enum AgentControl {
                 onMain {
                     // Neither a file nor an app named: a follow-up, if a conversation is open.
                     if file == nil, named == nil, AskController.shared.isLive { AskController.shared.followUp(question) }
-                    else { AskController.shared.ask(question, about: file == nil ? (named ?? NSWorkspace.shared.frontmostApplication) : nil, file: file) }
+                    else { AskController.shared.ask(question, about: file == nil ? (named ?? NSWorkspace.shared.frontmostApplication) : nil, file: file, look: true) }
                 }
             }
             if let shot = a["snapshot"] as? String { _ = onMain { AskController.shared.snapshot(to: shot) } }
