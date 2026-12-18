@@ -226,6 +226,7 @@ enum AskMemory {
         }
         p += ownNotesLines()
         p += pointLines()
+        p += boardLines()
         p += """
         Keep it to a few lookups, and don't describe the looking. If you find nothing about it, say plainly that you \
         found nothing in the memory or the past chats. Do not guess, and do not fill in from general knowledge. \
@@ -254,6 +255,32 @@ enum AskMemory {
         for dir in [own, home.appendingPathComponent("coding/point", isDirectory: true)].compactMap({ $0 })
         where fm.fileExists(atPath: dir.appendingPathComponent("Sources").path) { return dir }
         return nil
+    }
+
+    /// The Projects tab's board, live from attic, as a few lines: what is stopped and needs the
+    /// user, what is still working, what finished and waits for their review. Done chats are left out.
+    private static func boardLines() -> String {
+        guard let bin = ProjectsModel.attic, let data = ProjectsModel.run(bin, ["work", "--json"]),
+              let board = try? JSONDecoder().decode(WorkBoard.self, from: data) else { return "" }
+        let word = ["stopped": "red, stopped and needs you", "working": "yellow, still working", "review": "green, finished and waiting for your review"]
+        func ago(_ s: Int) -> String { s < 3600 ? "\(max(1, s / 60)) min ago" : s < 86400 ? "\(s / 3600) h ago" : "\(s / 86400) d ago" }
+        var p = """
+        - The Projects tab, live now (attic work): what the user and their agents are working on, by project. \
+        Red: \(board.counts.stopped) stopped and need them, yellow: \(board.counts.working) working, green: \
+        \(board.counts.review) finished and waiting for their review, \(board.counts.done) done.\(board.now_on.map { " They are on \($0) now." } ?? "") \
+        Answer "what am I working on" or "what's red" from this, by project:
+
+        """
+        for project in board.projects {
+            let open = project.items.filter { word[$0.status] != nil }
+            guard !open.isEmpty else { continue }
+            p += "  \(project.name):\n"
+            for i in open.prefix(12) {
+                let detail = i.detail.isEmpty ? "" : " — \(ChatMemory.oneLine(i.detail, 140))"
+                p += "    · \(ChatMemory.oneLine(i.title, 90)) [\(word[i.status] ?? i.status), \(ago(i.age_seconds)), \(i.place)]\(detail)\n"
+            }
+        }
+        return p + "\n"
     }
 
     private static func pointLines() -> String {
