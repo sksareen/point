@@ -38,6 +38,8 @@ final class ProjectsModel: ObservableObject {
     @Published var board: WorkBoard?
     @Published var problem: String?
     @Published var openDone: Set<String> = []
+    /// Projects whose green (for review) rows are shown; folded by default.
+    @Published var openReview: Set<String> = []
     @Published var opening: String?
     private var timer: Timer?
     private var busy = false
@@ -238,8 +240,11 @@ struct ProjectsView: View {
     }
 
     private func card(_ p: WorkBoard.Project) -> some View {
-        let live = p.items.filter { $0.status != "done" }
+        // Red and yellow show; green (for review) and done fold under a line each, opened by a click.
+        let live = p.items.filter { $0.status == "stopped" || $0.status == "working" }
+        let review = p.items.filter { $0.status == "review" }
         let done = p.items.filter { $0.status == "done" }
+        let showReview = model.openReview.contains(p.name)
         let showDone = model.openDone.contains(p.name)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
@@ -248,6 +253,21 @@ struct ProjectsView: View {
             }
             .padding(.horizontal, HubLook.Space.m).padding(.bottom, HubLook.Space.xs)
             ForEach(live) { row($0, project: p.name) }
+            if !review.isEmpty {
+                Button {
+                    if showReview { model.openReview.remove(p.name) } else { model.openReview.insert(p.name) }
+                } label: {
+                    HStack(spacing: HubLook.Space.m) {
+                        Circle().fill(Self.green).frame(width: 9, height: 9)
+                        Text(showReview ? "Hide \(review.count) for review" : "\(review.count) for review")
+                            .font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.softOnFill)
+                    }
+                    .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.xs)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if showReview { ForEach(review) { row($0, project: p.name) } }
+            }
             if !done.isEmpty {
                 Button {
                     if showDone { model.openDone.remove(p.name) } else { model.openDone.insert(p.name) }
@@ -262,6 +282,7 @@ struct ProjectsView: View {
             }
         }
         .padding(.vertical, HubLook.Space.m).padding(.horizontal, HubLook.Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(look.fill))
     }
 
