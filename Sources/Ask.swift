@@ -20,6 +20,9 @@ enum Ask {
 
     /// A quick first run that decides what a question needs (AskRouter, below). Off by default to
     /// avoid pre-call latency; enable with: defaults write com.sksareen.point askRouter -bool true
+    /// Talking without the screen goes to the quick model (Haiku). Off: everything uses Sonnet.
+    static var quickTalk: Bool { UserDefaults.standard.object(forKey: "askQuickTalk") as? Bool ?? true }
+
     static var routerOn: Bool { UserDefaults.standard.object(forKey: "askRouter") as? Bool ?? false }
 
     /// Let the Ask chat route memory lookups and deep analysis to specialized subagents.
@@ -594,7 +597,7 @@ final class AskSession: ObservableObject {
             let prompt = (live ?? "") + Ask.prompt(context: context, turns: asked,
                                     material: !unseen && live == nil && (plan.document || (route == nil && !context.hasMaterial)),
                                     memory: plan.memory ? AskMemory.promptSection() : nil,
-                                    subagents: subagentsOn && live == nil, resumed: resuming,
+                                    subagents: subagentsOn && live == nil && !(unseen && Ask.quickTalk), resumed: resuming,
                                     unseen: unseen, justLooked: lookNow && resuming && live == nil)
             let opening = live != nil ? "Checking the weather…"
                 : AskStatus.opening(document: context.document, hasText: plan.document && context.text != nil,
@@ -603,9 +606,13 @@ final class AskSession: ObservableObject {
                                             followUp: resuming)
             DispatchQueue.main.async { self?.update(id) { $0.status = opening } }
             let halted = DispatchQueue.main.sync { self?.stopped ?? true }
+            // Just talking (Point hasn't looked at the screen): the quick model, no subagents, so the
+            // first words come back in about a second. Reading the screen goes to the full model.
+            let quick = unseen && live == nil && Ask.quickTalk
             func attempt(_ prompt: String, resuming: Bool) -> String? {
                 self?.stream(prompt, picture: plan.document && context.screenshot != nil,
-                             memory: plan.memory, subagents: subagentsOn, resuming: resuming, step: { line in
+                             memory: plan.memory, subagents: subagentsOn && !quick, resuming: resuming,
+                             model: quick ? "haiku" : "sonnet", step: { line in
                     DispatchQueue.main.async { self?.update(id) { $0.status = line } }
                 }) { piece in
                     DispatchQueue.main.async { self?.update(id) { $0.answer += piece } }
@@ -658,13 +665,13 @@ final class AskSession: ObservableObject {
     /// One Claude Code run. Returns nil on success, or what went wrong.
     /// `again`: Claude looked something up and is starting its answer over.
     private func stream(_ prompt: String, picture: Bool, memory: Bool, subagents: Bool, resuming: Bool,
-                        step: @escaping (String) -> Void = { _ in },
+                        model: String = "sonnet", step: @escaping (String) -> Void = { _ in },
                         piece: @escaping (String) -> Void, again: @escaping () -> Void, final: @escaping (String) -> Void) -> String? {
         guard let bin = Agents.claudeBinary else { return "Claude Code isn't installed." }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
         let sessionFlag = resuming ? ["--resume", chatID] : ["--session-id", chatID]
-        p.arguments = ["-p", "--safe-mode", "--model", "sonnet", "--output-format", "stream-json", "--verbose",
+        p.arguments = ["-p", "--safe-mode", "--model", model, "--output-format", "stream-json", "--verbose",
                        "--include-partial-messages"] + sessionFlag
             + Ask.toolArguments(picture: picture, memoryFolders: memory ? AskMemory.readableFolders() : [], subagents: subagents)
         try? FileManager.default.createDirectory(at: Ask.pictures, withIntermediateDirectories: true)
@@ -819,6 +826,15 @@ final class AskController: NSObject, NSWindowDelegate {
             } else if !last.done, last.answer.isEmpty, !last.status.isEmpty, last.status != self.dotStatus {
                 self.dotStatus = last.status
                 dot.say(last.status, seconds: 180)
+            } else if !last.done, !last.answer.isEmpty {
+                // The answer as it comes, so the first words show in about a second. A ⟦…⟧ line
+                // for Point is still arriving: leave it out until the answer is whole.
+                let shown = Self.plain(String(last.answer.split(separator: "⟦", maxSplits: 1, omittingEmptySubsequences: false)[0]))
+                if shown.count >= 8, shown != self.lastDotText {
+                    self.dotStatus = nil
+                    self.lastDotText = shown
+                    dot.say(shown, seconds: 180)
+                }
             } else if last.done {
                 self.byDot = false
                 self.dotStatus = nil
