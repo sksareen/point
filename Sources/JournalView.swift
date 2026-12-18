@@ -24,14 +24,52 @@ final class JournalModel: ObservableObject {
     private var names: [String] = []
     private var namesAt = Date.distantPast
 
+    /// A saved day being edited: its date and the note as it was when editing began.
+    struct Editing { let date: String; let original: String }
+    @Published private(set) var editing: Editing?
+
     var words: Int { text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count }
 
     func changed(_ s: String) {
         text = s
-        UserDefaults.standard.set(s, forKey: Self.draftKey)
+        // An edit of a saved day is not a draft: kept as one, it would come back as a new entry.
+        if editing == nil { UserDefaults.standard.set(s, forKey: Self.draftKey) }
+    }
+
+    /// Saved entries stay editable: the shown day's whole note comes into the editor, and Save
+    /// writes it back in place of the note.
+    func editDay() {
+        guard day["on"] as? Bool == true, let date = day["date"] as? String else { return }
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            flash("Save or clear what you\u{2019}re writing first"); return
+        }
+        let original = day["text"] as? String ?? ""
+        editing = Editing(date: date, original: original)
+        editor?.string = original
+        changed(original)
+        entriesOpen = false
+        preview = false
+    }
+
+    func cancelEdit() {
+        editing = nil
+        editor?.clear()
+        changed("")
     }
 
     func save() {
+        if let e = editing {
+            let r = Journal.replace(text, dateString: e.date, expected: e.original)
+            guard r.ok else { flash(r.said); return }
+            editing = nil
+            editor?.clear()
+            changed("")
+            preview = false
+            day = r.state
+            entriesOpen = true
+            flash(r.said)
+            return
+        }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { flash("Write something first"); return }
         let r = Journal.append(t, dateString: nil)
@@ -450,7 +488,8 @@ struct JournalView: View {
         let z = CGFloat(scale)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: HubLook.Space.xs) {
-                Text(model.said ?? (model.words > 0 ? "\(today) \u{00B7} \(model.words) \(model.words == 1 ? "word" : "words")" : today))
+                Text(model.said ?? (model.editing.map { "Editing \(JournalView.dayTitle($0.date))" }
+                                    ?? (model.words > 0 ? "\(today) \u{00B7} \(model.words) \(model.words == 1 ? "word" : "words")" : today)))
                     .font(.hub(size: HubLook.Size.secondary * z, design: look.design))
                     .foregroundStyle(model.said == nil ? look.soft : look.accent)
                     .lineLimit(1).truncationMode(.middle)
@@ -460,8 +499,15 @@ struct JournalView: View {
                     if model.entriesOpen { model.load(model.day["date"] as? String) }
                 }
                 icon("eye", on: model.preview, help: "Preview (\u{2318}\u{21E7}P)") { model.preview.toggle() }
+                if model.editing != nil {
+                    Button { model.cancelEdit() } label: {
+                        Text("Cancel").font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.soft)
+                            .padding(.leading, HubLook.Space.s).frame(height: HubLook.control)
+                    }
+                    .buttonStyle(.plain).help("Leave the note as it was")
+                }
                 Button { model.save() } label: {
-                    Text("Save").font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
+                    Text(model.editing == nil ? "Save" : "Save changes").font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
                         .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
                 }
                 .buttonStyle(.plain).help("Add this to today\u{2019}s note in Obsidian (\u{2318}S)")
@@ -521,13 +567,7 @@ struct JournalView: View {
         let d = model.day
         let date = d["date"] as? String ?? ""
         let todayKey: String = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }()
-        let title: String = {
-            if date == todayKey { return "Today" }
-            let p = DateFormatter(); p.dateFormat = "yyyy-MM-dd"
-            guard let day = p.date(from: date) else { return date }
-            let f = DateFormatter(); f.dateFormat = "EEE d MMM yyyy"
-            return f.string(from: day)
-        }()
+        let title = Self.dayTitle(date)
         let prev = d["prev"] as? String
         let next = (d["next"] as? String) ?? (date != todayKey && !date.isEmpty ? todayKey : nil)
         let text = d["text"] as? String ?? ""
@@ -542,6 +582,13 @@ struct JournalView: View {
                 }
                 Spacer()
                 arrow("chevron.right", next)
+                if d["on"] as? Bool == true {
+                    Button { model.editDay() } label: {
+                        Image(systemName: "pencil").font(.hub(size: HubLook.icon * CGFloat(scale), weight: HubLook.Weight.control))
+                            .foregroundStyle(look.accent).frame(width: 30, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Edit this day\u{2019}s note")
+                }
             }
             .padding(.horizontal, HubLook.margin - HubLook.Space.s)
             ScrollView {
@@ -554,6 +601,15 @@ struct JournalView: View {
                 }
             }
         }
+    }
+
+    /// "Today", or "Tue 16 Dec 2026", for a yyyy-MM-dd date.
+    static func dayTitle(_ date: String) -> String {
+        let p = DateFormatter(); p.dateFormat = "yyyy-MM-dd"
+        if date == p.string(from: Date()) { return "Today" }
+        guard let day = p.date(from: date) else { return date }
+        let f = DateFormatter(); f.dateFormat = "EEE d MMM yyyy"
+        return f.string(from: day)
     }
 
     private func arrow(_ symbol: String, _ to: String?) -> some View {

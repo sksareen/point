@@ -29,6 +29,16 @@ enum Journal {
 
     static var on: Bool { vault != nil }
 
+    /// The folder the daily notes are in (the vault itself when Daily notes names none). Ask
+    /// Point may read it, with memory on.
+    static var folder: URL? {
+        guard let vault else { return nil }
+        let f = settings(vault).folder
+        return f.isEmpty ? vault : vault.appendingPathComponent(f, isDirectory: true)
+    }
+    /// How a day's note is named, as a moment.js pattern ("YYYY-MM-DD").
+    static var nameFormat: String { vault.map { settings($0).format } ?? "YYYY-MM-DD" }
+
     /// The vault's Daily notes settings: folder, moment-style format, template.
     private static func settings(_ vault: URL) -> (folder: String, format: String, template: String) {
         let file = vault.appendingPathComponent(".obsidian/daily-notes.json")
@@ -128,6 +138,29 @@ enum Journal {
             return (false, "Couldn’t save: \(error.localizedDescription)", [:])
         }
         return (true, "Saved to \(rel)", state(day.string(from: date)))
+    }
+
+    /// Writes a day's whole note, as edited in Point. `expected` is the note as it was when the
+    /// editing began: if Obsidian (or the phone) changed it since, nothing is written.
+    static func replace(_ text: String, dateString: String?, expected: String) -> (ok: Bool, said: String, state: [String: Any]) {
+        guard let vault else { return (false, "No Obsidian vault found", [:]) }
+        guard let date = date(dateString) else { return (false, "Bad date", [:]) }
+        let rel = relativePath(vault, date)
+        let file = vault.appendingPathComponent(rel)
+        lock.lock(); defer { lock.unlock() }
+        let now = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        guard now == expected else {
+            return (false, "This day\u{2019}s note changed meanwhile. Your edit is kept: open the day again to edit it.", [:])
+        }
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !body.isEmpty { body += "\n" }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(body.utf8).write(to: file, options: .atomic)
+        } catch {
+            return (false, "Couldn\u{2019}t save: \(error.localizedDescription)", [:])
+        }
+        return (true, "Saved changes to \(rel)", state(day.string(from: date)))
     }
 
     /// The configured template's text with {{date}} and {{title}} filled, if that is all it asks for.

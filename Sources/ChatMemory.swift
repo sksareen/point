@@ -301,7 +301,7 @@ enum AskRoute: String, CaseIterable {
             p += "document: it is about what is on their screen right now (\"this\", \"this paper\", \"here\", \"it says\"), or follows up on that\n"
         }
         if memoryOn {
-            p += "memory: it is about their own past work, projects, decisions or earlier chats with Claude Code (\"what did we decide\", \"what was I working on\", \"how did I fix\")\n"
+            p += "memory: it is about their own past work, projects, decisions, meetings, journal, the Point app itself, or earlier chats with Claude Code (\"what did we decide\", \"what was I working on\", \"how did I fix\", \"what did Sam say in the meeting\", \"what did I write on Monday\")\n"
         }
         if material && memoryOn { p += "both: it needs what is on screen and their past work\n" }
         if material { p += "If you can't tell whether it is about the screen, say document.\n" }
@@ -336,6 +336,16 @@ enum AskStatus {
         let path = (input["file_path"] as? String) ?? (input["path"] as? String) ?? ""
         let inChats = path.contains("chat-memory")
         let inNotes = path.contains("/memory") || path.hasSuffix("CLAUDE.md")
+        let inMeetings = path.contains("/Point/meetings")
+        let inJournal = Journal.folder.map { path.hasPrefix($0.path) } ?? false
+        if inMeetings || inJournal {
+            let what = inMeetings ? "meeting notes" : "journal"
+            switch tool {
+            case "Read": return "Reading your \(what)…"
+            case "Grep", "Glob": return "Searching your \(what)…"
+            default: break
+            }
+        }
         switch tool {
         case "Read":
             if path.hasSuffix("index.md") && inChats { return "Looking through your chats…" }

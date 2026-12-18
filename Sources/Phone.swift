@@ -187,7 +187,9 @@ enum Phone {
             guard r.method == "POST", let body = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else {
                 return json(400, ["error": "bad request"])
             }
-            let result = Journal.append(body["text"] as? String ?? "", dateString: body["date"] as? String)
+            // "whole" and "was": a saved day edited on the phone, written back in place of the note.
+            let result = (body["whole"] as? String).map { Journal.replace($0, dateString: body["date"] as? String, expected: body["was"] as? String ?? "") }
+                ?? Journal.append(body["text"] as? String ?? "", dateString: body["date"] as? String)
             guard result.ok else { return json(500, ["error": result.said]) }
             var out = result.state; out["said"] = result.said
             return json(200, out)
@@ -603,7 +605,7 @@ enum PhonePage {
         <div id="jPreview" class="md" hidden></div>
         <div id="jDock" hidden><div id="jSuggest" hidden></div></div>
         <div id="jSheet" hidden><div class="in">
-          <div class="jday"><button id="jPrev" type="button" aria-label="Earlier day">‹</button><b id="jDay"></b><button id="jNext" type="button" aria-label="Later day">›</button><button class="close" id="jClose" type="button">Done</button></div>
+          <div class="jday"><button id="jPrev" type="button" aria-label="Earlier day">‹</button><b id="jDay"></b><button id="jNext" type="button" aria-label="Later day">›</button><button id="jEdit" type="button">Edit</button><button class="close" id="jClose" type="button">Done</button></div>
           <small id="jFile"></small>
           <div id="jNote" class="md"></div>
         </div></div>
@@ -802,6 +804,8 @@ enum PhonePage {
     const ta = document.getElementById("jText"), dock = document.getElementById("jDock");
     let jFocused = false;
     let jDate = "", jToday = "", jPreview = false, jNames = null, jHist = [], jLastSnap = 0;
+    // A saved day being edited: {date, was}. Save then writes the whole note back.
+    let jEditing = null, jShown = null;
     ta.value = localStorage.getItem("jDraft") || "";
 
     // A small Markdown renderer for what Obsidian shows: headings, emphasis, lists, tasks,
@@ -892,7 +896,7 @@ enum PhonePage {
       document.getElementById("jInfo").textContent = day + (words ? " · " + words + (words === 1 ? " word" : " words") : "");
     }
     function jChanged() {
-      localStorage.setItem("jDraft", ta.value);
+      if (!jEditing) localStorage.setItem("jDraft", ta.value);   // an edit of a saved day is no draft
       jGrow();
       const n = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0;
       jInfo(n);
@@ -1066,6 +1070,7 @@ enum PhonePage {
     }
     function showJournal(d) {
       jDate = d.date;
+      jShown = d;
       if (!jToday) jToday = d.date;
       jGrow();
       const day = new Date(d.date + "T12:00:00");
@@ -1081,13 +1086,14 @@ enum PhonePage {
     }
     document.getElementById("jSave").onclick = async () => {
       const text = ta.value.trim();
-      if (!text) { say("Write something first"); return; }
+      if (!text && !jEditing) { say("Write something first"); return; }
       const b = document.getElementById("jSave");
       b.disabled = true;
-      const d = await call("/api/journal", { text }).catch(() => null);
+      const d = await call("/api/journal", jEditing ? { date: jEditing.date, whole: ta.value, was: jEditing.was } : { text }).catch(() => null);
       b.disabled = false;
       if (!d || !d.said) { if (!d) say("Can’t reach your Mac. Your draft is kept."); return; }
       say(d.said);
+      if (jEditing) { jEditing = null; document.getElementById("jSave").textContent = "Save"; }
       jHist = []; ta.value = ""; localStorage.removeItem("jDraft");
       if (jPreview) jMode(false);
       jChanged(); ta.blur();
@@ -1168,6 +1174,16 @@ enum PhonePage {
       loadJournal(jDate || undefined);
     };
     document.getElementById("jClose").onclick = () => { document.getElementById("jSheet").hidden = true; };
+    // Saved entries stay editable: the shown day's whole note comes into the editor.
+    document.getElementById("jEdit").onclick = () => {
+      if (!jShown || !jShown.on) return;
+      if (ta.value.trim() && !jEditing) { say("Save or clear your draft first"); return; }
+      jEditing = { date: jShown.date, was: jShown.text };
+      ta.value = jShown.text.trim();
+      document.getElementById("jSave").textContent = "Save changes";
+      document.getElementById("jSheet").hidden = true;
+      jChanged(); ta.focus();
+    };
     window.addEventListener("resize", jGrow);
     jChanged();
 
