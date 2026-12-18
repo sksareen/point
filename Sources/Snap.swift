@@ -1,6 +1,7 @@
 // Snap.swift — window snapping: Raycast's window commands on the same keys, so Point can replace it.
 //
-//   ⌥⌘← / ⌥⌘→ / ⌥⌘↑ / ⌥⌘↓   left / right / top / bottom half
+//   ⌥⌘← / ⌥⌘→ / ⌥⌘↑ / ⌥⌘↓   left / right / top / bottom half; press again for a third, again
+//                            for a quarter, again to come back to half
 //   ⌥⌘Return                  maximize
 //   ⌃⌥⌘M                      center
 //   ⌃⌥← / ⌃⌥⌘← / ⌃⌥⌘→ / ⌃⌥→   first / second / third / last fourth (columns)
@@ -59,6 +60,41 @@ enum SnapLayout: String, CaseIterable {
         case .previousDisplay: return (kVK_LeftArrow, cso)
         case .nextDisplay: return (kVK_RightArrow, cso)
         }
+    }
+
+    /// Sizes a repeated press of the half keys steps through: half, third, quarter, then half again.
+    static let cycle: [CGFloat] = [1.0 / 2, 1.0 / 3, 1.0 / 4]
+    var cycles: Bool { [.leftHalf, .rightHalf, .topHalf, .bottomHalf].contains(self) }
+
+    /// A half layout shrunk to `fraction` of the screen, still against the same edge.
+    func edgeFrame(fraction f: CGFloat, visible v: CGRect) -> CGRect {
+        let w = (v.width * f).rounded(.down), h = (v.height * f).rounded(.down)
+        switch self {
+        case .leftHalf: return CGRect(x: v.minX, y: v.minY, width: w, height: v.height)
+        case .rightHalf: return CGRect(x: v.maxX - w, y: v.minY, width: w, height: v.height)
+        case .topHalf: return CGRect(x: v.minX, y: v.minY, width: v.width, height: h)
+        case .bottomHalf: return CGRect(x: v.minX, y: v.maxY - h, width: v.width, height: h)
+        default: return frame(window: v, visible: v)
+        }
+    }
+
+    /// The step of `cycle` the window already sits at for this layout, if any. Loose enough for
+    /// apps that round their size to a grid (Terminal, editors), tight enough not to confuse steps.
+    func cycleStep(of window: CGRect, visible v: CGRect) -> Int? {
+        let slack: CGFloat = 24
+        for (i, f) in SnapLayout.cycle.enumerated() {
+            let t = edgeFrame(fraction: f, visible: v)
+            let close: Bool
+            switch self {
+            case .leftHalf: close = abs(window.minX - t.minX) <= 4 && abs(window.width - t.width) <= slack
+            case .rightHalf: close = abs(window.maxX - t.maxX) <= slack && abs(window.width - t.width) <= slack
+            case .topHalf: close = abs(window.minY - t.minY) <= 4 && abs(window.height - t.height) <= slack
+            case .bottomHalf: close = abs(window.maxY - t.maxY) <= slack && abs(window.height - t.height) <= slack
+            default: close = false
+            }
+            if close { return i }
+        }
+        return nil
     }
 
     /// The target frame inside `visible` (a screen's visible frame, top-left origin like AX).
@@ -173,11 +209,28 @@ final class WindowSnap {
         guard !screens.isEmpty else { return false }
         let i = WindowSnap.screenIndex(for: current, in: screens)
         let target: CGRect
+        var cycleStep: Int?
         switch layout {
         case .previousDisplay, .nextDisplay:
             guard screens.count > 1 else { return false }
             let j = (i + (layout == .nextDisplay ? 1 : screens.count - 1)) % screens.count
             target = SnapLayout.move(current, from: screens[i], to: screens[j])
+        case _ where layout.cycles:
+            // Pressing the same key again steps narrower: half, third, quarter, half. Count it as a
+            // repeat if the window is still where our last press left it (some apps won't go below
+            // a minimum size, so geometry alone can miss), or if it already sits at one of the steps.
+            let step: Int
+            if let last = lastSnap, last.layout == layout, last.pid == app.processIdentifier,
+               abs(last.frame.minX - current.minX) <= 2, abs(last.frame.minY - current.minY) <= 2,
+               abs(last.frame.width - current.width) <= 2, abs(last.frame.height - current.height) <= 2 {
+                step = (last.step + 1) % SnapLayout.cycle.count
+            } else if let at = layout.cycleStep(of: current, visible: screens[i]) {
+                step = (at + 1) % SnapLayout.cycle.count
+            } else {
+                step = 0
+            }
+            target = layout.edgeFrame(fraction: SnapLayout.cycle[step], visible: screens[i])
+            cycleStep = step
         default:
             target = layout.frame(window: current, visible: screens[i])
         }
@@ -194,8 +247,16 @@ final class WindowSnap {
         set(win, origin: target.origin)
         set(win, size: target.size)
         if restore { AXUIElementSetAttributeValue(axApp, enhanced, kCFBooleanTrue) }
+        if let cycleStep, let landed = frame(of: win) {
+            lastSnap = (layout, cycleStep, landed, app.processIdentifier)
+        } else {
+            lastSnap = nil
+        }
         return true
     }
+
+    /// Where the last half-key press left a window, so the next press of the same key steps on.
+    private var lastSnap: (layout: SnapLayout, step: Int, frame: CGRect, pid: pid_t)?
 
     private func frame(of win: AXUIElement) -> CGRect? {
         var p: CFTypeRef?, s: CFTypeRef?
