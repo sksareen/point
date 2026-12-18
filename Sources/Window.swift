@@ -1033,6 +1033,7 @@ struct CompanionDotSettingsSection: View {
     @State private var glow = CompanionDot.glow.value
     @State private var textSize = CompanionDot.textSize.value
     @State private var drifts = CompanionDot.drifts
+    @State private var swimAfter = CompanionDot.swimAfter.value
     @State private var reaches = Reachout.enabled
     @State private var offers = Offers.enabled
 
@@ -1040,6 +1041,12 @@ struct CompanionDotSettingsSection: View {
         clock = CompanionDot.clock.value; distance = CompanionDot.distance.value; size = CompanionDot.size.value
         pulse = CompanionDot.pulse.value; follow = CompanionDot.follow.value; glow = CompanionDot.glow.value
         textSize = CompanionDot.textSize.value
+    }
+
+    private func swimLabel(_ s: Int) -> String {
+        if s == 0 { return "off" }
+        if s < 60 { return "\(s) s" }
+        return s % 60 == 0 ? "\(s / 60) min" : "\(s / 60)m \(s % 60)s"
     }
 
     private func clockLabel(_ v: Double) -> String {
@@ -1068,6 +1075,11 @@ struct CompanionDotSettingsSection: View {
                 .onChange(of: color) { _, new in CompanionDot.color = NSColor(new) }
                 .disabled(!on)
             // These two were in the menu bar's dot submenu.
+            row("Swim when the mouse rests", $swimAfter, CompanionDot.swimAfter, step: 15,
+                label: swimLabel(Int(swimAfter))) {
+                    CompanionDot.shared.refresh()
+                }
+                .disabled(!on)
             Toggle("Let Point start a conversation now and then", isOn: $reaches)
                 .onChange(of: reaches) { _, new in Reachout.enabled = new }
             Toggle("Let the dot suggest a to-do", isOn: $offers)

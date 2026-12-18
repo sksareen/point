@@ -76,6 +76,7 @@ enum LookSettings {
         slider("dot_position", CompanionDot.clock, "where it sits around the pointer, as on a clock face"),
         slider("dot_glow", CompanionDot.glow, "glow strength"),
         slider("dot_pulse", CompanionDot.pulse, "how much it grows while listening"),
+        slider("dot_swim_after", CompanionDot.swimAfter, "seconds the mouse rests before the dot swims to get your attention; 0 is off"),
         Setting(name: "dot_drifts", help: "drift and breathe on its own: on/off",
                 get: { CompanionDot.drifts ? "on" : "off" },
                 set: { v in guard let b = bool(v) else { return false }; CompanionDot.drifts = b; return true }),

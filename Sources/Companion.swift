@@ -45,6 +45,8 @@ final class CompanionDot {
     static let glow = DotSetting(key: "dotGlow", fallback: 0.55, range: 0...1)
     static let textSize = DotSetting(key: "dotTextSize", fallback: 12, range: 10...24) // points, for the words beside the dot
     static let all = [clock, distance, size, pulse, follow, glow, textSize]
+    /// Seconds the mouse must rest before the dot swims to catch your eye. 0 = never (the default).
+    static let swimAfter = DotSetting(key: "dotSwimAfter", fallback: 0, range: 0...600)
 
     static var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: defaultsKey) }
@@ -134,6 +136,9 @@ final class CompanionDot {
     private var hiddenForShot = false
     private var listening = false
     private var previewEnd: DispatchWorkItem?
+    private var swimCheck: DispatchWorkItem?
+    private var swimming = false
+    private var swimCount = 0
 
     func apply() {
         if Self.enabled { show() } else { hide() }
@@ -167,6 +172,7 @@ final class CompanionDot {
         pos = target()
         place()
         timerChanged()
+        scheduleSwim()
     }
 
     /// Show the pulse for a moment, so a change to it can be seen without talking.
@@ -241,6 +247,9 @@ final class CompanionDot {
         restCheck = nil
         flashEnd?.cancel()
         flashEnd = nil
+        swimCheck?.cancel()
+        swimCheck = nil
+        swimming = false
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors = []
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -451,6 +460,8 @@ final class CompanionDot {
     /// The follow loop only runs while the dot is catching up, so an idle mouse costs nothing.
     private func wake() {
         noteCursorMoved()
+        if swimming { stopSwim() }
+        if swimCheck == nil { scheduleSwim() }
         guard timer == nil, panel != nil, !hiddenForShot else { return }
         let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(t, forMode: .common)
@@ -505,6 +516,76 @@ final class CompanionDot {
         // The drift is on the body, so the timer ring and text travel with the dot instead of the dot bumping into them.
         loop("driftX", "position.x", from: -6, to: 6, seconds: 3.7, additive: true, on: body)
         loop("driftY", "position.y", from: -5, to: 5, seconds: 2.9, additive: true, on: body)
+    }
+
+    // ─── Swim ────────────────────────────────────────────────────────────────
+    // When the mouse has rested for `swimAfter` seconds, the dot swims slow loops around its spot
+    // to catch your eye: a figure-eight one time, a golden-ratio spiral out and back the next.
+    // The first mouse move brings it home.
+
+    private func scheduleSwim() {
+        swimCheck?.cancel()
+        swimCheck = nil
+        let wait = Self.swimAfter.value
+        guard wait > 0, panel != nil else { return }
+        let still = Date().timeIntervalSince(lastMove)
+        let check = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.swimCheck = nil
+            let still = Date().timeIntervalSince(self.lastMove)
+            if still + 0.05 >= Self.swimAfter.value { self.startSwim() } else { self.scheduleSwim() }
+        }
+        swimCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.5, wait - still), execute: check)
+    }
+
+    private func startSwim() {
+        guard !swimming, let body, Self.swimAfter.value > 0, !hiddenForShot, pointGoal == nil, !saying, !listening,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        swimming = true
+        swimCount += 1
+        let path = CGMutablePath()
+        path.move(to: .zero)
+        let a = CAKeyframeAnimation(keyPath: "position")
+        if swimCount % 2 == 1 {
+            // Figure-eight (lemniscate of Gerono): starts and crosses at the dot's own spot.
+            for i in 1...240 {
+                let t = Double(i) / 240 * 2 * .pi
+                path.addLine(to: CGPoint(x: 70 * sin(t), y: 80 * sin(t) * cos(t)))
+            }
+            a.duration = 8
+        } else {
+            // Golden spiral: the radius grows by φ every quarter turn, about two turns out to 90 pt, then back in.
+            let phi = (1 + sqrt(5.0)) / 2, r0 = 2.0, rMax = 90.0
+            let end = log(rMax / r0) / log(phi) * .pi / 2
+            for i in 1...240 {
+                let th = Double(i) / 240 * end
+                let r = r0 * pow(phi, th / (.pi / 2))
+                path.addLine(to: CGPoint(x: r * cos(th), y: r * sin(th)))
+            }
+            a.duration = 7
+            a.autoreverses = true
+        }
+        a.path = path
+        a.isAdditive = true
+        a.calculationMode = .paced
+        a.repeatCount = .infinity
+        body.add(a, forKey: "swim")
+    }
+
+    private func stopSwim() {
+        swimming = false
+        guard let body, body.animation(forKey: "swim") != nil else { return }
+        // Glide home from wherever it is in the loop instead of jumping.
+        let now = body.presentation()?.position ?? body.position
+        body.removeAnimation(forKey: "swim")
+        let back = CABasicAnimation(keyPath: "position")
+        back.fromValue = CGPoint(x: now.x - body.position.x, y: now.y - body.position.y)
+        back.toValue = CGPoint.zero
+        back.isAdditive = true
+        back.duration = 0.35
+        back.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        body.add(back, forKey: "swimHome")
     }
 
     private func startPulse() {
