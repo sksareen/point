@@ -106,7 +106,7 @@ enum Ask {
         let question = turns.last?.question ?? ""
         if resumed {
             // Sent again every turn, so a rule or to-do added mid-conversation counts at once.
-            var p = standingSection()
+            var p = standingSection() + EasyRead.promptSection()
             if justLooked {
                 p += materialSection(c, turns: turns, memory: nil) + "\n\n"
             } else if unseen {
@@ -146,7 +146,7 @@ enum Ask {
         what you changed. Only change the list when they ask.
 
         """
-        p += standingSection()
+        p += standingSection() + EasyRead.promptSection()
         if subagents {
             p += """
 

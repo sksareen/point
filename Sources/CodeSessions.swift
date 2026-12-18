@@ -668,6 +668,7 @@ struct ChatComposer: View {
     let submit: () -> Void
     var stop: () -> Void = {}
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
+    @AppStorage(EasyRead.key) private var easyRead = false
     @ObservedObject private var look = HubLook.shared
 
     var body: some View {
@@ -691,6 +692,7 @@ struct ChatComposer: View {
                 if chatActions {
                     roundButton("plus", "New chat (\u{2318}N)") { AskController.shared.startFresh() }
                     roundButton("clock.arrow.circlepath", "Earlier chats (\u{2318}[)") { AskController.shared.toggleEarlier() }
+                    easyReadToggle
                 }
                 ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
                     Text(c).font(.hub(size: HubLook.Size.secondary * scale, weight: i == 0 ? HubLook.Weight.control : HubLook.Weight.body))
@@ -721,6 +723,29 @@ struct ChatComposer: View {
         .frame(maxWidth: HubLook.column(scale))
         .padding(.horizontal, HubLook.columnMargin).padding(.top, HubLook.Space.s).padding(.bottom, HubLook.Space.l)
         .frame(maxWidth: .infinity)
+    }
+
+    /// Easy read on or off (EasyRead.swift): short bold answer, a few bullets, the next step.
+    private var easyReadToggle: some View {
+        let z = (1 + scale) / 2
+        return Button { easyRead.toggle(); EasyRead.on = easyRead } label: {
+            HStack(spacing: HubLook.Space.xs) {
+                Image(systemName: easyRead ? "list.bullet.circle.fill" : "list.bullet.circle")
+                    .font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control))
+                Text("Easy read")
+                    .font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
+            }
+            .foregroundStyle(easyRead ? look.onButton : look.soft)
+            .padding(.horizontal, HubLook.Space.s).frame(height: HubLook.control * z)
+            .background(Capsule().fill(easyRead ? look.buttonFill : .clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help(easyRead ? "Easy read is on: short bold answer, a few bullets, the next step. Click to turn off."
+                       : "Easy read: answers as a short bold line, a few bullets and the next step")
+        .accessibilityLabel("Easy read")
+        .accessibilityValue(easyRead ? "On" : "Off")
     }
 
     private func roundButton(_ symbol: String, _ tip: String, _ act: @escaping () -> Void) -> some View {
