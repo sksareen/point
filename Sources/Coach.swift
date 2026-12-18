@@ -130,8 +130,10 @@ enum Coach {
         You coach one person through their to-do list. For each to-do below, give:
         - first: the smallest concrete first move, doable in ten minutes or less. Start with a verb. \
         Name the exact thing (who to message, what to search, which file to open). Under 12 words.
-        - steps: two to four short steps that would finish the to-do, in order, each under 10 words. \
-        The first step is the first move. For a to-do already small enough to do in one sitting, give one step.
+        - steps: two to four short steps that would finish the to-do, in order, each under 10 words, \
+        each doable in one sitting with a clear end you could show. The first step is the first move. \
+        Prefer the smallest real move that creates momentum. For a to-do already small enough to do \
+        in one sitting, give one step.
         - claude: true if an AI assistant with a browser and a code editor could do the first move \
         on its own (drafting, looking up, listing, summarizing, writing code). False if it needs \
         the person (sending, paying, deciding, going somewhere, talking to someone).
