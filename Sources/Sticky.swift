@@ -394,6 +394,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         return snapshot(to: path)
     }
 
+    static let focusChat = Notification.Name("PointFocusChat")
+
     private func focusTab() {
         switch tab {
         case .note:
@@ -408,7 +410,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 return true
             }
             if !put() { DispatchQueue.main.async { _ = put() } }
-        case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
+        case .chat:
+            panel?.makeFirstResponder(chatHost)
+            // The view puts the cursor in its box; told after the switch, so a view already there hears it.
+            DispatchQueue.main.async { NotificationCenter.default.post(name: Self.focusChat, object: nil) }
         case .status, .meetings, .projects: panel?.makeFirstResponder(nil)
         }
     }

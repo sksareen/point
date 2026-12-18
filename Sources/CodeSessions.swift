@@ -499,6 +499,7 @@ struct CodeSessionView: View {
         .foregroundStyle(look.ink)
         .preferredColorScheme(.dark)
         .onAppear { fieldFocused = true }
+        .onReceive(NotificationCenter.default.publisher(for: StickyNoteController.focusChat)) { _ in fieldFocused = true }
     }
 
     private var chips: [String] {
@@ -695,6 +696,7 @@ struct ChatComposer: View {
                         .foregroundStyle(busy || !empty ? look.onButton : look.soft)
                 }
                 .buttonStyle(.hubCircle)
+                .focusable(false)
                 .disabled(!busy && empty)
                 .help(busy ? "Stop the answer" : "Send (Return; Shift-Return for a new line)")
                 .accessibilityLabel(busy ? "Stop" : "Send")
@@ -718,6 +720,7 @@ struct ChatComposer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.hubCircle)
+        .focusable(false)   // the cursor goes to the words, never to a button in the row
         .help(tip)
         .accessibilityLabel(String(tip.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces))
     }

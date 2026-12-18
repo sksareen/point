@@ -1230,6 +1230,7 @@ struct AskView: View {
         .foregroundStyle(look.ink)
         .preferredColorScheme(StickyNoteController.onLight ? .light : .dark)
         .onAppear { fieldFocused = true }
+        .onReceive(NotificationCenter.default.publisher(for: StickyNoteController.focusChat)) { _ in fieldFocused = true }
     }
 
     /// The last few points of the conversation fade out above the field, so a line is never cut in half.
@@ -1422,6 +1423,8 @@ struct AskStartView: View {
         // Only on the open sheet: an ended conversation puts this in as the sheet goes down, and
         // then the cursor belongs in the box.
         .onAppear { if StickyNoteController.shared.sheet == .chat { fieldFocused = true } }
+        // Each time Chat comes to the front, the cursor goes back in the box.
+        .onReceive(NotificationCenter.default.publisher(for: StickyNoteController.focusChat)) { _ in fieldFocused = true }
     }
 }
 
