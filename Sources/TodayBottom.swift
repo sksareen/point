@@ -39,9 +39,9 @@ struct TodayBottom: View {
                     Text(waiting)
                     Text(count(data.waiting, "chat") + " waiting")
                 }
-                .font(.system(size: HubLook.Size.body * scale, weight: HubLook.Weight.control)).foregroundStyle(look.ink).lineLimit(1)
+                .font(.hub(size: HubLook.Size.body * scale, weight: HubLook.Weight.control)).foregroundStyle(look.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).foregroundStyle(look.softOnFill)
+                Image(systemName: "chevron.right").font(.hub(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).foregroundStyle(look.softOnFill)
             }
             .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.s)
             .frame(minHeight: HubLook.field)
@@ -58,9 +58,9 @@ struct TodayBottom: View {
             HStack(spacing: HubLook.Space.s) {
                 Circle().fill(Color.green).frame(width: 8 * scale, height: 8 * scale)
                 Text(count(data.working, "chat") + " working").lineLimit(1)
-                Image(systemName: "chevron.right").font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).foregroundStyle(look.soft)
+                Image(systemName: "chevron.right").font(.hub(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).foregroundStyle(look.soft)
             }
-            .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+            .font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -78,7 +78,7 @@ struct TodayBottom: View {
             Text(short).lineLimit(1)
             Text(short).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+        .font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
     }
 }
 
@@ -106,7 +106,7 @@ struct SheetStrip: View {
                 line(left: nil)
             }
         }
-        .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
+        .font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .padding(.horizontal, HubLook.margin).padding(.vertical, HubLook.Space.xs)

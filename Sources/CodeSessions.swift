@@ -465,14 +465,14 @@ struct CodeSessionView: View {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: HubLook.Space.xl * scale) {
                                 if chat.loaded, chat.entries.isEmpty {
-                                    Text("Nothing to show from this chat yet.").font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.soft)
+                                    Text("Nothing to show from this chat yet.").font(.hub(size: HubLook.Size.body * scale)).foregroundStyle(look.soft)
                                 }
                                 ForEach(chat.entries) { e in ChatEntryView(entry: e, scale: scale).id(e.id) }
                                 if chat.busy {
                                     ChatWorking(status: chat.status, began: chat.began, scale: scale)
                                 }
                                 if let f = chat.failed {
-                                    Text(f).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+                                    Text(f).font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
                                 }
                                 Color.clear.frame(height: 1).id("end")
                             }
@@ -514,17 +514,17 @@ struct CodeSessionView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: HubLook.Space.s) {
             Button { AskController.shared.toggleEarlier() } label: {
-                Image(systemName: "chevron.left").font(.system(size: HubLook.icon * scale, weight: HubLook.Weight.control))
+                Image(systemName: "chevron.left").font(.hub(size: HubLook.icon * scale, weight: HubLook.Weight.control))
                     .frame(width: HubLook.control, height: HubLook.control).contentShape(Rectangle())
             }.buttonStyle(.hubCapsule).foregroundStyle(look.soft).help("Back to your chats")
             VStack(alignment: .leading, spacing: 2) {
-                Text(chat.session.title).font(.system(size: HubLook.Size.body * scale, weight: HubLook.Weight.title)).lineLimit(1)
-                Text("\(chat.session.project) · \(chat.session.sourceName)").font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
+                Text(chat.session.title).font(.hub(size: HubLook.Size.body * scale, weight: HubLook.Weight.title)).lineLimit(1)
+                Text("\(chat.session.project) · \(chat.session.sourceName)").font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
             }
             Spacer(minLength: 0)
             if chat.session.source == "claude-code" {
                 Button("Open in Claude") { chat.session.openInClaude() }.buttonStyle(.hubCapsule)
-                    .font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.soft).fixedSize()
+                    .font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.soft).fixedSize()
             }
         }
     }
@@ -535,12 +535,12 @@ struct CodeSessionView: View {
             : chat.heldElsewhere ? "Open in the Claude app. Reply to it there."
             : "This chat can't be continued from here."
         return HStack(spacing: HubLook.Space.s) {
-            Image(systemName: "lock").font(.system(size: HubLook.Size.secondary * scale))
-            Text(why).font(.system(size: HubLook.Size.secondary * scale)).lineLimit(2)
+            Image(systemName: "lock").font(.hub(size: HubLook.Size.secondary * scale))
+            Text(why).font(.hub(size: HubLook.Size.secondary * scale)).lineLimit(2)
             Spacer(minLength: 0)
             if chat.session.source == "claude-code" {
                 Button("Open in Claude") { chat.session.openInClaude() }.buttonStyle(.hubCapsule)
-                    .font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.ink)
+                    .font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.ink)
             }
         }
         .foregroundStyle(look.softOnFill)
@@ -568,12 +568,12 @@ struct ChatEntryView: View {
             VStack(alignment: .leading, spacing: HubLook.Space.xs) {
                 Button { open.toggle() } label: {
                     HStack(spacing: HubLook.Space.xs) {
-                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.control))
-                        Text(Self.summary(entry.steps)).font(.system(size: HubLook.Size.secondary * scale))
+                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.hub(size: HubLook.Size.label * scale, weight: HubLook.Weight.control))
+                        Text(Self.summary(entry.steps)).font(.hub(size: HubLook.Size.secondary * scale))
                     }
                 }.buttonStyle(.hubCapsule).foregroundStyle(look.soft)
                 if open {
-                    Text(entry.steps.joined(separator: " · ")).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+                    Text(entry.steps.joined(separator: " · ")).font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
                         .padding(.leading, HubLook.Space.l)
                 }
             }
@@ -604,7 +604,7 @@ struct ChatBubble: View {
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: column.map { $0 * 0.2 } ?? 48)
-            Text(text).font(.system(size: HubLook.Size.reading * scale)).lineSpacing(HubLook.leading(HubLook.Size.reading * scale))
+            Text(text).font(.hub(size: HubLook.Size.reading * scale)).lineSpacing(HubLook.leading(HubLook.Size.reading * scale))
                 .textSelection(.enabled)
                 .lineLimit(40).truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
@@ -629,11 +629,11 @@ struct ChatWorking: View {
     var body: some View {
         HStack(spacing: HubLook.Space.s) {
             PulseDot(size: max(8, 6 * scale))
-            Text(status.isEmpty ? "Thinking…" : status).font(.system(size: HubLook.Size.reading * scale)).foregroundStyle(look.soft)
+            Text(status.isEmpty ? "Thinking…" : status).font(.hub(size: HubLook.Size.reading * scale)).foregroundStyle(look.soft)
                 .contentTransition(.opacity).animation(still ? nil : .easeInOut(duration: 0.2), value: status)
             TimelineView(.periodic(from: began, by: 1)) { now in
                 let s = Int(now.date.timeIntervalSince(began))
-                if s >= 3 { Text("\(s)s").font(.system(size: HubLook.Size.reading * scale)).monospacedDigit().foregroundStyle(look.faint) }
+                if s >= 3 { Text("\(s)s").font(.hub(size: HubLook.Size.reading * scale)).monospacedDigit().foregroundStyle(look.faint) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -663,7 +663,7 @@ struct ChatComposer: View {
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(look.soft), axis: .vertical)
                 .lineLimit(1...6)
                 .textFieldStyle(.plain)
-                .font(.system(size: HubLook.Size.reading * scale, weight: .regular))
+                .font(.hub(size: HubLook.Size.reading * scale, weight: .regular))
                 .foregroundStyle(look.ink)
                 .focused(focused)
                 .onSubmit { if !busy { submit() } }
@@ -679,7 +679,7 @@ struct ChatComposer: View {
                     roundButton("clock.arrow.circlepath", "Earlier chats (\u{2318}[)") { AskController.shared.toggleEarlier() }
                 }
                 ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
-                    Text(c).font(.system(size: HubLook.Size.secondary * scale, weight: i == 0 ? HubLook.Weight.control : HubLook.Weight.body))
+                    Text(c).font(.hub(size: HubLook.Size.secondary * scale, weight: i == 0 ? HubLook.Weight.control : HubLook.Weight.body))
                         .foregroundStyle(look.softOnFill).lineLimit(1)
                         .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
                         .background(RoundedRectangle(cornerRadius: HubLook.Corner.small, style: .continuous).fill(i == 0 ? look.fill : .clear))
@@ -687,10 +687,10 @@ struct ChatComposer: View {
                 Spacer(minLength: 0)
                 Button { busy ? stop() : submit() } label: {
                     Image(systemName: busy ? "stop.fill" : "arrow.up")
-                        .font(.system(size: (busy ? HubLook.Size.label : HubLook.icon) * scale, weight: HubLook.Weight.title))
+                        .font(.hub(size: (busy ? HubLook.Size.label : HubLook.icon) * scale, weight: HubLook.Weight.title))
                         .frame(width: HubLook.control * z, height: HubLook.control * z)
-                        .background(Circle().fill(busy || !empty ? look.ink : look.ink.opacity(0.16)))
-                        .foregroundStyle(busy || !empty ? Color(nsColor: StickyNoteController.onLight ? .white : NSColor(white: 0.1, alpha: 1)) : look.soft)
+                        .background(Circle().fill(busy || !empty ? look.buttonFill : look.lift))
+                        .foregroundStyle(busy || !empty ? look.onButton : look.soft)
                 }
                 .buttonStyle(.hubCircle)
                 .disabled(!busy && empty)
@@ -710,7 +710,7 @@ struct ChatComposer: View {
 
     private func roundButton(_ symbol: String, _ tip: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: symbol).font(.system(size: HubLook.icon * (1 + scale) / 2, weight: HubLook.Weight.control))
+            Image(systemName: symbol).font(.hub(size: HubLook.icon * (1 + scale) / 2, weight: HubLook.Weight.control))
                 .foregroundStyle(look.soft)
                 .frame(width: HubLook.control * (1 + scale) / 2, height: HubLook.control * (1 + scale) / 2)
                 .contentShape(Circle())

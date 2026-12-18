@@ -159,10 +159,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// A colour washed over the frosted glass; nil keeps the plain glass.
     static var tint: NSColor? {
         get {
+            if Ice.on { return Ice.now.ground }
             let parts = (UserDefaults.standard.string(forKey: tintKey) ?? "").split(separator: ",").compactMap { Double($0) }
             return parts.count == 3 ? NSColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: 1) : nil
         }
         set {
+            Ice.on = false   // any other colour or theme leaves Ice tangerine
             if let c = newValue?.usingColorSpace(.sRGB) {
                 UserDefaults.standard.set("\(c.redComponent),\(c.greenComponent),\(c.blueComponent)", forKey: tintKey)
             } else { UserDefaults.standard.removeObject(forKey: tintKey) }
@@ -181,13 +183,15 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     // Text that stays readable on the glass, a tint, or a see-through window: plain white (or
     // near-black on a light tint) at fixed strengths, not the system's faint label greys.
     static var onLight: Bool {
+        if Ice.on { return !Ice.isNight }
         guard let t = tint?.usingColorSpace(.sRGB) else { return false }
         return 0.299 * t.redComponent + 0.587 * t.greenComponent + 0.114 * t.blueComponent > 0.62
     }
-    static var ink: NSColor { onLight ? NSColor(white: 0.08, alpha: 1) : .white }
+    static var ink: NSColor { Ice.on ? Ice.now.ink : onLight ? NSColor(white: 0.08, alpha: 1) : .white }
     /// The window's flat ground for a tint: a dark tint as it used to read washed over the dark
     /// glass, a light tint as itself. nil for the plain glass.
     static var ground: NSColor? {
+        if Ice.on { return Ice.now.ground }
         guard let t = tint?.usingColorSpace(.sRGB) else { return nil }
         if onLight { return t }
         let glass: CGFloat = 0.12, a: CGFloat = 0.55
@@ -195,27 +199,39 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                        blue: t.blueComponent * a + glass * (1 - a), alpha: 1)
     }
     /// The one accent: the cursor, a waiting chat, the dot that says an answer is coming.
-    static var accent: NSColor { NOTE_ACCENT }
+    /// In Ice tangerine it is the tangerine spark, kept for what needs attention.
+    static var accent: NSColor { Ice.on ? Ice.now.spark : NOTE_ACCENT }
+    /// Primary buttons, checked boxes, the caret and selection: baby blue at night, navy by day.
+    /// Other themes keep the amber here.
+    static var primary: NSColor { Ice.on ? Ice.now.primary : NOTE_ACCENT }
+    /// A filled button's fill and its words: primary in Ice tangerine, else ink with the ground's colour.
+    static var buttonFill: NSColor { Ice.on ? Ice.now.primary : ink }
+    static var onButton: NSColor { Ice.on ? Ice.now.onPrimary : onLight ? .white : NSColor(white: 0.1, alpha: 1) }
+    /// Inputs and cards; the hairline between rows and around the window.
+    static var field: NSColor { Ice.on ? Ice.now.field : ink.withAlphaComponent(0.12) }
+    static var hairline: NSColor { Ice.on ? Ice.now.hairline : ink.withAlphaComponent(HubLook.hairline) }
     static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
-    static var inkDone: NSColor { ink.withAlphaComponent(0.55) }
-    static var inkFaint: NSColor { ink.withAlphaComponent(0.74) }   // the same strength as the panels' soft text
+    static var inkDone: NSColor { Ice.on ? Ice.now.soft : ink.withAlphaComponent(0.55) }
+    static var inkFaint: NSColor { Ice.on ? Ice.now.soft : ink.withAlphaComponent(0.74) }   // the same strength as the panels' soft text
     /// The window's typeface: a cut of the system font. Rounded by default, easier to read at
     /// list sizes over a busy background.
+    /// `pair`: Newsreader for titles and Hanken Grotesk for the rest (IceLook.swift), the default.
     enum Typeface: String, CaseIterable {
-        case rounded, plain, serif, mono
-        var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        case pair, rounded, plain, serif, mono
+        var title: String { self == .pair ? "Newsreader" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
         var design: NSFontDescriptor.SystemDesign {
-            switch self { case .rounded: .rounded; case .plain: .default; case .serif: .serif; case .mono: .monospaced }
+            switch self { case .rounded: .rounded; case .plain, .pair: .default; case .serif: .serif; case .mono: .monospaced }
         }
     }
     static var typeface: Typeface {
-        get { UserDefaults.standard.string(forKey: "hubFont").flatMap(Typeface.init(rawValue:)) ?? .plain }
+        get { UserDefaults.standard.string(forKey: "hubFont").flatMap(Typeface.init(rawValue:)) ?? .pair }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "hubFont"); shared.applyLook() }
     }
 
     /// Named looks: a tint over the glass (none: the plain glass). Picking one sets the tint;
     /// any other colour is Custom.
     static let themes: [(name: String, tint: NSColor?)] = [
+        ("Ice tangerine", Ice.night.ground),
         ("Glass", nil),
         ("Ocean", NSColor(srgbRed: 0.2, green: 0.3, blue: 0.55, alpha: 1)),
         ("Midnight", NSColor(srgbRed: 0.09, green: 0.11, blue: 0.2, alpha: 1)),
@@ -228,21 +244,32 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     ]
     /// The theme the tint is now, or nil for a custom colour.
     static var theme: String? {
+        if Ice.on { return "Ice tangerine" }
         let now = tint.map(LookSettings.hex)
         return themes.first { $0.tint.map(LookSettings.hex) == now }?.name
     }
     static func setTheme(_ name: String) -> Bool {
         guard let t = themes.first(where: { $0.name.lowercased() == name.lowercased().trimmingCharacters(in: .whitespaces) }) else { return false }
+        if t.name == "Ice tangerine" {
+            Ice.on = true
+            shared.applyLook()
+            return true
+        }
         tint = t.tint
         return true
     }
 
+    /// Titles: Newsreader Light in the pair, else the window's font semibold.
+    static func titleFont(_ size: CGFloat) -> NSFont { HubFonts.title(size) ?? font(size, .semibold) }
+
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
+        if let f = HubFonts.sans(size, HubFonts.number(weight)) { return f }
         let base = NSFont.systemFont(ofSize: size, weight: weight)
         return base.fontDescriptor.withDesign(typeface.design).flatMap { NSFont(descriptor: $0, size: size) } ?? base
     }
 
     private var tintView: NSView?
+    private var windowBorder: CALayer?
     private var hiding = false
 
     // Today's list, with missions written: what's next on top, by day or by mission, and all of
@@ -277,6 +304,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     func applyLook() {
         guard let panel else { return }
         panel.alphaValue = CGFloat(Self.opacity)
+        // Ice tangerine by day is drawn for light, so system controls and menus match it.
+        panel.appearance = NSAppearance(named: Ice.on && !Ice.isNight ? .aqua : .darkAqua)
+        windowBorder?.borderColor = (Ice.on ? Self.hairline : NSColor.white.withAlphaComponent(0.12)).cgColor
         if Self.tint != nil {
             // One flat colour, as the phone page has: nothing behind the window shows through
             // the glass and muddies it. The window's opacity setting still applies on top.
@@ -802,7 +832,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private func styleHeader() {
         guard let tabs else { return }
         let z = CGFloat(Ask.textScale)
-        let font = NSFont.systemFont(ofSize: HubLook.Size.secondary * min(z, 1.2))
+        let font = Self.font(HubLook.Size.secondary * min(z, 1.2))
         let size: NSControl.ControlSize = z > 1.3 ? .regular : .small
         for c in [tabs, planButton, viewButton, weekButton, meetingsButton, newButton, earlierButton, closeButton, chatButton, recordButton] as [NSControl?] {
             guard let c else { continue }
@@ -1777,6 +1807,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         bg.layer?.cornerRadius = NOTE_RADIUS
         bg.layer?.borderWidth = 0.5
         bg.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        windowBorder = bg.layer
         // The chosen colour, washed over the glass (Settings → Point's window).
         // A view, not a sublayer, so everything added after it draws on top.
         let wash = NSView(frame: bg.bounds)
@@ -1810,8 +1841,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             self?.listChanged()
         }
         tv.textColor = Self.ink
-        tv.insertionPointColor = NOTE_ACCENT
-        tv.selectedTextAttributes = [.backgroundColor: NOTE_ACCENT.withAlphaComponent(0.3)]
+        tv.insertionPointColor = Self.primary
+        tv.selectedTextAttributes = [.backgroundColor: Self.primary.withAlphaComponent(0.3)]
         tv.textContainerInset = NSSize(width: 3, height: 4)
         tv.defaultParagraphStyle = Self.notePara
         tv.typingAttributes[.paragraphStyle] = Self.notePara
@@ -2038,7 +2069,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             editor.typingAttributes[.foregroundColor] = colour
         }
         add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow), then Return" : "Ask, or add a to-do, then Return", attributes: [.font: font, .foregroundColor: Self.inkFaint])
-        let fill = Self.ink.withAlphaComponent(0.12).cgColor
+        let fill = Self.field.cgColor
         box.layer?.backgroundColor = fill
         let cut = NSMutableParagraphStyle()
         cut.lineBreakMode = .byTruncatingTail
@@ -2143,6 +2174,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         guard let tv = textView else { return }
         tv.font = Self.font(HubLook.Size.body * CGFloat(Ask.textScale))
         tv.textColor = Self.ink
+        tv.insertionPointColor = Self.primary
+        tv.selectedTextAttributes = [.backgroundColor: Self.primary.withAlphaComponent(Ice.on ? 0.35 : 0.3)]
         tv.defaultParagraphStyle = Self.notePara
         tv.typingAttributes[.paragraphStyle] = Self.notePara
         restyleDone()
@@ -2264,7 +2297,7 @@ final class ListTextView: NSTextView {
         guard let section, section != press.section else { return }
         storage.enumerateAttribute(Self.headKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard value as? String == section else { return }
-            lm.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.35), forCharacterRange: range)
+            lm.addTemporaryAttribute(.backgroundColor, value: StickyNoteController.primary.withAlphaComponent(0.35), forCharacterRange: range)
             lm.addTemporaryAttribute(.foregroundColor, value: StickyNoteController.ink, forCharacterRange: range)
         }
     }

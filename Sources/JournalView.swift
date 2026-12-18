@@ -401,10 +401,10 @@ struct JournalRendered: View {
     }
 
     @ViewBuilder private func block(_ b: JournalMarkdown.Block, _ z: CGFloat) -> some View {
-        let body = Font.system(size: HubLook.Size.body * z, design: look.design)
+        let body = Font.hub(size: HubLook.Size.body * z, design: look.design)
         switch b {
         case .heading(let n, let s):
-            line(s, z).font(.system(size: [22, 19, 17, 15, 15, 15][min(n, 6) - 1] * z, weight: .semibold, design: look.design))
+            line(s, z).font(.hub(size: [22, 19, 17, 15, 15, 15][min(n, 6) - 1] * z, weight: .semibold, design: look.design))
                 .foregroundStyle(look.ink).padding(.top, HubLook.Space.s * z)
         case .bullet(let d, let s):
             HStack(alignment: .firstTextBaseline, spacing: 8) { Text("•").foregroundStyle(look.soft); line(s, z) }
@@ -421,7 +421,7 @@ struct JournalRendered: View {
             line(s, z).font(body).foregroundStyle(look.soft).padding(.leading, HubLook.Space.m)
                 .overlay(alignment: .leading) { Rectangle().fill(look.accent).frame(width: 3) }
         case .code(let s):
-            Text(s).font(.system(size: HubLook.Size.secondary * z, design: .monospaced)).foregroundStyle(look.ink)
+            Text(s).font(.hub(size: HubLook.Size.secondary * z, design: .monospaced)).foregroundStyle(look.ink)
                 .padding(HubLook.Space.m).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(look.fill))
         case .rule:
@@ -451,7 +451,7 @@ struct JournalView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: HubLook.Space.xs) {
                 Text(model.said ?? (model.words > 0 ? "\(today) \u{00B7} \(model.words) \(model.words == 1 ? "word" : "words")" : today))
-                    .font(.system(size: HubLook.Size.secondary * z, design: look.design))
+                    .font(.hub(size: HubLook.Size.secondary * z, design: look.design))
                     .foregroundStyle(model.said == nil ? look.soft : look.accent)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
@@ -461,7 +461,7 @@ struct JournalView: View {
                 }
                 icon("eye", on: model.preview, help: "Preview (\u{2318}\u{21E7}P)") { model.preview.toggle() }
                 Button { model.save() } label: {
-                    Text("Save").font(.system(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
+                    Text("Save").font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
                         .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
                 }
                 .buttonStyle(.plain).help("Add this to today\u{2019}s note in Obsidian (\u{2318}S)")
@@ -473,7 +473,7 @@ struct JournalView: View {
                     HStack(spacing: HubLook.Space.s) {
                         ForEach(model.suggestions, id: \.self) { n in
                             Button { model.editor?.pick(n) } label: {
-                                Text(n).font(.system(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
+                                Text(n).font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
                                     .lineLimit(1).padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.xs)
                                     .background(Capsule().fill(look.accent.opacity(0.16)))
                             }.buttonStyle(.plain)
@@ -493,7 +493,7 @@ struct JournalView: View {
                 } else if model.preview {
                     ScrollView {
                         if model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("Nothing written yet.").font(.system(size: HubLook.Size.body * z, design: look.design)).foregroundStyle(look.soft)
+                            Text("Nothing written yet.").font(.hub(size: HubLook.Size.body * z, design: look.design)).foregroundStyle(look.soft)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.s)
                         } else {
                             JournalRendered(text: model.text, scale: scale).padding(.horizontal, HubLook.margin).padding(.vertical, HubLook.Space.s)
@@ -508,7 +508,7 @@ struct JournalView: View {
     private func icon(_ name: String, on: Bool, help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: on ? name + (name == "calendar" ? "" : ".fill") : name)
-                .font(.system(size: HubLook.Size.body * CGFloat(scale), weight: on ? HubLook.Weight.title : HubLook.Weight.body))
+                .font(.hub(size: HubLook.Size.body * CGFloat(scale), weight: on ? HubLook.Weight.title : HubLook.Weight.body))
                 .foregroundStyle(on ? look.accent : look.soft)
                 .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
@@ -537,8 +537,8 @@ struct JournalView: View {
                 arrow("chevron.left", prev)
                 Spacer()
                 VStack(spacing: 2) {
-                    Text(title).font(.system(size: HubLook.Size.body * z, weight: HubLook.Weight.title, design: look.design)).foregroundStyle(look.ink)
-                    Text(file).font(.system(size: HubLook.Size.label * z, design: look.design)).foregroundStyle(look.soft)
+                    Text(title).font(.hub(size: HubLook.Size.body * z, weight: HubLook.Weight.title, design: look.design)).foregroundStyle(look.ink)
+                    Text(file).font(.hub(size: HubLook.Size.label * z, design: look.design)).foregroundStyle(look.soft)
                 }
                 Spacer()
                 arrow("chevron.right", next)
@@ -547,7 +547,7 @@ struct JournalView: View {
             ScrollView {
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(d["on"] as? Bool == false ? "No Obsidian vault found." : "No entries yet.")
-                        .font(.system(size: HubLook.Size.body * z, design: look.design)).foregroundStyle(look.soft)
+                        .font(.hub(size: HubLook.Size.body * z, design: look.design)).foregroundStyle(look.soft)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.s)
                 } else {
                     JournalRendered(text: text, scale: scale).padding(.horizontal, HubLook.margin).padding(.vertical, HubLook.Space.s)
@@ -558,7 +558,7 @@ struct JournalView: View {
 
     private func arrow(_ symbol: String, _ to: String?) -> some View {
         Button { if let to { model.load(to) } } label: {
-            Image(systemName: symbol).font(.system(size: HubLook.icon * CGFloat(scale), weight: HubLook.Weight.control))
+            Image(systemName: symbol).font(.hub(size: HubLook.icon * CGFloat(scale), weight: HubLook.Weight.control))
                 .foregroundStyle(to == nil ? look.faint : look.accent).frame(width: 30, height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(to == nil)

@@ -1173,7 +1173,7 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 0) {
             // A new question goes to the top of the window and stays there: the answer fills in
             // below it while you read from the start, and nothing moves under your eyes.
-            Text(title).font(.system(size: HubLook.Size.button * scale, weight: .semibold)).foregroundStyle(look.soft)
+            Text(title).font(.hub(size: HubLook.Size.button * scale, weight: .semibold)).foregroundStyle(look.soft)
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: HubLook.column(scale), alignment: .center)
                 .padding(.horizontal, HubLook.columnMargin + 40).padding(.top, HubLook.Space.s).padding(.bottom, HubLook.Space.xs)
@@ -1205,9 +1205,9 @@ struct AskView: View {
                 .overlay(alignment: .bottom) {
                     if !atEnd {
                         Button { withAnimation(still ? nil : .easeOut(duration: 0.25)) { scroller.scrollTo("end", anchor: .bottom) } } label: {
-                            Image(systemName: "arrow.down").font(.system(size: HubLook.icon * scale, weight: HubLook.Weight.control))
+                            Image(systemName: "arrow.down").font(.hub(size: HubLook.icon * scale, weight: HubLook.Weight.control))
                                 .frame(width: HubLook.control * (1 + scale) / 2, height: HubLook.control * (1 + scale) / 2)
-                                .background(Circle().fill(look.ink.opacity(0.18)))
+                                .background(Circle().fill(look.lift))
                         }
                         .buttonStyle(.hubCircle).foregroundStyle(look.ink)
                         .help("Jump to the latest").accessibilityLabel("Jump to the latest")
@@ -1258,10 +1258,10 @@ struct AskTurnView: View {
                 // What the answer is about, only when something in front was actually read.
                 if turn.id == session.turns.first?.id, session.context?.hasMaterial == true {
                     HStack(spacing: HubLook.Space.xs) {
-                        Image(systemName: "eye").font(.system(size: HubLook.Size.label * scale))
+                        Image(systemName: "eye").font(.hub(size: HubLook.Size.label * scale))
                         Text(session.source).lineLimit(1).truncationMode(.middle)
                     }
-                    .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+                    .font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
@@ -1277,7 +1277,7 @@ struct AskTurnView: View {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                     Text(failed).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.system(size: HubLook.Size.body * scale))
+                .font(.hub(size: HubLook.Size.body * scale))
             }
             actions
         }
@@ -1312,7 +1312,7 @@ struct AskTurnView: View {
 
     private func icon(_ symbol: String, _ tip: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: symbol).font(.system(size: HubLook.icon * (1 + scale) / 2, weight: HubLook.Weight.control))
+            Image(systemName: symbol).font(.hub(size: HubLook.icon * (1 + scale) / 2, weight: HubLook.Weight.control))
                 .foregroundStyle(look.soft)
                 .frame(width: HubLook.control * (1 + scale) / 2, height: HubLook.control * (1 + scale) / 2)
                 .contentShape(Circle())
@@ -1386,7 +1386,7 @@ struct AskStartView: View {
             } else {
                 VStack(spacing: HubLook.Space.xl * scale) {
                     Spacer(minLength: 0)
-                    Text(greeting).font(.system(size: HubLook.Size.display * scale, weight: HubLook.Weight.title))
+                    Text(greeting).font(.hubTitle(size: HubLook.Size.display * scale, weight: HubLook.Weight.title))
                         .foregroundStyle(look.ink)
                         .multilineTextAlignment(.center)
                     AskComposer(text: $typed, placeholder: "Ask Point anything, or hold \(TriggerKey.current.symbol) and say it",
@@ -1395,13 +1395,13 @@ struct AskStartView: View {
                         ForEach(suggestions, id: \.text) { s in
                             Button { typed = s.text; fieldFocused = true } label: {
                                 HStack(spacing: HubLook.Space.xs) {
-                                    Image(systemName: s.symbol).font(.system(size: HubLook.Size.label * scale))
+                                    Image(systemName: s.symbol).font(.hub(size: HubLook.Size.label * scale))
                                     Text(s.text.trimmingCharacters(in: .whitespaces)).lineLimit(1)
                                 }
-                                .font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
+                                .font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
                                 .foregroundStyle(look.soft)
                                 .padding(.horizontal, HubLook.Space.m).frame(minHeight: HubLook.control * scale)
-                                .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).strokeBorder(look.ink.opacity(0.16), lineWidth: 1))
+                                .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).strokeBorder(look.line, lineWidth: 1))
                                 .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                             }
                             .buttonStyle(.hubCapsule)
@@ -1569,11 +1569,11 @@ struct AskMarkdown: View {
         // Links in the accent, underlined, so they read as links on any tint.
         for range in a.runs.filter({ $0.link != nil }).map(\.range) {
             a[range].underlineStyle = .single
-            a[range].foregroundColor = look.accent
+            a[range].foregroundColor = look.primary
         }
         // `code` in a faint fill, in the fixed-width face.
         for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            a[run.range].font = .system(size: HubLook.Size.secondary * scale + 1, design: .monospaced)
+            a[run.range].font = .hub(size: HubLook.Size.secondary * scale + 1, design: .monospaced)
             a[run.range].backgroundColor = look.ink.opacity(0.1)
         }
         return a
@@ -1597,23 +1597,24 @@ struct AskMarkdown: View {
     private func view(_ block: Block) -> some View {
         switch block {
         case .heading(let level, let s):
-            Text(inline(s)).font(.system(size: headingSize(level) * scale, weight: HubLook.Weight.title))
+            Text(inline(s)).font(level == 1 ? .hubTitle(size: headingSize(level) * scale, weight: HubLook.Weight.title)
+                                             : .hub(size: headingSize(level) * scale, weight: HubLook.Weight.title))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .bullet(let mark, let s, let depth):
             HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s * scale) {
                 Text(mark == "•" ? (depth % 2 == 0 ? "•" : "◦") : mark)
-                    .font(.system(size: body15)).monospacedDigit().foregroundStyle(look.soft)
+                    .font(.hub(size: body15)).monospacedDigit().foregroundStyle(look.soft)
                     .frame(minWidth: HubLook.Space.l * scale, alignment: .trailing)
-                Text(inline(s)).font(.system(size: body15)).lineSpacing(leading)
+                Text(inline(s)).font(.hub(size: body15)).lineSpacing(leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, CGFloat(depth) * HubLook.Space.xl * scale)
         case .paragraph(let s):
-            Text(inline(s)).font(.system(size: body15)).lineSpacing(leading)
+            Text(inline(s)).font(.hub(size: body15)).lineSpacing(leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .quote(let s):
-            Text(inline(s)).font(.system(size: body15)).lineSpacing(leading).foregroundStyle(look.soft)
+            Text(inline(s)).font(.hub(size: body15)).lineSpacing(leading).foregroundStyle(look.soft)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, HubLook.Space.m)
                 .overlay(alignment: .leading) { Capsule().fill(look.ink.opacity(0.25)).frame(width: 3) }
@@ -1630,10 +1631,10 @@ struct AskMarkdown: View {
                     ForEach(Array(list.enumerated()), id: \.offset) { _, s in
                         Button { if let url = s.url { NSWorkspace.shared.open(url) } } label: {
                             HStack(spacing: HubLook.Space.xs) {
-                                Image(systemName: s.url == nil ? "doc.text" : "link").font(.system(size: HubLook.Size.label * scale))
+                                Image(systemName: s.url == nil ? "doc.text" : "link").font(.hub(size: HubLook.Size.label * scale))
                                 Text(s.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220 * scale)
                             }
-                            .font(.system(size: HubLook.Size.secondary * scale))
+                            .font(.hub(size: HubLook.Size.secondary * scale))
                             .foregroundStyle(look.softOnFill)
                             .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
                             .background(RoundedRectangle(cornerRadius: HubLook.Corner.small, style: .continuous).fill(look.fill))
@@ -1656,7 +1657,7 @@ struct AskMarkdown: View {
                 view(block).padding(.top, i == 0 ? 0 : gap(above: block, after: blocks[i - 1]))
             }
         }
-        .tint(look.accent)
+        .tint(look.primary)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1674,7 +1675,7 @@ struct AskCodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "code" : language).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+                Text(language.isEmpty ? "code" : language).font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
@@ -1683,8 +1684,8 @@ struct AskCodeBlock: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
                     HStack(spacing: HubLook.Space.xs) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: HubLook.Size.label * scale))
-                        Text(copied ? "Copied" : "Copy").font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.hub(size: HubLook.Size.label * scale))
+                        Text(copied ? "Copied" : "Copy").font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
                     }
                     .foregroundStyle(look.soft).padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs).contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
@@ -1694,7 +1695,7 @@ struct AskCodeBlock: View {
             .padding(.leading, HubLook.Space.m).padding(.trailing, HubLook.Space.xs).padding(.vertical, HubLook.Space.xs)
             .background(Color.black.opacity(StickyNoteController.onLight ? 0.05 : 0.15))
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code).font(.system(size: HubLook.Size.secondary * scale, design: .monospaced)).fontDesign(.monospaced)
+                Text(code).font(.hub(size: HubLook.Size.secondary * scale, design: .monospaced)).fontDesign(.monospaced)
                     .lineSpacing(HubLook.leading(HubLook.Size.secondary * scale))
                     .fixedSize().padding(HubLook.Space.m)
                     .textSelection(.enabled)
@@ -1721,7 +1722,7 @@ struct AskTable: View {
                     GridRow {
                         ForEach(0..<width, id: \.self) { c in
                             Text(c < row.count ? row[c] : "")
-                                .font(.system(size: size, weight: i == 0 ? .semibold : .regular))
+                                .font(.hub(size: size, weight: i == 0 ? .semibold : .regular))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: 260 * scale, alignment: .leading)
                                 .padding(.vertical, HubLook.Space.s * scale)

@@ -25,7 +25,7 @@ final class HeaderButton: NSButton {
     private var titleSize: NSSize {
         hasTitle ? (title as NSString).size(withAttributes: [.font: weightedFont]) : .zero
     }
-    private var weightedFont: NSFont { NSFont.systemFont(ofSize: textFont.pointSize, weight: .medium) }
+    private var weightedFont: NSFont { StickyNoteController.font(textFont.pointSize, .medium) }
 
     override func sizeToFit() {
         isBordered = false
@@ -49,7 +49,14 @@ final class HeaderButton: NSButton {
         // A symbol alone is a circle; anything with words is a rectangle with the window's small corner.
         let r = bounds.width <= bounds.height + 0.5 ? bounds.height / 2 : min(HubLook.pill, bounds.height / 2)
         let shape = NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
-        ink.withAlphaComponent(isEnabled ? strength : 0.06).setFill()
+        if Ice.on {
+            // Ice tangerine: the field colour at rest, the hairline under the pointer or when on.
+            (!isEnabled ? StickyNoteController.field.withAlphaComponent(0.5)
+                : isHighlighted ? ink.withAlphaComponent(0.2)
+                : on || hovered ? StickyNoteController.hairline : StickyNoteController.field).setFill()
+        } else {
+            ink.withAlphaComponent(isEnabled ? strength : 0.06).setFill()
+        }
         shape.fill()
 
         let symbolOn = image != nil && imagePosition != .noImage

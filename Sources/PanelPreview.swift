@@ -9,10 +9,13 @@ enum PanelPreview {
         _ = NSApplication.shared
         // Run outside the app bundle, the settings live under the app's name: borrow the look.
         if Bundle.main.bundleIdentifier != "com.sksareen.point", let real = UserDefaults(suiteName: "com.sksareen.point") {
-            for key in ["hubTint", Ask.textScaleKey, "hubFont"] {
+            for key in ["hubTint", Ask.textScaleKey, "hubFont", "hubPalette"] {
                 if let value = real.object(forKey: key) { UserDefaults.standard.set(value, forKey: key) }
             }
         }
+        HubFonts.register()
+        // `--appearance=light` or `dark`: draw Ice tangerine's day or night look.
+        if let a = CommandLine.arguments.first(where: { $0.hasPrefix("--appearance=") }) { Ice.forced = a.hasSuffix("dark") }
         let dir = URL(fileURLWithPath: folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let width = CGFloat(UserDefaults.standard.object(forKey: "previewWidth") as? Double ?? 604)

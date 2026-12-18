@@ -185,7 +185,7 @@ struct PointRootView: View {
         }
         .frame(minWidth: 780, minHeight: 480)
         .background(Color(nsColor: PointWindowController.ground))
-        .tint(look.accent)
+        .tint(look.primary)
         .fontDesign(look.design)
         .foregroundStyle(look.ink)
     }
@@ -195,7 +195,7 @@ struct PointRootView: View {
         let on = model.tab == which
         return Button { model.tab = which } label: {
             VStack(spacing: HubLook.Space.xs) {
-                Text(title).font(.system(size: HubLook.Size.body, weight: on ? HubLook.Weight.title : HubLook.Weight.body))
+                Text(title).font(.hub(size: HubLook.Size.body, weight: on ? HubLook.Weight.title : HubLook.Weight.body))
                     .foregroundStyle(on ? look.ink : look.soft)
                 Circle().fill(on ? look.accent : .clear).frame(width: 4, height: 4)
             }
@@ -263,17 +263,17 @@ struct CapturesView: View {
                         TextField("Search what you said, or an app", text: $query)
                             .textFieldStyle(.plain)
                     }
-                    .font(.system(size: HubLook.Size.body))
+                    .font(.hub(size: HubLook.Size.body))
                     .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.field)
                     .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
                     HStack(spacing: HubLook.Space.xs) {
                         ForEach(KindFilter.allCases) { k in
                             let on = filter == k
                             Button { filter = k } label: {
-                                Text(k.rawValue).font(.system(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
+                                Text(k.rawValue).font(.hub(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
                                     .foregroundStyle(on ? look.ink : look.soft)
                                     .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
-                                    .background(on ? look.ink.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                                    .background(on ? look.lift : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                                     .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                             }
                             .buttonStyle(.hubCapsule)
@@ -390,11 +390,11 @@ struct CaptureRow: View {
                     .foregroundStyle(capture.transcript.isEmpty ? .secondary : .primary)
                 Text([capture.date.formatted(date: .omitted, time: .shortened), capture.app]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: HubLook.Size.secondary))
+                    .font(.hub(size: HubLook.Size.secondary))
                     .foregroundStyle(.secondary)
             }
         }
-        .font(.system(size: HubLook.Size.body))
+        .font(.hub(size: HubLook.Size.body))
     }
 }
 
@@ -436,7 +436,7 @@ struct CaptureDetail: View {
             VStack(alignment: .leading, spacing: HubLook.Space.l) {
                 VStack(alignment: .leading, spacing: HubLook.Space.xs) {
                     Text(capture.date.formatted(date: .complete, time: .standard))
-                        .font(.system(size: HubLook.Size.title, weight: HubLook.Weight.title))
+                        .font(.hubTitle(size: HubLook.Size.title, weight: HubLook.Weight.title))
                     if let app = capture.app {
                         Text("in \(app)").foregroundStyle(.secondary)
                     }
@@ -460,12 +460,12 @@ struct CaptureDetail: View {
                 Group {
                     if let text = Binding($draft) {
                         TextEditor(text: text)
-                            .font(.system(size: HubLook.Size.body))
+                            .font(.hub(size: HubLook.Size.body))
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 90)
                     } else {
                         Text(capture.transcript.isEmpty ? "(no speech recognized)" : capture.transcript)
-                            .font(.system(size: HubLook.Size.body))
+                            .font(.hub(size: HubLook.Size.body))
                             .lineSpacing(HubLook.leading(HubLook.Size.body))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -481,7 +481,7 @@ struct CaptureDetail: View {
                     } else {
                         Button("Correct…") { draft = capture.transcript }
                         if capture.corrected {
-                            Text("Corrected · kept during clean-up").font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                            Text("Corrected · kept during clean-up").font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -508,7 +508,7 @@ struct CaptureDetail: View {
 
                 if !timingSummary.isEmpty {
                     Text(timingSummary)
-                        .font(.system(size: HubLook.Size.secondary).monospacedDigit())
+                        .font(.hub(size: HubLook.Size.secondary).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -603,7 +603,7 @@ struct PhoneSettingsSection: View {
                             Image(nsImage: code).interpolation(.none).resizable().frame(width: 120, height: 120)
                         }
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(address).font(.system(size: HubLook.Size.secondary, design: .monospaced)).textSelection(.enabled)
+                            Text(address).font(.hub(size: HubLook.Size.secondary, design: .monospaced)).textSelection(.enabled)
                             HStack {
                                 Button("Copy address") {
                                     NSPasteboard.general.clearContents()
@@ -625,7 +625,7 @@ struct PhoneSettingsSection: View {
             Text("Your list on your phone")
         } footer: {
             Text("With Tailscale on both, scan the code with your phone’s camera, then Share → Add to Home Screen. The phone reads and edits the same list. Only devices on your tailnet can reach it, with the key in the address. Your Mac has to be awake.")
-                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
         .onAppear { on = Phone.enabled; address = Phone.address }
     }
@@ -652,7 +652,7 @@ struct SettingsView: View {
         return img
     }
     static func design(_ face: StickyNoteController.Typeface) -> Font.Design {
-        switch face { case .rounded: .rounded; case .plain: .default; case .serif: .serif; case .mono: .monospaced }
+        switch face { case .rounded: .rounded; case .plain, .pair: .default; case .serif: .serif; case .mono: .monospaced }
     }
     @EnvironmentObject var store: CaptureStore
     /// Which of the three groups is showing.
@@ -753,7 +753,7 @@ struct SettingsView: View {
                     Text("Point’s window")
                 } footer: {
                     Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Today, Week and Notes; ⌘, opens these settings.")
-                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                        .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                 }
 
                 CompanionDotSettingsSection()
@@ -776,7 +776,7 @@ struct SettingsView: View {
                     }
                     .onChange(of: markStyle) { _, new in MarkStyle.current = new }
                     Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: today, the week and notes (⇧⇥ to switch).")
-                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                        .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                 }
 
                 Section("General") {
@@ -805,21 +805,21 @@ struct SettingsView: View {
                         Text(Agents.claudeBinary == nil
                              ? "Needs Claude Code on this Mac."
                              : "With a PDF in front, say “explain this paper”. Anywhere, start with “Point,”. The answer opens in a small window. This sends the document's text (or a picture of the window) to Claude along with your question.")
-                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                            .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Remember my Claude Code chats", isOn: $askMemory)
                             .onChange(of: askMemory) { _, on in AskMemory.enabled = on }
                             .disabled(!askPoint || !voiceCommands || Agents.claudeBinary == nil)
                         Text("Ask Point “what did we decide about…” or “how did I fix…”. Point reads Claude Code's memory notes and chat history on this Mac, keeps a trimmed text copy in its cache, and sends Claude the memory index with a question that needs it, plus the past chats Claude looks up. Turning this off deletes the copy.")
-                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                            .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Let Ask Point search the web", isOn: $askWeb)
                             .onChange(of: askWeb) { _, on in Ask.webOn = on }
                             .disabled(!askPoint)
                         Text("For anything current, or that Claude doesn't know. The searches go through Claude Code, like the questions do.")
-                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                            .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     }
                     LabeledContent("Welcome walkthrough") {
                         Button("Show again") { OnboardingController.shared.show() }
@@ -837,7 +837,7 @@ struct SettingsView: View {
                         .frame(minHeight: 110)
                     HStack {
                         Text("One per line, as heard => right. Corrections in Captures add these.")
-                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                            .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                         Spacer()
                         Button(replacementsSaved ? "Saved" : "Save") { saveReplacements() }
                             .disabled(replacementsSaved)
@@ -869,7 +869,7 @@ struct SettingsView: View {
                     LabeledContent("Captures", value: "\(store.captures.count)")
                     LabeledContent("Captures folder") {
                         Text((capturesPath as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                            .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     }
                     HStack {
@@ -904,9 +904,9 @@ struct SettingsView: View {
                         else { keepCaptures = old }
                     }
                     Text("Older files move to the Trash when you choose a period; Point asks first. Corrected captures are kept.")
-                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                        .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     Text("New captures are saved here. Captures already in the old folder stay there.")
-                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                        .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -970,10 +970,10 @@ struct SettingsGroupPicker: View {
             ForEach(SettingsGroup.allCases) { g in
                 let on = group == g
                 Button { group = g } label: {
-                    Text(g.rawValue).font(.system(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
+                    Text(g.rawValue).font(.hub(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
                         .foregroundStyle(on ? look.ink : look.soft)
                         .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
-                        .background(on ? look.ink.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                        .background(on ? look.lift : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
                 .buttonStyle(.hubCapsule)
@@ -1008,7 +1008,7 @@ struct PermissionRow: View {
                 .foregroundStyle(granted ? .green : .orange)
             VStack(alignment: .leading) {
                 Text(name)
-                Text(detail).font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                Text(detail).font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
             }
             Spacer()
             if !granted {
@@ -1095,7 +1095,7 @@ struct CompanionDotSettingsSection: View {
             Text("Companion dot")
         } footer: {
             Text("It follows your cursor and pulses while Point is listening. It stays out of your screenshots.")
-                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
         .onReceive(NotificationCenter.default.publisher(for: CompanionDot.changed)) { _ in on = CompanionDot.enabled }
     }
@@ -1141,13 +1141,13 @@ struct TimerSettingsSection: View {
                 }
             }
             if let problem {
-                Text(problem).font(.system(size: HubLook.Size.secondary)).foregroundStyle(.red)
+                Text(problem).font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.red)
             }
         } header: {
             Text("Timer")
         } footer: {
             Text("Minutes, separated by commas. Press Return or Save. These show in the menu bar under Timer, with Custom… and the stopwatch.")
-                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
     }
 }
@@ -1192,7 +1192,7 @@ struct FocusSettingsSection: View {
             Text("Focus")
         } footer: {
             Text("Start a focus session from the menu bar (Focus), with Start on Today in Point’s window, or by right-clicking a list item there. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair. Suggestions: when nothing is running, the dot offers \(Offers.tryMinutes) minutes on the next unticked list item. Hold the key and say “yes”, or “not now”. It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say “what should I do?” to ask it yourself.")
-                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
     }
 }
@@ -1216,7 +1216,7 @@ struct SeenSettingsSection: View {
                 Toggle("Also note window titles", isOn: $titles)
                     .onChange(of: titles) { _, new in StayLog.titlesOn = new }
                 Text("Each stay then keeps the title of the window in front (for the Claude app and terminals, the project of the Claude Code chat in use). The titles are stored on this Mac. To sort your time under your missions, Point sends the distinct titles to Claude, through Claude Code.")
-                    .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 LabeledContent("The log") {
                     HStack {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([StayLog.url]) }
@@ -1228,7 +1228,7 @@ struct SeenSettingsSection: View {
             Text("What Point sees")
         } footer: {
             Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No keys, nothing from your screen, and no window titles unless you turn on the second switch. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Menu bar: What do you see? also reads your last two weeks of captures through Claude Code, with or without this log.")
-                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
         .onAppear(perform: refresh)
         .confirmationDialog("Delete the activity log?", isPresented: $confirmDelete) {
@@ -1246,7 +1246,7 @@ struct AgentControlSection: View {
                 .onChange(of: on) { _, new in AgentControl.enabled = new }
         } footer: {
             Text("Connected agents can read Point's state, open its windows, change these settings, start timers, test a saved recording, and move the dot to point at things. They can't type into other apps or use the microphone. Every request is logged in agent-actions.log.")
-                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
+                .font(.hub(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
     }
 }

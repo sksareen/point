@@ -1,5 +1,5 @@
-// The window's tabs as plain words: the one in front in full ink and semibold with a small amber
-// dot under it, the others in soft ink. No bezel. It answers to the same members the header used
+// The window's tabs as plain words: the one in front in full ink and semibold with a small accent
+// dot under it (tangerine in Ice tangerine), the others in soft ink. No bezel. It answers to the same members the header used
 // on NSSegmentedControl (selectedSegment, sizeToFit, font, controlSize, target and action), so
 // the code around it did not have to change.
 
@@ -43,7 +43,12 @@ final class TextTabs: NSControl {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     /// Each word measured semibold, so the row doesn't shift as the selection moves.
-    private var boldFont: NSFont { NSFont.systemFont(ofSize: tabFont.pointSize, weight: .semibold) }
+    /// In the Newsreader pair the tabs are titles: Newsreader a size up, Regular for the one in
+    /// front and Light for the others, measured at Regular.
+    private var boldFont: NSFont {
+        HubFonts.title(round(tabFont.pointSize * 1.25), 400) ?? NSFont.systemFont(ofSize: tabFont.pointSize, weight: .semibold)
+    }
+    private var restFont: NSFont { HubFonts.title(round(tabFont.pointSize * 1.25)) ?? tabFont }
     private var widths: [CGFloat] {
         labels.map { ceil(($0 as NSString).size(withAttributes: [.font: boldFont]).width) }
     }
@@ -63,8 +68,9 @@ final class TextTabs: NSControl {
         let ink = StickyNoteController.ink
         for (i, span) in spans().enumerated() {
             let on = i == selectedSegment
-            let colour = on ? ink : ink.withAlphaComponent(i == hovered ? 0.9 : 0.74)
-            let attrs: [NSAttributedString.Key: Any] = [.font: on ? boldFont : tabFont, .foregroundColor: colour]
+            let rest = i == hovered ? ink.withAlphaComponent(0.9) : StickyNoteController.inkFaint
+            let colour = on ? ink : rest
+            let attrs: [NSAttributedString.Key: Any] = [.font: on ? boldFont : restFont, .foregroundColor: colour]
             let word = labels[i] as NSString
             let size = word.size(withAttributes: attrs)
             word.draw(at: NSPoint(x: span.lowerBound + floor((span.upperBound - span.lowerBound - size.width) / 2), y: 0), withAttributes: attrs)

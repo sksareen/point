@@ -185,6 +185,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitors: [Any] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Ice.atLaunch()   // the bundled fonts, the one-time move to Ice tangerine, light/dark following
         AudioMute.restore()  // in case Point died mid-recording
         TriggerKey.keepKeyForExistingInstall()
         Retention.sweepNow()

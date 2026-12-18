@@ -190,16 +190,16 @@ struct PlanTodayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(model.adding ? "Add to today" : "Plan today").font(.system(size: 26, weight: .heavy)).tracking(-0.5)
-                Text(PlanTodayModel.dayTitle(model.today)).font(.system(size: 14)).foregroundStyle(RF.muted)
+                Text(model.adding ? "Add to today" : "Plan today").font(.hub(size: 26, weight: .heavy)).tracking(-0.5)
+                Text(PlanTodayModel.dayTitle(model.today)).font(.hub(size: 14)).foregroundStyle(RF.muted)
             }
 
             HStack {
-                Text("Carry over").font(.system(size: 12, weight: .semibold)).foregroundStyle(RF.muted)
+                Text("Carry over").font(.hub(size: 12, weight: .semibold)).foregroundStyle(RF.muted)
                 Spacer()
                 if !model.candidates.isEmpty {
                     Button(model.carry.count == model.candidates.count ? "None" : "All") { model.toggleAll() }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(RF.muted)
+                    .buttonStyle(.plain).font(.hub(size: 12, weight: .medium)).foregroundStyle(RF.muted)
                 }
             }
             .padding(.bottom, -8)
@@ -207,15 +207,15 @@ struct PlanTodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     if model.candidates.isEmpty && model.missions.isEmpty {
-                        Text("Nothing open from earlier days.").font(.system(size: 14)).foregroundStyle(RF.muted)
+                        Text("Nothing open from earlier days.").font(.hub(size: 14)).foregroundStyle(RF.muted)
                             .padding(.vertical, 6)
                     }
                     ForEach(model.groups, id: \.title) { group in
                         Text(group.title.uppercased())
-                            .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(group.color ?? RF.muted)
+                            .font(.hub(size: 10.5, weight: .semibold)).foregroundStyle(group.color ?? RF.muted)
                             .padding(.top, 8)
                         if group.items.isEmpty, let empty = group.empty {
-                            Text(empty).font(.system(size: 13)).foregroundStyle(RF.muted).padding(.vertical, 4)
+                            Text(empty).font(.hub(size: 13)).foregroundStyle(RF.muted).padding(.vertical, 4)
                         }
                         ForEach(group.items) { item in row(item) }
                     }
@@ -227,9 +227,9 @@ struct PlanTodayView: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(RF.panel))
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("New today, one per line").font(.system(size: 12, weight: .semibold)).foregroundStyle(RF.muted)
+                Text("New today, one per line").font(.hub(size: 12, weight: .semibold)).foregroundStyle(RF.muted)
                 TextEditor(text: $model.new)
-                    .font(.system(size: 15)).foregroundStyle(RF.ink)
+                    .font(.hub(size: 15)).foregroundStyle(RF.ink)
                     .scrollContentBackground(.hidden)
                     .padding(.init(top: 8, leading: 10, bottom: 8, trailing: 10))
                     .frame(height: 110)
@@ -237,11 +237,11 @@ struct PlanTodayView: View {
             }
 
             if let note = model.note {
-                Text(note).font(.system(size: 13)).foregroundStyle(RF.loop)
+                Text(note).font(.hub(size: 13)).foregroundStyle(RF.loop)
             }
 
             HStack {
-                Text(summary).font(.system(size: 13)).foregroundStyle(RF.muted)
+                Text(summary).font(.hub(size: 13)).foregroundStyle(RF.muted)
                 Spacer()
                 Button("Cancel") { model.cancel() }.buttonStyle(RFQuiet()).keyboardShortcut(.cancelAction)
                 Button(model.adding ? "Add to today" : "Build today's list") { model.build() }
@@ -268,8 +268,8 @@ struct PlanTodayView: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15)).foregroundStyle(on ? RF.green : RF.muted)
-                Text(item.text).font(.system(size: 15)).foregroundStyle(on ? RF.ink : RF.ink.opacity(0.75))
+                    .font(.hub(size: 15)).foregroundStyle(on ? RF.green : RF.muted)
+                Text(item.text).font(.hub(size: 15)).foregroundStyle(on ? RF.ink : RF.ink.opacity(0.75))
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }

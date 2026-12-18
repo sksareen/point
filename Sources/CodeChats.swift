@@ -308,7 +308,7 @@ struct CodeChatsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.loaded && model.chats.isEmpty {
-                Text("No Claude Code chats in the last day.").font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.soft)
+                Text("No Claude Code chats in the last day.").font(.hub(size: HubLook.Size.body * scale)).foregroundStyle(look.soft)
                     .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.s)
             }
             ScrollView {
@@ -323,7 +323,7 @@ struct CodeChatsView: View {
                             HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
                                 HubLabel(heading(state), scale: scale)
                                 Text("\(all.count)").foregroundStyle(look.soft)
-                                    .font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).monospacedDigit()
+                                    .font(.hub(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).monospacedDigit()
                             }
                             .padding(.horizontal, HubLook.margin).padding(.top, state == top ? HubLook.Space.xs : HubLook.sectionGap).padding(.bottom, HubLook.Space.xs)
                             ForEach(rows) { chat in
@@ -331,18 +331,18 @@ struct CodeChatsView: View {
                                     Circle().fill(color(chat.state)).frame(width: 8 * scale, height: 8 * scale).padding(.top, 6 * scale)
                                     VStack(alignment: .leading, spacing: HubLook.Space.xs) {
                                         HStack(alignment: .firstTextBaseline) {
-                                            Text(chat.title).font(.system(size: HubLook.Size.body * scale, weight: HubLook.Weight.control)).lineLimit(1)
+                                            Text(chat.title).font(.hub(size: HubLook.Size.body * scale, weight: HubLook.Weight.control)).lineLimit(1)
                                             Spacer(minLength: 8)
                                             Text([chat.project, ago(chat.updated)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
-                                                .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1).layoutPriority(1)
+                                                .font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1).layoutPriority(1)
                                             Button { model.hide(chat) } label: {
-                                                Image(systemName: "xmark").font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title))
+                                                Image(systemName: "xmark").font(.hub(size: HubLook.Size.label * scale, weight: HubLook.Weight.title))
                                                     .foregroundStyle(look.soft).padding(.leading, HubLook.Space.xs).contentShape(Rectangle())
                                             }
                                             .buttonStyle(.hubCapsule).help("Hide from this list until something new happens in it")
                                         }
                                         if chat.state != .idle, !chat.lastLine.isEmpty {
-                                            Text(chat.lastLine).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
+                                            Text(chat.lastLine).font(.hub(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
                                         }
                                     }
                                 }
@@ -364,14 +364,14 @@ struct CodeChatsView: View {
                             }
                             if state == .idle, all.count > 6 {
                                 Button(showAllIdle ? "Show fewer" : "Show \(all.count - 6) more") { showAllIdle.toggle() }
-                                    .buttonStyle(.hubCapsule).font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.soft)
+                                    .buttonStyle(.hubCapsule).font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.soft)
                                     .padding(.leading, HubLook.margin + 8 * scale + HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
                             }
                         }
                     }
                 if model.hiddenCount > 0 {
                     Button("\(model.hiddenCount) hidden \u{00B7} Show") { model.showHidden() }
-                        .buttonStyle(.hubCapsule).font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.soft)
+                        .buttonStyle(.hubCapsule).font(.hub(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control)).foregroundStyle(look.soft)
                         .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.m)
                 }
                 }

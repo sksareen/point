@@ -159,6 +159,12 @@ enum Phone {
             return (200, "text/html; charset=utf-8", Data(PhonePage.html.utf8))
         case ("GET", "/apple-touch-icon.png"), ("GET", "/apple-touch-icon-precomposed.png"):
             return (200, "image/png", icon)   // no key: it is only Point's icon
+        case ("GET", "/fonts/Newsreader.ttf"), ("GET", "/fonts/HankenGrotesk.ttf"):
+            // No key: the page's two typefaces (OFL), the same files the Mac window uses.
+            let name = String(r.path.dropFirst("/fonts/".count))
+            guard let url = Bundle.main.resourceURL?.appendingPathComponent("Fonts/" + name),
+                  let data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
+            return (200, "font/ttf", data)
         default: break
         }
         guard r.path.hasPrefix("/api/") else { return json(404, ["error": "not found"]) }
@@ -420,26 +426,38 @@ enum PhonePage {
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Point">
-    <meta name="theme-color" content="#16213a">
+    <meta name="theme-color" content="#0e2a47" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f7fafc" media="(prefers-color-scheme: light)">
     <title>Point</title>
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="icon" href="apple-touch-icon.png">
     <style>
-    :root { --ink: #fff; --soft: rgba(255,255,255,.74); --faint: rgba(255,255,255,.3); --fill: rgba(255,255,255,.12); --accent: #ffb520; }
+    /* Ice tangerine, as the Mac window: night when the phone is dark, day when it is light.
+       --accent is the tangerine spark; --primary fills buttons and checked boxes. */
+    @font-face { font-family: "Hanken Grotesk"; src: url(fonts/HankenGrotesk.ttf) format("truetype"); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: "Newsreader"; src: url(fonts/Newsreader.ttf) format("truetype"); font-weight: 200 800; font-display: swap; }
+    :root { color-scheme: dark; --ground: #0e2a47; --ink: #f2f8fd; --soft: #97b0c9; --faint: rgba(242,248,253,.3); --fill: #153556; --line: #22456a;
+      --lift: #22456a; --primary: #bfe3fa; --on-primary: #0e2a47; --accent: #ff8a3d; --spark-wash: rgba(255,138,61,.18);
+      --bar: rgba(14,42,71,.92); --code: rgba(0,0,0,.25); --sans: "Hanken Grotesk", -apple-system, system-ui, sans-serif;
+      --title: "Newsreader", "Iowan Old Style", Georgia, serif; }
+    @media (prefers-color-scheme: light) {
+      :root { color-scheme: light; --ground: #f7fafc; --ink: #0e2a47; --soft: #5a7591; --faint: rgba(14,42,71,.3); --fill: #eaf4fb; --line: #d6e6f2;
+        --lift: #d6e6f2; --primary: #0e2a47; --on-primary: #fff; --bar: rgba(247,250,252,.92); --code: rgba(14,42,71,.06); }
+    }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body { margin: 0; background: linear-gradient(#1f3358, #16213a) fixed; color: var(--ink);
-      font: 17px/1.45 ui-rounded, -apple-system, system-ui, sans-serif; }
+    html, body { margin: 0; background: var(--ground); color: var(--ink);
+      font: 17px/1.45 var(--sans); }
     main { padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 96px); max-width: 640px; margin: 0 auto; }
     header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
-    h1 { font-size: 28px; font-weight: 600; line-height: 1.2; margin: 0; }
+    h1 { font-family: var(--title); font-size: 28px; font-weight: 300; line-height: 1.2; margin: 0; }
     .toggle { background: var(--fill); color: var(--soft); border: 0; border-radius: 6px; padding: 4px 16px; min-height: 44px; font: inherit; font-size: 14px; font-weight: 500; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--soft); margin-right: 8px; }
     h2 { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); margin: 24px 0 8px; }
     ul { list-style: none; margin: 0; padding: 0; }
-    li { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; min-height: 44px; border-bottom: 1px solid rgba(255,255,255,.08); }
+    li { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; min-height: 44px; border-bottom: 1px solid var(--line); }
     .box { flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--soft); background: none; padding: 0; }
-    li.done .box { background: var(--soft); border-color: transparent; }
-    li.done .box::after { content: "✓"; color: #16213a; font-size: 14px; font-weight: 600; display: block; line-height: 20px; }
+    li.done .box { background: var(--primary); border-color: transparent; }
+    li.done .box::after { content: "✓"; color: var(--on-primary); font-size: 14px; font-weight: 600; display: block; line-height: 20px; }
     li.dropped .box { border-style: dashed; border-color: var(--faint); }
     .text { flex: 1; min-width: 0; word-wrap: break-word; padding-top: 1px; }
     li.done .text, li.dropped .text { color: var(--faint); text-decoration: line-through; }
@@ -448,13 +466,13 @@ enum PhonePage {
     .go { flex: none; width: 44px; height: 44px; margin: -8px 0; border-radius: 50%; border: 0; background: var(--fill); color: var(--soft); font-size: 12px; padding: 0 0 0 2px; }
     #now { background: var(--fill); border-radius: 8px; padding: 16px; margin: 12px 0 4px; }
     #now .kind { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
-    #now .task { font-size: 20px; font-weight: 600; line-height: 1.2; margin-top: 8px; word-wrap: break-word; }
+    #now .task { font-family: var(--title); font-size: 20px; font-weight: 300; line-height: 1.2; margin-top: 8px; word-wrap: break-word; }
     #now .mission { font-size: 14px; color: var(--soft); margin-top: 4px; }
-    #now .clock { font-size: 44px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 8px; }
+    #now .clock { font-family: var(--title); font-size: 44px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 8px; }
     #now .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
     #now .row span { font-size: 14px; color: var(--soft); margin-right: 4px; }
-    .pill { background: rgba(255,255,255,.16); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 16px; min-height: 44px; font: inherit; font-size: 17px; font-weight: 500; }
-    .pill.strong { background: #fff; color: #16213a; }
+    .pill { background: var(--lift); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 16px; min-height: 44px; font: inherit; font-size: 17px; font-weight: 500; }
+    .pill.strong { background: var(--primary); color: var(--on-primary); }
     .pill.small { padding: 8px 12px; font-size: 14px; }
     #tabs { display: flex; gap: 4px; margin-bottom: 16px; }
     #tabs button { flex: 1; min-height: 44px; background: none; color: var(--soft); border: 0; border-radius: 6px; padding: 8px 0; font: inherit; font-size: 17px; font-weight: 500; }
@@ -462,7 +480,7 @@ enum PhonePage {
     .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
     .bar select { flex: 1; min-width: 0; font: inherit; font-weight: 500; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 8px 12px; min-height: 44px; -webkit-appearance: none; appearance: none; }
     .sub { color: var(--soft); font-size: 14px; margin-bottom: 8px; }
-    .verse { padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .verse { padding: 12px 0; border-bottom: 1px solid var(--line); }
     .verse .n { font-size: 12px; font-weight: 600; color: var(--accent); margin-right: 8px; }
     .verse .n.noted::after { content: " ✎"; }
     .verse .sa { white-space: pre-line; font-size: 20px; margin: 12px 0 8px; }
@@ -474,11 +492,11 @@ enum PhonePage {
     .a a { color: var(--accent); }
     .a code { background: var(--fill); border-radius: 4px; padding: 0 4px; font-size: 14px; }
     .working { color: var(--soft); font-size: 17px; }
-    .chatrow { padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .chatrow { padding: 12px 0; border-bottom: 1px solid var(--line); }
     .chatrow b { font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .chatrow span { color: var(--soft); font-size: 14px; }
     form.add { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px);
-      background: rgba(22,33,58,.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+      background: var(--bar); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
     form.add input { width: 100%; max-width: 640px; display: block; margin: 0 auto; font: inherit; color: var(--ink); background: var(--fill);
       border: 0; border-radius: 6px; padding: 12px 16px; min-height: 44px; outline: none; }
     form.add input::placeholder { color: var(--soft); }
@@ -524,10 +542,10 @@ enum PhonePage {
     #jText::placeholder { color: var(--soft); }
     #jText[hidden], #jSuggest[hidden], #jDock[hidden], #jSheet[hidden], .jtools[hidden] { display: none; }
     #jPreview { margin-top: 4px; }
-    #jDock { position: fixed; left: 0; right: 0; top: 0; z-index: 20; padding-bottom: 6px; background: rgba(30,46,78,.96);
-      -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid rgba(255,255,255,.08); }
+    #jDock { position: fixed; left: 0; right: 0; top: 0; z-index: 20; padding-bottom: 6px; background: var(--bar);
+      -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); }
     .jtools { display: flex; align-items: center; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 -16px; padding: 0 8px; height: 44px;
-      border-bottom: 1px solid rgba(255,255,255,.08); }
+      border-bottom: 1px solid var(--line); }
     .jtools::-webkit-scrollbar { display: none; }
     .jtools button { flex: none; min-width: 40px; height: 40px; padding: 0 8px; border: 0; background: none; color: var(--ink);
       font: inherit; font-size: 17px; font-weight: 600; }
@@ -536,8 +554,8 @@ enum PhonePage {
     #jSuggest { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 8px 12px 0; }
     #jSuggest::-webkit-scrollbar { display: none; }
     #jSuggest button { flex: none; min-height: 36px; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0;
-      border-radius: 6px; padding: 0 12px; background: rgba(255,181,32,.18); color: var(--accent); font: inherit; font-size: 14px; font-weight: 500; }
-    #jSheet { position: fixed; inset: 0; z-index: 30; background: linear-gradient(#1f3358, #16213a); overflow-y: auto; -webkit-overflow-scrolling: touch;
+      border-radius: 6px; padding: 0 12px; background: var(--spark-wash); color: var(--accent); font: inherit; font-size: 14px; font-weight: 500; }
+    #jSheet { position: fixed; inset: 0; z-index: 30; background: var(--ground); overflow-y: auto; -webkit-overflow-scrolling: touch;
       padding: calc(env(safe-area-inset-top) + 8px) 20px calc(env(safe-area-inset-bottom) + 24px); }
     #jSheet .in { max-width: 640px; margin: 0 auto; }
     .jday { display: flex; align-items: center; gap: 4px; min-height: 44px; }
@@ -548,7 +566,7 @@ enum PhonePage {
     #jFile { display: block; text-align: center; color: var(--soft); font-size: 12px; margin-bottom: 4px; }
     .md { line-height: 1.5; word-wrap: break-word; }
     .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 600; line-height: 1.2; margin: 24px 0 8px; letter-spacing: 0; text-transform: none; color: var(--ink); }
-    .md h1 { font-size: 28px; } .md h2 { font-size: 20px; } .md h3, .md h4, .md h5, .md h6 { font-size: 17px; }
+    .md h1 { font-family: var(--title); font-weight: 300; font-size: 28px; } .md h2 { font-size: 20px; } .md h3, .md h4, .md h5, .md h6 { font-size: 17px; }
     .md p { margin: 8px 0; }
     .md ul, .md ol { margin: 8px 0; padding-left: 24px; }
     .md ul { list-style: disc; } .md ol { list-style: decimal; }
@@ -556,13 +574,13 @@ enum PhonePage {
     .md li.task { list-style: none; margin-left: -24px; }
     .md li.task.done { color: var(--soft); text-decoration: line-through; }
     .md blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid var(--accent); color: var(--soft); }
-    .md code { background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 4px; font: 14px ui-monospace, Menlo, monospace; }
-    .md pre { background: rgba(0,0,0,.25); border-radius: 8px; padding: 12px; overflow-x: auto; }
+    .md code { background: var(--fill); border-radius: 4px; padding: 0 4px; font: 14px ui-monospace, Menlo, monospace; }
+    .md pre { background: var(--code); border-radius: 8px; padding: 12px; overflow-x: auto; }
     .md pre code { background: none; padding: 0; }
-    .md mark { background: rgba(255,181,32,.35); color: inherit; border-radius: 4px; padding: 0 4px; }
+    .md mark { background: rgba(255,138,61,.35); color: inherit; border-radius: 4px; padding: 0 4px; }
     .md a { color: var(--accent); }
-    .md .wl, .md .tag { color: var(--accent); background: rgba(255,181,32,.15); border-radius: 4px; padding: 0 8px; }
-    .md hr { border: 0; border-top: 1px solid rgba(255,255,255,.08); margin: 16px 0; }
+    .md .wl, .md .tag { color: var(--accent); background: var(--spark-wash); border-radius: 4px; padding: 0 8px; }
+    .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
     </style></head>
     <body>
@@ -682,8 +700,8 @@ enum PhonePage {
     function paintGita() {
       const theme = tab === "gita" && g && g.theme ? "g-" + g.theme : "";
       if (document.body.className !== theme) document.body.className = theme;
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.content = theme ? getComputedStyle(document.body).getPropertyValue("--page").trim() || "#16213a" : "#16213a";
+      const ground = getComputedStyle(document.body).getPropertyValue(theme ? "--page" : "--ground").trim();
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = ground || meta.content;
     }
     function drawGita() {
       const root = document.getElementById("vGita");

@@ -17,6 +17,9 @@ cp "$SCRIPT_DIR/Info.plist" "$APP_DIR/Contents/"
 cp "$SCRIPT_DIR/Resources/Point.icns" "$APP_DIR/Contents/Resources/"
 cp "$SCRIPT_DIR/Resources/onboarding-demo.mp4" "$APP_DIR/Contents/Resources/"
 cp "$SCRIPT_DIR/Resources/gita.json" "$APP_DIR/Contents/Resources/"
+# Newsreader and Hanken Grotesk (OFL), registered at launch (IceLook.swift).
+mkdir -p "$APP_DIR/Contents/Resources/Fonts"
+cp "$SCRIPT_DIR"/Fonts/*.ttf "$SCRIPT_DIR"/Fonts/OFL-*.txt "$APP_DIR/Contents/Resources/Fonts/"
 
 # Build number = commit count + short sha (+dirty), shown in the menu.
 BUILD="$(git -C "$SCRIPT_DIR" rev-list --count HEAD 2>/dev/null || echo 0)"

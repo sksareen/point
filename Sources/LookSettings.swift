@@ -89,14 +89,15 @@ enum LookSettings {
         Setting(name: "window_theme", help: "a named look for Point's window: " + StickyNoteController.themes.map(\.name).joined(separator: ", "),
                 get: { StickyNoteController.theme ?? "custom" },
                 set: { v in StickyNoteController.setTheme(v) }),
-        Setting(name: "window_font", help: "the typeface in Point's window: rounded, plain, serif or mono",
+        Setting(name: "window_font", help: "the typeface in Point's window: newsreader (Newsreader titles, Hanken Grotesk text), rounded, plain, serif or mono",
                 get: { StickyNoteController.typeface.rawValue },
                 set: { v in
                     let s = v.lowercased()
-                    let pick: StickyNoteController.Typeface? = s.contains("serif") && !s.contains("sans") ? .serif
+                    let pick: StickyNoteController.Typeface? = s.contains("newsreader") || s.contains("hanken") || s.contains("pair") ? .pair
+                        : s.contains("serif") && !s.contains("sans") ? .serif
                         : s.contains("mono") || s.contains("code") ? .mono
                         : s.contains("round") ? .rounded
-                        : s.contains("plain") || s.contains("system") || s.contains("default") || s.contains("sans") ? .plain : nil
+                        : s.contains("plain") || s.contains("system") || s.contains("sans") ? .plain : s.contains("default") ? .pair : nil
                     guard let pick else { return false }
                     StickyNoteController.typeface = pick; return true }),
         Setting(name: "window_opacity", help: "how solid Point's window is (0.4…1)",

@@ -33,9 +33,9 @@ struct MeetingsView: View {
             Button(action: { model.toggle() }) {
                 HStack(spacing: HubLook.Space.s) {
                     Circle().fill(model.recording ? Color.red : look.accent).frame(width: 8, height: 8)
-                    Text(model.recording ? "Stop notes" : "Take notes").font(.system(size: size(13), weight: .semibold))
+                    Text(model.recording ? "Stop notes" : "Take notes").font(.hub(size: size(13), weight: .semibold))
                     Spacer()
-                    if model.recording { Text(MeetingsModel.clock(elapsed)).monospacedDigit().font(.system(size: size(13))) }
+                    if model.recording { Text(MeetingsModel.clock(elapsed)).monospacedDigit().font(.hub(size: size(13))) }
                 }
                 .padding(.horizontal, HubLook.Space.m)
                 .frame(height: HubLook.control + 4)
@@ -44,7 +44,7 @@ struct MeetingsView: View {
             .buttonStyle(.hubCapsule)
             TextField("Search meetings", text: $model.search)
                 .textFieldStyle(.plain)
-                .font(.system(size: size(13)))
+                .font(.hub(size: size(13)))
                 .padding(.horizontal, HubLook.Space.m)
                 .frame(height: HubLook.field)
                 .background(RoundedRectangle(cornerRadius: HubLook.pill).fill(look.fill))
@@ -56,7 +56,7 @@ struct MeetingsView: View {
                     }
                     if model.meetings.isEmpty {
                         Text("Your meetings land here. Press Take notes when a call starts.")
-                            .font(.system(size: size(13))).foregroundStyle(look.soft).padding(.top, HubLook.Space.m)
+                            .font(.hub(size: size(13))).foregroundStyle(look.soft).padding(.top, HubLook.Space.m)
                     }
                 }
             }
@@ -93,9 +93,9 @@ struct MeetingsView: View {
                 HStack(spacing: 6) {
                     if m.stage == .recording { Circle().fill(Color.red).frame(width: 6, height: 6) }
                     else if m.stage == .cleaning || m.stage == .writing { PulseDot(size: 6) }
-                    Text(m.title).font(.system(size: size(14), weight: on ? .semibold : .regular)).lineLimit(1)
+                    Text(m.title).font(.hub(size: size(14), weight: on ? .semibold : .regular)).lineLimit(1)
                 }
-                Text(meta(m, short: true)).font(.system(size: size(12))).foregroundStyle(look.soft).lineLimit(1)
+                Text(meta(m, short: true)).font(.hub(size: size(12))).foregroundStyle(look.soft).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
@@ -133,9 +133,9 @@ struct MeetingsView: View {
             }
         } else {
             VStack(spacing: HubLook.Space.s) {
-                Text("No meeting open").font(.system(size: size(HubLook.Size.title), weight: .semibold))
+                Text("No meeting open").font(.hubTitle(size: size(HubLook.Size.title), weight: .semibold))
                 Text("Take notes records your mic and the Mac's sound, then writes the notes when you stop.")
-                    .font(.system(size: size(13))).foregroundStyle(look.soft).multilineTextAlignment(.center)
+                    .font(.hub(size: size(13))).foregroundStyle(look.soft).multilineTextAlignment(.center)
             }
             .padding(HubLook.Space.xl)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -146,9 +146,9 @@ struct MeetingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             TitleField(title: m.title, size: size(HubLook.Size.title)) { model.rename($0) }
             HStack(spacing: HubLook.Space.s) {
-                Text(meta(m)).font(.system(size: size(13))).foregroundStyle(look.soft)
+                Text(meta(m)).font(.hub(size: size(13))).foregroundStyle(look.soft)
                 Spacer()
-                if let s = model.said { Text(s).font(.system(size: size(12))).foregroundStyle(look.accent) }
+                if let s = model.said { Text(s).font(.hub(size: size(12))).foregroundStyle(look.accent) }
             }
         }
         .padding(.horizontal, HubLook.margin)
@@ -161,7 +161,7 @@ struct MeetingsView: View {
     private func recording(_ m: Meeting) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let p = m.problem {
-                Text(p).font(.system(size: size(12))).foregroundStyle(Color.orange)
+                Text(p).font(.hub(size: size(12))).foregroundStyle(Color.orange)
                     .padding(.horizontal, HubLook.margin).padding(.bottom, HubLook.Space.s)
             }
             HStack(alignment: .top, spacing: 0) {
@@ -186,7 +186,7 @@ struct MeetingsView: View {
                 meter("Them", themColor, model.levels.them)
             }
             Text("Rough while you talk. A clean copy replaces it when you stop.")
-                .font(.system(size: size(12))).foregroundStyle(look.soft)
+                .font(.hub(size: size(12))).foregroundStyle(look.soft)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: HubLook.Space.m) {
@@ -210,24 +210,24 @@ struct MeetingsView: View {
                 Capsule().fill(look.fill).frame(width: 22, height: 4)
                 Capsule().fill(color).frame(width: max(3, 22 * CGFloat(min(1, sqrt(level) * 1.4))), height: 4)
             }
-            Text(name).font(.system(size: size(11))).foregroundStyle(look.soft)
+            Text(name).font(.hub(size: size(11))).foregroundStyle(look.soft)
         }
     }
 
     private func line(_ l: MeetingLine) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(l.who == .me ? "Me" : "Them") · \(MeetingsModel.clock(l.start))")
-                .font(.system(size: size(11), weight: .semibold))
+                .font(.hub(size: size(11), weight: .semibold))
                 .foregroundStyle(l.who == .me ? look.accent : themColor)
-            Text(l.text).font(.system(size: size(13))).foregroundStyle(look.head).textSelection(.enabled)
+            Text(l.text).font(.hub(size: size(13))).foregroundStyle(look.head).textSelection(.enabled)
         }
     }
 
     private func partial(_ who: MeetingLine.Who, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(who == .me ? "Me" : "Them").font(.system(size: size(11), weight: .semibold))
+            Text(who == .me ? "Me" : "Them").font(.hub(size: size(11), weight: .semibold))
                 .foregroundStyle(who == .me ? look.accent : themColor)
-            Text(text).font(.system(size: size(13))).foregroundStyle(look.soft)
+            Text(text).font(.hub(size: size(13))).foregroundStyle(look.soft)
         }
     }
 
@@ -243,7 +243,7 @@ struct MeetingsView: View {
                 Spacer()
                 small("Copy") { model.copyNotes() }
                 Button(action: { model.reveal() }) {
-                    Image(systemName: "folder").font(.system(size: size(12))).foregroundStyle(look.soft)
+                    Image(systemName: "folder").font(.hub(size: size(12))).foregroundStyle(look.soft)
                         .frame(width: 26, height: 24)
                         .background(RoundedRectangle(cornerRadius: HubLook.Corner.small).fill(look.fill))
                 }
@@ -266,7 +266,7 @@ struct MeetingsView: View {
             HStack(spacing: HubLook.Space.s) {
                 if busy { PulseDot(size: 7) }
                 Text(busy ? (m.stage == .cleaning ? "Making the clean transcript…" : "Writing the notes…") : m.problem ?? "")
-                    .font(.system(size: size(12))).foregroundStyle(busy ? look.soft : Color.orange)
+                    .font(.hub(size: size(12))).foregroundStyle(busy ? look.soft : Color.orange)
                 if !busy { small("Try again") { model.process(m.id) } }
             }
             .padding(.horizontal, HubLook.margin)
@@ -279,7 +279,7 @@ struct MeetingsView: View {
             if model.notes.isEmpty {
                 if !model.typed.isEmpty {
                     HubLabel("Your notes", scale: scale)
-                    Text(model.typed).font(.system(size: size(15))).textSelection(.enabled)
+                    Text(model.typed).font(.hub(size: size(15))).textSelection(.enabled)
                 }
             } else {
                 ForEach(Array(model.notes.components(separatedBy: "\n").enumerated()), id: \.0) { _, raw in markdownLine(raw) }
@@ -314,7 +314,7 @@ struct MeetingsView: View {
         for run in a.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
             a[run.range].foregroundColor = look.ink
         }
-        return Text(a).font(.system(size: size(15))).lineSpacing(HubLook.leading(size(15))).textSelection(.enabled)
+        return Text(a).font(.hub(size: size(15))).lineSpacing(HubLook.leading(size(15))).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -323,15 +323,15 @@ struct MeetingsView: View {
         return VStack(alignment: .leading, spacing: HubLook.Space.s) {
             HubLabel("To do", scale: scale).padding(.top, HubLook.Space.l)
             Text("Promises made in the call. Tick the ones that should go on Today.")
-                .font(.system(size: size(12))).foregroundStyle(look.soft)
+                .font(.hub(size: size(12))).foregroundStyle(look.soft)
             ForEach(m.todos) { t in
                 Button(action: { if !t.added { model.tick(t.id) } }) {
                     HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
                         Image(systemName: t.added ? "checkmark.circle.fill" : t.tick ? "checkmark.square.fill" : "square")
                             .foregroundStyle(t.tick || t.added ? look.accent : look.soft)
-                        Text(t.text).font(.system(size: size(14))).foregroundStyle(t.added ? look.soft : look.ink)
+                        Text(t.text).font(.hub(size: size(14))).foregroundStyle(t.added ? look.soft : look.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        if t.added { Text("on Today").font(.system(size: size(11))).foregroundStyle(look.soft) }
+                        if t.added { Text("on Today").font(.hub(size: size(11))).foregroundStyle(look.soft) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -339,7 +339,7 @@ struct MeetingsView: View {
             }
             if waiting > 0 {
                 Button(action: { model.addTicked() }) {
-                    Text("Add \(waiting) to Today").font(.system(size: size(13), weight: .semibold))
+                    Text("Add \(waiting) to Today").font(.hub(size: size(13), weight: .semibold))
                         .foregroundStyle(Color.black.opacity(0.85))
                         .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
                         .background(RoundedRectangle(cornerRadius: HubLook.pill).fill(look.accent))
@@ -353,7 +353,7 @@ struct MeetingsView: View {
     private var transcript: some View {
         VStack(alignment: .leading, spacing: HubLook.Space.m) {
             if model.transcript.isEmpty {
-                Text("No transcript yet.").font(.system(size: size(13))).foregroundStyle(look.soft)
+                Text("No transcript yet.").font(.hub(size: size(13))).foregroundStyle(look.soft)
             }
             ForEach(model.transcript) { l in line(l) }
         }
@@ -364,7 +364,7 @@ struct MeetingsView: View {
 
     private func tabWord(_ s: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(s).font(.system(size: size(13), weight: on ? .semibold : .regular)).foregroundStyle(on ? look.ink : look.soft)
+            Text(s).font(.hub(size: size(13), weight: on ? .semibold : .regular)).foregroundStyle(on ? look.ink : look.soft)
                 .fixedSize()
         }
         .buttonStyle(.plain)
@@ -372,7 +372,7 @@ struct MeetingsView: View {
 
     private func small(_ s: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(s).font(.system(size: size(12))).foregroundStyle(look.soft)
+            Text(s).font(.hub(size: size(12))).foregroundStyle(look.soft)
                 .padding(.horizontal, HubLook.Space.s).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: HubLook.Corner.small).fill(look.fill))
         }
@@ -391,7 +391,7 @@ private struct TitleField: View {
     var body: some View {
         TextField("Meeting", text: $text, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: size, weight: .semibold))
+            .font(.hub(size: size, weight: .semibold))
             .focused($focused)
             .onAppear { text = title }
             .onChange(of: title) { _, t in if !focused { text = t } }
@@ -412,11 +412,11 @@ private struct NotesEditor: View {
         ZStack(alignment: .topLeading) {
             if local.isEmpty {
                 Text("Type what matters. Point fills in the rest when you stop.")
-                    .font(.system(size: size)).foregroundStyle(look.faint).padding(.top, 1).padding(.leading, 5)
+                    .font(.hub(size: size)).foregroundStyle(look.faint).padding(.top, 1).padding(.leading, 5)
                     .allowsHitTesting(false)
             }
             TextEditor(text: $local)
-                .font(.system(size: size))
+                .font(.hub(size: size))
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
                 .onChange(of: local) { _, s in changed(s) }
