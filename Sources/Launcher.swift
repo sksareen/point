@@ -97,11 +97,21 @@ final class CommandRegistry {
     func match(_ sentence: String) -> LaunchItem? {
         refreshAppsIfStale()
         var s = sentence.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        for prefix in ["please ", "can you ", "make it ", "make this ", "put this on the ", "put it on the ", "snap to the ", "snap to ", "move to the ", "move it to the "] where s.hasPrefix(prefix) {
+        for suffix in [" please", " thanks", " for me", " now"] where s.hasSuffix(suffix) {
+            s = String(s.dropLast(suffix.count))
+        }
+        for prefix in ["please ", "can you ", "make it ", "make this ", "put this on the ", "put it on the ", "put this ", "put it ", "snap it to the ", "snap this to the ", "snap to the ", "snap to ", "snap it ", "snap this ", "snap ", "move to the ", "move it to the ", "move this to the ", "move it ", "move this "] where s.hasPrefix(prefix) {
             s = String(s.dropFirst(prefix.count))
         }
+        for suffix in [" this", " it", " side", " the window", " window"] where s.hasSuffix(suffix) && s.count > suffix.count {
+            s = String(s.dropLast(suffix.count))
+        }
         if let c = commands.first(where: { $0.title.lowercased() == s }) { return c }
-        if s == "full screen" || s == "fullscreen" || s == "make it big" { return commands.first { $0.id == "cmd:maximize" } }
+        if s == "left" { return commands.first { $0.id == "cmd:leftHalf" } }
+        if s == "right" { return commands.first { $0.id == "cmd:rightHalf" } }
+        if s == "full screen" || s == "fullscreen" || s == "make it big" || s == "maximize" || s == "maximise" || s == "max" {
+            return commands.first { $0.id == "cmd:maximize" }
+        }
         for verb in ["open ", "launch ", "start ", "switch to ", "go to "] where s.hasPrefix(verb) {
             let name = String(s.dropFirst(verb.count))
             if let a = apps.first(where: { $0.title.lowercased() == name }) { return a }

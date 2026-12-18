@@ -392,6 +392,21 @@ final class CircleSession {
             await MainActor.run { self.mark("transcript_ready") }
             let asking = await MainActor.run { self.askingPoint }
             if asking && !drew {
+                // A short sentence that names a registry command ("left half", "open Figma") runs now.
+                let ran = await MainActor.run { () -> Bool in
+                    guard let item = CommandRegistry.shared.match(transcript) else { return false }
+                    self.writeMetadata(transcript: transcript, screenshot: nil, kind: "command")
+                    self.onDone?()
+                    // Window commands act on the frontmost app: give focus back to where the key was pressed.
+                    let refocus = target.map { $0 != NSWorkspace.shared.frontmostApplication } ?? false
+                    if refocus { target?.activate() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (refocus ? 0.15 : 0)) {
+                        CommandRegistry.shared.run(item)
+                        CompanionDot.shared.say(item.title, seconds: 2)
+                    }
+                    return true
+                }
+                if ran { return }
                 await MainActor.run { self.sendToPoint(transcript, picture: nil, target: target) }
                 return
             }
