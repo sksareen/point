@@ -76,6 +76,7 @@ final class CommandRegistry {
             ("print", "Print to-do list", { ListPrint.now { CompanionDot.shared.say($0) } }),
             ("welcome", "Welcome to Point", { OnboardingController.shared.show() }),
             ("feedback", "Send feedback", { FeedbackController.shared.show() }),
+            ("spells", "Spells", { Spells.openFile() }),
         ]
         return all.map { id, title, run in
             LaunchItem(id: "point:\(id)", title: title, subtitle: "Point", kind: .command, url: nil, run: run)

@@ -18,6 +18,8 @@ enum VoiceCommands {
 
     /// Runs `text` if all of it is a command. False means it's dictation: paste it.
     static func run(_ text: String, target: NSRunningApplication?) -> Bool {
+        // "mantra …": a spell (Spells.swift). Said after the trigger word, nothing is ever pasted.
+        if Spells.run(text, target: target) { return true }
         guard enabled else { return false }
         guard let command = VoiceCommand.parse(
             text, timerRunning: Countdown.shared.running, focusActive: FocusSession.shared.active,

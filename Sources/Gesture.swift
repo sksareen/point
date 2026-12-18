@@ -395,6 +395,11 @@ final class CircleSession {
             if asking && !drew {
                 // A short sentence that names a registry command ("left half", "open Figma") runs now.
                 let ran = await MainActor.run { () -> Bool in
+                    if Spells.run(transcript, target: target) {
+                        self.writeMetadata(transcript: transcript, screenshot: nil, kind: "spell")
+                        self.onDone?()
+                        return true
+                    }
                     guard let item = CommandRegistry.shared.match(transcript) else { return false }
                     self.writeMetadata(transcript: transcript, screenshot: nil, kind: "command")
                     self.onDone?()
