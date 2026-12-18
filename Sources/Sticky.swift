@@ -76,7 +76,6 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         default: return t
         }
     }
-    private static func segment(_ t: Tab) -> Int { bases.firstIndex(of: home(t)) ?? 0 }
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
     private var topHost: NSHostingView<AnyView>!
@@ -422,64 +421,101 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     func nextTab() { switchTab() }
 
-    /// The tabs in the order they show and Shift-Tab goes (Today, Journal, …, Chat).
+    /// A tab's word in the header.
+    static func tabName(_ t: Tab) -> String {
+        switch t {
+        case .list: return "Today"
+        case .journal: return "Journal"
+        case .week: return "Week"
+        case .note: return "Notes"
+        case .meetings: return "Meetings"
+        case .projects: return "Projects"
+        case .chat: return "Chat"
+        default: return "Geeta"
+        }
+    }
+    /// Your order for the tab words, set by dragging one along the row ("tabOrder", raw values).
+    /// With none saved: Today, Chat, then the rest. A tab not in it (Meetings, when it first
+    /// shows) goes in at its usual place, after the saved tab that comes before it there.
+    private static var savedOrder: [Tab] {
+        get { (UserDefaults.standard.array(forKey: "tabOrder") as? [Int] ?? []).compactMap(Tab.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue.map(\.rawValue), forKey: "tabOrder") }
+    }
+    /// The tabs in the order they show, and Shift-Tab and ⌘1, ⌘2, … go.
     static var jumpOrder: [(tab: Tab, name: String)] {
-        bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : $0 == .meetings ? "Meetings" : $0 == .projects ? "Projects" : "Geeta") } + [(.chat, "Chat")]
+        let usual = [bases[0], .chat] + bases.dropFirst()
+        var order = savedOrder.filter { usual.contains($0) }
+        for (i, t) in usual.enumerated() where !order.contains(t) {
+            let before = usual[..<i].last { order.contains($0) }
+            order.insert(t, at: before.flatMap { order.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+        }
+        return order.map { ($0, tabName($0)) }
     }
-    /// The number keys: Today ⌘1, Chat ⌘2, then the other tabs in the order they show.
-    static var keyOrder: [(tab: Tab, name: String)] {
-        let all = jumpOrder
-        guard let chat = all.last, all.count > 2 else { return all }
-        return [all[0], chat] + all.dropFirst().dropLast()
-    }
-    /// What the tab words' tooltip says: each tab and its key, in the order they show.
+    /// What the tab words' tooltip says: each tab and its key.
     static var keyHint: String {
-        let keys = keyOrder
-        return jumpOrder.map { t in "\(t.name) \u{2318}\((keys.firstIndex { $0.tab == t.tab } ?? 0) + 1)" }.joined(separator: " \u{00B7} ")
+        jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
+            + " \u{2014} \u{21E7}\u{21E5} for the next one, drag a word to move it"
+    }
+    /// Where the word for what is in front sits in the row.
+    private var selectedTabIndex: Int {
+        let t = sheet == .chat ? Tab.chat : Self.home(base)
+        return Self.jumpOrder.firstIndex { $0.tab == t } ?? 0
     }
     func jump(to number: Int) -> Bool {
-        let order = Self.keyOrder
+        let order = Self.jumpOrder
         guard number >= 1, number <= order.count else { return false }
-        let t = order[number - 1].tab
-        if t == .chat { if sheet != .chat { go(sheet: .chat) } } else { go(to: t, sheet: nil) }
+        open(order[number - 1].tab)
         focusTab()
         return true
     }
+    /// A click on Chat opens your chats as the Chat button did; a key brings Chat back as you left it.
+    private func open(_ t: Tab, click: Bool = false) {
+        if t == .chat {
+            guard sheet != .chat else { return }
+            if click { AskController.shared.openChats(); show(.chat) } else { go(sheet: .chat) }
+        } else {
+            go(to: t, sheet: nil)
+        }
+    }
 
-    /// ⇧⇥: the next tab, round and round. A sheet goes away, as it does for a click on a tab.
-    /// Shift-Tab: Today → Week → Notes (→ Gita) → Chat → Today. Chat comes back as you left it.
+    /// ⇧⇥: the next word in the row, round and round. Chat comes back as you left it.
     private func switchTab() {
-        let at = Self.segment(base)
-        if sheet == .chat { go(to: Self.bases[0], sheet: nil); focusTab(); return }
-        if sheet == nil, at == Self.bases.count - 1 { go(sheet: .chat); focusTab(); return }
-        go(to: Self.bases[(at + 1) % Self.bases.count], sheet: nil)
+        let order = Self.jumpOrder
+        open(order[(selectedTabIndex + 1) % order.count].tab)
         focusTab()
     }
 
-    /// The tab words again, after one came or went.
+    /// The tab words again, after one came or went or moved.
     private func refreshTabs() {
         guard let tabs else { return }
         let names = Self.jumpOrder.map(\.name)
-        guard names != tabs.labels else { return }
-        let right = tabs.frame.maxX
-        tabs.labels = names
-        tabs.sizeToFit()
-        tabs.frame.origin.x = right - tabs.frame.width
-        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.segment(base)
+        if names != tabs.labels {
+            let right = tabs.frame.maxX
+            tabs.labels = names
+            tabs.sizeToFit()
+            tabs.frame.origin.x = right - tabs.frame.width
+            layoutHeader()
+        }
+        tabs.selectedSegment = selectedTabIndex
         tabs.toolTip = Self.keyHint
-            + " \u{2014} \u{21E7}\u{21E5} for the next one"
-        layoutHeader()
+    }
+
+    /// A word was dragged to a new place: keep the new order (tabs not showing keep their place).
+    private func tabsReordered(_ names: [String]) {
+        let showing = Self.jumpOrder
+        let moved = names.compactMap { n in showing.first { $0.name == n }?.tab }
+        guard moved.count == showing.count else { refreshTabs(); return }
+        Self.savedOrder = moved + Self.savedOrder.filter { !moved.contains($0) }
+        refreshTabs()
     }
 
     @objc private func tabChanged() {
+        let order = Self.jumpOrder
         let at = tabs.selectedSegment
-        // The last word is Chat: it opens your chats over the tab, as the Chat button did.
-        if at == Self.bases.count {
-            if sheet != .chat { AskController.shared.openChats(); show(.chat) } else { focusTab() }
-            return
-        }
-        go(to: Self.bases.indices.contains(at) ? Self.bases[at] : .list, sheet: nil)
-        focusTab()
+        let t = order.indices.contains(at) ? order[at].tab : .list
+        if t == .chat, sheet == .chat { focusTab(); return }
+        open(t, click: true)
+        if t != .chat { focusTab() }
     }
 
     /// Esc, Close, or a click on a tab: the sheet goes back down and the tab under it is in front.
@@ -508,7 +544,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let covered = baseViews.filter { !$0.isHidden }
         if let newBase { base = newBase }
         sheet = newSheet
-        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.segment(base)
+        tabs.selectedSegment = selectedTabIndex
         applyTab()
         if slide, isVisible, !hiding, (before == nil) != (newSheet == nil) {
             slideSheet(opening: newSheet != nil, was: before, covered: covered)
@@ -2009,14 +2045,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         statusHost.rootView = AnyView(ChatsCard(model: CodeChatsController.shared.model))
 
         let tabs = TextTabs(labels: Self.jumpOrder.map(\.name), target: self, action: #selector(tabChanged))
-        tabs.selectedSegment = Self.segment(base)
+        tabs.selectedSegment = selectedTabIndex
+        tabs.reordered = { [weak self] in self?.tabsReordered($0) }
         tabs.sizeToFit()
         tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - HubLook.margin, y: size.height - 12 - tabs.frame.height)
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
         bg.addSubview(tabs)
         self.tabs = tabs
         tabs.toolTip = Self.keyHint
-            + " \u{2014} \u{21E7}\u{21E5} for the next one"
         // Meetings shows up as a tab with the first meeting.
         NotificationCenter.default.addObserver(forName: MeetingsModel.changed, object: nil, queue: .main) { [weak self] _ in
             self?.refreshTabs()
@@ -2051,7 +2087,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         closeButton = action("Close", #selector(closeClicked))
         closeButton.toolTip = "Close this (Esc)"
         chatButton = action("Chat", #selector(chatClicked))
-        chatButton.toolTip = "Open or close your chats (\u{2318}2)"
+        chatButton.toolTip = "Open or close your chats (\u{2318}\((Self.jumpOrder.firstIndex { $0.tab == .chat } ?? 1) + 1))"
         chatButton.setButtonType(.pushOnPushOff)
         chatButton.autoresizingMask = [.maxXMargin, .minYMargin]
         chatButton.isHidden = true

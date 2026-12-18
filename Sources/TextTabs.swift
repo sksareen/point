@@ -8,6 +8,10 @@ import AppKit
 final class TextTabs: NSControl {
     /// Changes when a tab comes or goes (Meetings, after the first one).
     var labels: [String] { didSet { needsDisplay = true } }
+    /// Called with the new order after a word is dragged to another place in the row.
+    var reordered: (([String]) -> Void)?
+    /// The word being dragged, drawn under the cursor while the others make room.
+    private var dragging: (index: Int, x: CGFloat)?
     /// Space between two words.
     private var gap: CGFloat { round(font!.pointSize * 1.2) }
     private static let dot: CGFloat = 4
@@ -66,7 +70,11 @@ final class TextTabs: NSControl {
 
     override func draw(_ dirtyRect: NSRect) {
         let ink = StickyNoteController.ink
-        for (i, span) in spans().enumerated() {
+        for (i, slot) in spans().enumerated() {
+            var span = slot
+            if let dragging, dragging.index == i {
+                span = dragging.x...(dragging.x + slot.upperBound - slot.lowerBound)
+            }
             let on = i == selectedSegment
             let rest = i == hovered ? ink.withAlphaComponent(0.9) : StickyNoteController.inkFaint
             let colour = on ? ink : rest
@@ -87,10 +95,39 @@ final class TextTabs: NSControl {
         return spans().firstIndex { ($0.lowerBound - half)...($0.upperBound + half) ~= point.x }
     }
 
+    /// A click picks a tab. Press and drag a word sideways to move it: the others make room as
+    /// it passes them, and letting go keeps the new order.
     override func mouseDown(with event: NSEvent) {
-        guard let i = index(at: convert(event.locationInWindow, from: nil)) else { return }
-        selectedSegment = i
-        sendAction(action, to: target)
+        let start = convert(event.locationInWindow, from: nil)
+        guard var at = index(at: start), let window else { return }
+        let wasSelected = labels.indices.contains(selectedSegment) ? labels[selectedSegment] : nil
+        let grab = start.x - spans()[at].lowerBound
+        var moved = false
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let p = convert(e.locationInWindow, from: nil)
+            if e.type == .leftMouseUp { break }
+            if !moved, abs(p.x - start.x) < 4 { continue }
+            if !moved { moved = true; NSCursor.closedHand.push() }
+            // Where the word would go: the slot whose middle the dragged word's middle is nearest.
+            let mid = p.x - grab + widths[at] / 2
+            let to = spans().enumerated().min { abs(($0.element.lowerBound + $0.element.upperBound) / 2 - mid) < abs(($1.element.lowerBound + $1.element.upperBound) / 2 - mid) }?.offset ?? at
+            if to != at {
+                labels.insert(labels.remove(at: at), at: to)
+                at = to
+            }
+            if let wasSelected, let i = labels.firstIndex(of: wasSelected) { selectedSegment = i }
+            dragging = (at, p.x - grab)
+            needsDisplay = true
+        }
+        guard moved else {
+            selectedSegment = at
+            sendAction(action, to: target)
+            return
+        }
+        NSCursor.pop()
+        dragging = nil
+        needsDisplay = true
+        reordered?(labels)
     }
 
     override func updateTrackingAreas() {
