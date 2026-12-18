@@ -262,8 +262,10 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(statusLine.lineItem)
         menu.addItem(statusLine.versionItem)
         menu.addItem(.separator())
-        add("Open Point…", #selector(openWindow), key: "o")
-        stickyItem.action = #selector(toggleSticky)
+        // One way into Point: its window (Today, Week, Journal, Geeta, Chat). Captures, Reflect,
+        // printing and the rest are in it, in Settings, or in the launcher (Launcher.swift).
+        stickyItem.action = #selector(showSticky)
+        stickyItem.keyEquivalent = "o"
         stickyItem.target = self
         menu.addItem(stickyItem)
         meetingItem.action = #selector(toggleMeeting)
@@ -277,7 +279,8 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(timerMenuItem())
         menu.addItem(FocusMenu.shared.item())
-        dotItem.submenu = dotMenu()
+        dotItem.action = #selector(toggleDot)
+        dotItem.target = self
         dotItem.state = CompanionDot.enabled ? .on : .off
         menu.addItem(dotItem)
         NotificationCenter.default.addObserver(forName: CompanionDot.changed, object: nil, queue: .main) { [weak self] _ in
@@ -286,20 +289,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
-        add("Print to-do list", #selector(printList))
-        add("What’s going on…", #selector(openChats))
-        add("What do you see?", #selector(whatDoYouSee))
-        add("Reflect…", #selector(openReflect))
-        add("Fix misheard words…", #selector(openWords))
-        menu.addItem(.separator())
-
         add("Settings…", #selector(openSettings), key: ",")
-        let help = NSMenu()
-        add("Welcome to Point…", #selector(openWelcome), to: help)
-        add("Send feedback…", #selector(openFeedback), to: help)
-        let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
-        helpItem.submenu = help
-        menu.addItem(helpItem)
         refreshTriggerLabels()
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Point", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -309,6 +299,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     private let statusLine = StatusLineMenu()
 
     @objc func toggleSticky() { StickyNoteController.shared.toggle() }
+    @objc func showSticky() { StickyNoteController.shared.show() }
 
     // ─── Meeting notes (Meetings.swift) ──────────────────────────────────────
 
@@ -335,92 +326,8 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     @objc func openWords() { WordsController.shared.show() }
     @objc func openChats() { CodeChatsController.shared.show() }
     @objc func openReflect() { ReflectController.shared.show() }
-    private let dotItem = NSMenuItem(title: "Companion dot", action: nil, keyEquivalent: "")
+    private let dotItem = NSMenuItem(title: "Show the dot", action: nil, keyEquivalent: "")
     @objc func toggleDot() { CompanionDot.enabled.toggle() }
-
-    // ─── Dot quick switches ──────────────────────────────────────────────────
-
-    /// How the dot trails the pointer: CompanionDot.follow (low = floaty, 1 = glued).
-    private static let movements: [(String, Double)] = [("Floaty", 0.2), ("Steady", 0.5), ("Stuck to the pointer", 1.0)]
-    private static let textSizes: [(String, Double)] = [("Small", 12), ("Medium", 15), ("Large", 18), ("Extra large", 22)]
-
-    /// Ticks are read when the menu opens, so changes made in Settings show here too.
-    private final class DotMenuDelegate: NSObject, NSMenuDelegate {
-        func menuNeedsUpdate(_ menu: NSMenu) {
-            for item in menu.items {
-                switch item.identifier?.rawValue {
-                case "show": item.state = CompanionDot.enabled ? .on : .off
-                case "move":
-                    let now = CompanionDot.follow.value
-                    let nearest = PointAppDelegate.movements.min { abs($0.1 - now) < abs($1.1 - now) }?.1
-                    item.state = item.representedObject as? Double == nearest ? .on : .off
-                case "text":
-                    let now = CompanionDot.textSize.value
-                    let nearest = PointAppDelegate.textSizes.min { abs($0.1 - now) < abs($1.1 - now) }?.1
-                    item.state = item.representedObject as? Double == nearest ? .on : .off
-                case "float": item.state = Ask.floats ? .on : .off; item.isEnabled = Ask.enabled
-                case "drift": item.state = CompanionDot.drifts ? .on : .off
-                case "reach": item.state = Reachout.enabled ? .on : .off
-                case "offers": item.state = Offers.enabled ? .on : .off
-                default: break
-                }
-            }
-        }
-    }
-    private let dotMenuDelegate = DotMenuDelegate()
-
-    private func dotMenu() -> NSMenu {
-        let m = NSMenu()
-        m.autoenablesItems = false
-        m.delegate = dotMenuDelegate
-        func add(_ title: String, _ id: String, _ action: Selector) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self
-            item.identifier = NSUserInterfaceItemIdentifier(id)
-            m.addItem(item)
-            return item
-        }
-        _ = add("Show the dot", "show", #selector(toggleDot))
-        m.addItem(.separator())
-        let head = NSMenuItem(title: "Movement", action: nil, keyEquivalent: "")
-        head.isEnabled = false
-        m.addItem(head)
-        for (title, value) in Self.movements {
-            let item = add(title, "move", #selector(setMovement(_:)))
-            item.representedObject = value
-            item.indentationLevel = 1
-        }
-        _ = add("Drift and breathe on its own", "drift", #selector(toggleDrift))
-        m.addItem(.separator())
-        let sizeHead = NSMenuItem(title: "Text size", action: nil, keyEquivalent: "")
-        sizeHead.isEnabled = false
-        m.addItem(sizeHead)
-        for (title, value) in Self.textSizes {
-            let item = add(title, "text", #selector(setTextSize(_:)))
-            item.representedObject = value
-            item.indentationLevel = 1
-        }
-        m.addItem(.separator())
-        _ = add("Point’s window floats above other windows", "float", #selector(toggleAskFloat))
-        _ = add("Let Point start a conversation now and then", "reach", #selector(toggleReachOut))
-        _ = add("Let the dot suggest a to-do", "offers", #selector(toggleOffers))
-        m.addItem(.separator())
-        _ = add("Fine-tune the dot…", "tune", #selector(openSettings))
-        return m
-    }
-
-    @objc func setTextSize(_ sender: NSMenuItem) {
-        guard let v = sender.representedObject as? Double else { return }
-        CompanionDot.textSize.value = v
-        CompanionDot.shared.say("This is how my words look.", seconds: 3)
-    }
-    @objc func setMovement(_ sender: NSMenuItem) {
-        if let v = sender.representedObject as? Double { CompanionDot.follow.value = v }
-    }
-    @objc func toggleAskFloat() { Ask.floats.toggle() }
-    @objc func toggleDrift() { CompanionDot.drifts.toggle() }
-    @objc func toggleReachOut() { Reachout.enabled.toggle() }
-    @objc func toggleOffers() { Offers.enabled.toggle() }
 
     // ─── Timer ───────────────────────────────────────────────────────────────
 
@@ -504,7 +411,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     private func refreshTriggerLabels() {
         let key = TriggerKey.current
         howItem.title = "Hold \(key.symbol): talk → dictate · \(MarkStyle.current == .loop ? "draw" : "drag") → + screenshot"
-        stickyItem.title = "Point window  (double-tap \(key.symbol) · ⌃⇧N)"
+        stickyItem.title = "Open Point  (double-tap \(key.symbol))"
     }
 
     // Global key monitoring needs Accessibility. Prompt once, then poll until granted.

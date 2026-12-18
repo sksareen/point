@@ -63,6 +63,23 @@ final class CommandRegistry {
     lazy var commands: [LaunchItem] = SnapLayout.allCases.map { layout in
         LaunchItem(id: "cmd:\(layout.rawValue)", title: layout.title, subtitle: "Window",
                    kind: .command, url: nil, run: { WindowSnap.shared.perform(layout) })
+    } + pointCommands
+
+    /// Point's own things that used to sit in the menu bar menu.
+    private var pointCommands: [LaunchItem] {
+        let all: [(String, String, () -> Void)] = [
+            ("captures", "Captures", { PointWindowController.shared.show(.captures) }),
+            ("chats", "What’s going on", { CodeChatsController.shared.show() }),
+            ("seen", "What do you see?", { StayLog.tell() }),
+            ("reflect", "Reflect", { ReflectController.shared.show() }),
+            ("words", "Fix misheard words", { WordsController.shared.show() }),
+            ("print", "Print to-do list", { ListPrint.now { CompanionDot.shared.say($0) } }),
+            ("welcome", "Welcome to Point", { OnboardingController.shared.show() }),
+            ("feedback", "Send feedback", { FeedbackController.shared.show() }),
+        ]
+        return all.map { id, title, run in
+            LaunchItem(id: "point:\(id)", title: title, subtitle: "Point", kind: .command, url: nil, run: run)
+        }
     }
 
     // Search

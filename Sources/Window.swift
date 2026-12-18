@@ -1033,6 +1033,8 @@ struct CompanionDotSettingsSection: View {
     @State private var glow = CompanionDot.glow.value
     @State private var textSize = CompanionDot.textSize.value
     @State private var drifts = CompanionDot.drifts
+    @State private var reaches = Reachout.enabled
+    @State private var offers = Offers.enabled
 
     private func load() {
         clock = CompanionDot.clock.value; distance = CompanionDot.distance.value; size = CompanionDot.size.value
@@ -1065,6 +1067,11 @@ struct CompanionDotSettingsSection: View {
             ColorPicker("Color", selection: $color, supportsOpacity: false)
                 .onChange(of: color) { _, new in CompanionDot.color = NSColor(new) }
                 .disabled(!on)
+            // These two were in the menu bar's dot submenu.
+            Toggle("Let Point start a conversation now and then", isOn: $reaches)
+                .onChange(of: reaches) { _, new in Reachout.enabled = new }
+            Toggle("Let the dot suggest a to-do", isOn: $offers)
+                .onChange(of: offers) { _, new in Offers.enabled = new }
             DisclosureGroup("Fine-tune", isExpanded: $open) {
                 Toggle("Drift and breathe on its own", isOn: $drifts)
                     .onChange(of: drifts) { _, on in CompanionDot.drifts = on }
