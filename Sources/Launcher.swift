@@ -193,7 +193,8 @@ final class FileSearch: NSObject {
         for i in 0..<min(q.resultCount, 40) {
             guard let r = q.result(at: i) as? NSMetadataItem,
                   let path = r.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
-            if path.contains("/Library/") || path.contains("/.") || path.contains("/node_modules/") { continue }
+            if path.contains("/Library/") || path.contains("/.") || path.contains("/node_modules/")
+                || path.contains("/site-packages/") || path.contains("/__pycache__/") { continue }
             let url = URL(fileURLWithPath: path)
             let parent = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
             items.append(LaunchItem(id: "file:\(path)", title: url.lastPathComponent, subtitle: parent,
@@ -212,6 +213,8 @@ final class LauncherModel: ObservableObject {
     @Published var query = "" { didSet { update() } }
     @Published var results: [LaunchItem] = []
     @Published var selected = 0
+    /// Bumped on every show so the field takes focus again (onAppear only fires the first time).
+    @Published var focusToken = 0
     private var fileResults: [LaunchItem] = []
     private let files = FileSearch()
     var close: () -> Void = {}
@@ -222,7 +225,7 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func reset() { query = ""; fileResults = []; compose() }
+    func reset() { query = ""; fileResults = []; compose(); focusToken += 1 }
 
     private func update() {
         fileResults = []
@@ -248,8 +251,8 @@ final class LauncherModel: ObservableObject {
         guard results.indices.contains(selected) else { return }
         let item = results[selected]
         close()
-        // Let the panel go away first so window commands act on the app you were in.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        // Let the panel go away and the app you were in come back first, so window commands act on it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             if reveal, let url = item.url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             else { CommandRegistry.shared.run(item) }
         }
@@ -267,6 +270,7 @@ struct LauncherView: View {
         }
         .frame(width: 640, height: LauncherView.height, alignment: .top)
         .onAppear { focused = true }
+        .onChange(of: model.focusToken) { _ in DispatchQueue.main.async { focused = true } }
     }
 
     static let height: CGFloat = 440
@@ -359,7 +363,7 @@ final class Launcher: NSObject, NSWindowDelegate {
                 ?? menu.items.firstIndex { $0.title.hasPrefix("Settings") } ?? menu.numberOfItems
             menu.insertItem(menuItem, at: at)
         }
-        model.close = { [weak self] in self?.hide() }
+        model.close = { [weak self] in self?.hide(returnFocus: true) }
         apply()
     }
 
@@ -389,7 +393,7 @@ final class Launcher: NSObject, NSWindowDelegate {
 
     @objc func toggleEnabled() { Launcher.enabled.toggle() }
 
-    func toggle() { (panel?.isVisible ?? false) ? hide() : show() }
+    func toggle() { (panel?.isVisible ?? false) ? hide(returnFocus: true) : show() }
 
     func show() {
         let started = Date()
@@ -408,6 +412,8 @@ final class Launcher: NSObject, NSWindowDelegate {
             p.contentView = NSHostingView(rootView: LauncherView(model: model))
             panel = p
         }
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
         model.reset()
         guard let p = panel else { return }
         // Upper third of the screen with the mouse, like Spotlight.
@@ -415,11 +421,23 @@ final class Launcher: NSObject, NSWindowDelegate {
         if let f = screen?.visibleFrame {
             p.setFrameTopLeftPoint(NSPoint(x: f.midX - 320, y: f.maxY - f.height * 0.22))
         }
+        // Take keyboard focus for real; a non-activating panel alone left typing in the app behind.
+        NSApp.activate(ignoringOtherApps: true)
         p.makeKeyAndOrderFront(nil)
         NSLog("Point: launcher shown in %.0f ms", Date().timeIntervalSince(started) * 1000)
     }
 
-    func hide() { panel?.orderOut(nil) }
+    private var previousApp: NSRunningApplication?
+
+    /// Esc and running an item give focus back to the app you were in; clicking elsewhere doesn't need to.
+    func hide(returnFocus: Bool = false) {
+        guard panel?.isVisible == true else { return }
+        // Hand focus back before the panel goes, or macOS gives it to whatever window is underneath.
+        if returnFocus, let prev = previousApp, !prev.isTerminated {
+            if #available(macOS 14.0, *) { prev.activate(from: .current, options: []) } else { prev.activate() }
+        }
+        panel?.orderOut(nil)
+    }
 
     func windowDidResignKey(_ notification: Notification) { hide() }
 }
