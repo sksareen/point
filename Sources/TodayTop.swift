@@ -51,7 +51,7 @@ struct TodayTop: View {
             ForEach(data.missions) { mission in
                 let selected = data.filter.map { $0.caseInsensitiveCompare(mission.name) == .orderedSame } ?? false
                 Button { HubActions.filter(mission.name) } label: { card(mission, size, selected: selected) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.hub)
                     .help(selected ? "Show the whole list again" : "Show only the to-dos under \(mission.name)")
             }
         }
@@ -83,11 +83,11 @@ struct TodayTop: View {
         }
         .padding(.horizontal, size.pad).padding(.vertical, 5 + 3 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(selected ? look.ink.opacity(0.2) : look.fill, in: RoundedRectangle(cornerRadius: 10))
+        .background(selected ? look.ink.opacity(0.2) : look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
         .overlay {
-            if selected { RoundedRectangle(cornerRadius: 10).strokeBorder(color, lineWidth: 1.5) }
+            if selected { RoundedRectangle(cornerRadius: HubLook.radius).strokeBorder(color, lineWidth: 1.5) }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(RoundedRectangle(cornerRadius: HubLook.radius))
     }
 
     /// The height of one line of text at this size, about what the font takes on its own.
@@ -97,7 +97,7 @@ struct TodayTop: View {
     /// it serves no mission either.
     private var elsewhere: some View {
         Text("\(Missions.maintenance) \(HubData.clock(data.maintenanceToday)) \u{00B7} \(Missions.misc) \(HubData.clock(data.otherToday))")
-            .font(.system(size: 11 * scale)).monospacedDigit().foregroundStyle(look.soft)
+            .font(.system(size: HubLook.Size.label * scale)).monospacedDigit().foregroundStyle(look.soft)
             .lineLimit(1).minimumScaleFactor(0.7)
             .padding(.top, 7)
     }
@@ -105,26 +105,73 @@ struct TodayTop: View {
     // ─── The Now card ────────────────────────────────────────────────────────
 
     @ViewBuilder private var nowCard: some View {
-        if let now = data.now {
-            label("Now")
-            if now.focusing { focusCard(now) } else { timerCard(now) }
-        } else if let next = data.next {
-            label("Next up")
-            nextCard(next)
+        Group {
+            if let now = data.now {
+                if now.focusing { focusCard(now) } else { timerCard(now) }
+            } else if let next = data.next {
+                nextCard(next)
+            }
+        }
+        .padding(.top, showsStrip ? 14 : 0)
+        if let stale = data.stale, data.now == nil { staleRow(stale) }
+    }
+
+    /// "4 days" once a to-do has sat a while; nothing before that.
+    private func sat(_ days: Int) -> String? { days >= Coach.staleDays ? "\(days) days" : nil }
+
+    /// The coach's first move, under a task: the thing small enough to start.
+    private func firstMove(_ text: String) -> some View {
+        Text("\(Text("First move:").fontWeight(.semibold)) \(text)")
+            .font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.softOnFill)
+            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The to-do that has sat longest, under the card: said plainly, with a way to shrink it or let it go.
+    private func staleRow(_ stale: HubData.Stale) -> some View {
+        VStack(alignment: .leading, spacing: 3 * scale) {
+            Text("Sitting \(stale.days) days".uppercased()).kerning(1.0)
+                .font(.system(size: HubLook.Size.label * scale, weight: .bold)).foregroundStyle(look.head)
+            Text(stale.task).font(.system(size: HubLook.Size.body * scale, weight: .semibold))
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            if let first = stale.first { firstMove(first) }
+            HStack(spacing: 8) {
+                if stale.steps >= 2 {
+                    Button("Break down") { HubActions.breakDown(stale.task) }
+                        .help("Add its steps to today's list")
+                }
+                Button("Drop") { HubActions.drop(stale.task) }.help("Cross it off without doing it")
+            }
+            .buttonStyle(pill)
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 9 * (1 + scale) / 2).padding(.top, 12)
+        .help(stale.note ?? "")
+    }
+
+    /// NOW or NEXT UP at the card's top left, the mission (ring and name, soft) at its top right.
+    private func header(_ text: String, _ mission: String?, _ index: Int?) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(text.uppercased()).kerning(1.0)
+                .font(.system(size: HubLook.Size.label * scale, weight: .bold)).foregroundStyle(look.head)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if let mission {
+                HStack(spacing: 4 + 2 * scale) {
+                    MissionRing(color: HubData.color(index) ?? look.faint, size: 10 * scale)
+                    Text(mission).lineLimit(1)
+                        .font(.system(size: HubLook.Size.button * scale)).foregroundStyle(look.softOnFill)
+                }
+            }
         }
     }
 
-    private func label(_ text: String) -> some View {
-        Text(text.uppercased()).kerning(1.0)
-            .font(.system(size: 11.5 * scale, weight: .bold)).foregroundStyle(look.head)
-            .padding(.top, showsStrip ? 14 : 0).padding(.bottom, 6)
-    }
-
-    /// A focus session: the task, its mission and the time left, and what to do with it.
+    /// A focus session: the task, the time left, and what to do with it.
     private func focusCard(_ now: HubData.Now) -> some View {
         filled {
+            header("Now", now.mission, now.missionIndex)
             task(now.task.isEmpty ? "Focus session" : now.task)
-            missionLine(now.mission, now.missionIndex, ends: now.ends)
+            if let ends = now.ends { TimeLeft(ends: ends).font(timeFont) }
             HStack(spacing: 8) {
                 // The one solid button: finishing is what the session is for.
                 Button("Done") { HubActions.done() }.buttonStyle(strongPill).help("Finish the session and tick the to-do")
@@ -138,43 +185,46 @@ struct TodayTop: View {
         }
     }
 
-    /// A timer or stopwatch with no focus session behind it: one line and a way to stop it.
+    /// A timer or stopwatch with no focus session behind it: its name, the time, and a way to stop it.
     private func timerCard(_ now: HubData.Now) -> some View {
         filled {
-            HStack(spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(now.task.isEmpty ? (now.ends == nil ? "Stopwatch" : "Timer") : now.task).lineLimit(1)
-                        .font(.system(size: 17 * scale, weight: .semibold))
-                    Group {
-                        if let ends = now.ends {
-                            TimeLeft(ends: ends, lead: " \u{00B7} ")
-                        } else if let began = now.began {
-                            TimeSince(began: began, lead: " \u{00B7} ")
-                        }
-                    }
-                    .font(timeFont).layoutPriority(1)
+            header("Now", now.mission, now.missionIndex)
+            task(now.task.isEmpty ? (now.ends == nil ? "Stopwatch" : "Timer") : now.task)
+            Group {
+                if let ends = now.ends {
+                    TimeLeft(ends: ends)
+                } else if let began = now.began {
+                    TimeSince(began: began)
                 }
-                Spacer(minLength: 0)
-                // Stopping is all this card does, so it is the solid one.
-                Button("Stop") { HubActions.stop() }.buttonStyle(strongPill).help("Stop the timer")
             }
+            .font(timeFont)
+            // Stopping is all this card does, so it is the solid one.
+            Button("Stop") { HubActions.stop() }.buttonStyle(strongPill).help("Stop the timer")
+                .padding(.top, 3)
         }
     }
 
     /// Nothing is running: the to-do to start, one click away.
     private func nextCard(_ next: HubData.Next) -> some View {
         filled {
+            header(["Next up", sat(next.days)].compactMap { $0 }.joined(separator: " \u{00B7} "), next.mission, next.missionIndex)
             task(next.task)
-            missionLine(next.mission, next.missionIndex, ends: nil)
-            Button { HubActions.start(next.task) } label: {
-                HStack(spacing: 4 + scale) {
-                    Image(systemName: "play.fill").font(.system(size: 8.5 * scale))
-                    Text("Start 25 min")
+            if let first = next.first { firstMove(first) }
+            HStack(spacing: 8) {
+                Button { HubActions.start(next.task) } label: {
+                    HStack(spacing: 4 + scale) {
+                        Image(systemName: "play.fill").font(.system(size: 8.5 * scale))
+                        Text("Start 25 min")
+                    }
+                }
+                // The one solid button here: starting is what this card is for.
+                .buttonStyle(strongPill)
+                .help("Start a 25 minute focus session on this")
+                if next.steps >= 2 {
+                    Button("Break down") { HubActions.breakDown(next.task) }.buttonStyle(pill)
+                        .help("Add its steps to today's list, so the first one comes up next")
                 }
             }
-            // The one solid button here: starting is what this card is for.
-            .buttonStyle(strongPill)
-            .help("Start a 25 minute focus session on this")
             .padding(.top, 3)
         }
     }
@@ -185,43 +235,20 @@ struct TodayTop: View {
         PillStyle(scale: scale, ink: Color(nsColor: StickyNoteController.onLight ? .white : NSColor(white: 0.1, alpha: 1)),
                   fill: look.ink, strong: true)
     }
-    /// The time left or gone: in full ink, a size under the task, so it reads at a glance.
-    private var timeFont: Font { .system(size: 15 * scale, weight: .medium).monospacedDigit() }
+    /// The time left or gone: its own line, the biggest type in the window, so it reads at a glance.
+    private var timeFont: Font { .system(size: HubLook.Size.display * scale, weight: .bold).monospacedDigit() }
 
     private func filled<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         // Padded like a mission card (three across), so the text in both starts on one line.
         VStack(alignment: .leading, spacing: 4 * scale) { content() }
             .padding(.horizontal, 9 * (1 + scale) / 2).padding(.vertical, 6 + 3.5 * scale)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(look.fill, in: RoundedRectangle(cornerRadius: 10))
+            .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
     }
 
     private func task(_ text: String) -> some View {
-        Text(text).font(.system(size: 17 * scale, weight: .semibold))
+        Text(text).font(.system(size: HubLook.Size.title * scale, weight: .bold))
             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// "Marathon · 19 min left" behind the mission's ring, the mission soft and the time in full
-    /// ink. Just the time when there is no mission, just the mission when nothing is counting
-    /// down, and no line at all with neither.
-    @ViewBuilder private func missionLine(_ mission: String?, _ index: Int?, ends: Date?) -> some View {
-        if mission != nil || ends != nil {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                if let mission {
-                    let small = 13 * scale
-                    MissionRing(color: HubData.color(index) ?? look.faint, size: 11 * scale)
-                        // Centred on the mission's letters, not sat on their baseline.
-                        .alignmentGuide(.firstTextBaseline) { $0.height / 2 + small * 0.35 }
-                        .padding(.trailing, 4 + 2 * scale)
-                    Text(mission + (ends == nil ? "" : " \u{00B7} ")).lineLimit(1)
-                        .font(.system(size: small)).foregroundStyle(look.softOnFill)
-                }
-                if let ends {
-                    // A long mission name gives way, the time never does.
-                    TimeLeft(ends: ends).font(timeFont).foregroundStyle(look.ink).layoutPriority(1)
-                }
-            }
-        }
     }
 }
 
@@ -308,8 +335,8 @@ private struct PillStyle: ButtonStyle {
             .font(.system(size: (strong ? 12 : 11) * scale, weight: strong ? .semibold : .medium))
             .foregroundStyle(ink).lineLimit(1)
             .padding(.horizontal, (strong ? 7 : 5) + 4 * scale).padding(.vertical, (strong ? 2 : 1) + 2 * scale)
-            .background(fill, in: Capsule())
+            .background(fill, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
             .opacity(configuration.isPressed ? 0.6 : 1)
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
     }
 }

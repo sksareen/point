@@ -35,6 +35,18 @@ struct HubData: Equatable {
         var task: String
         var mission: String?
         var missionIndex: Int?
+        var days = 0              // how long it has been open on the list (Coach.swift)
+        var first: String?        // the coach's smallest first move, once it has one
+        var steps = 0             // how many steps the coach broke it into: Break down shows from 2
+    }
+
+    /// The open to-do that has sat longest, when it has sat Coach.staleDays or more and isn't Next.
+    struct Stale: Equatable {
+        var task: String
+        var days: Int
+        var first: String?
+        var note: String?
+        var steps = 0
     }
 
     /// Something that was in front and has no label yet, by Claude or by hand.
@@ -59,6 +71,7 @@ struct HubData: Equatable {
     var maintenanceWeek = 0, otherWeek = 0, totalWeek = 0        // since Monday
     var now: Now?
     var next: Next?
+    var stale: Stale?
     var waiting = 0               // Claude Code chats waiting for you
     var working = 0               // and still working
     var ships = 0, claims = 0, asks = 0   // this week's reps, Monday to now
@@ -124,6 +137,10 @@ enum HubActions {
         Countdown.shared.cancel()
         HubModel.shared.refresh()
     }
+    /// Add the coach's steps for this to-do to today's list.
+    static func breakDown(_ task: String) { Coach.breakDown(task) }
+    /// Cross this to-do off without doing it.
+    static func drop(_ task: String) { Coach.drop(task) }
     /// Open the list of Claude Code chats.
     static func openChats() { StickyNoteController.shared.show(.status) }
     /// From now on this thing's time counts under `label` (a mission, Maintenance or Misc).
@@ -175,6 +192,7 @@ final class HubModel: ObservableObject {
                 on(Missions.changed, [.list, .time]),   // a to-do's label also says where its focus time goes
                 on(MissionTime.changed, .time),
                 on(Reps.changed, .list),
+                on(Coach.changed, .list),
                 // The timer says so every second. Only a start, a stop or a new end is news.
                 nc.addObserver(forName: Countdown.changed, object: nil, queue: .main) { [weak self] _ in
                     guard let self, Front.read() != self.front else { return }
@@ -405,6 +423,7 @@ final class HubModel: ObservableObject {
             let filter = d.missionsOn ? front.filter.flatMap { f in d.labels.first { $0 == f } } : nil
             if parts.contains(.list) || filter != d.filter {
                 d.next = Self.next(in: list, missions: missions, names: d.labels, today: heading, filter: filter)
+                Self.coach(&d, list: list, now: now)
             }
             d.filter = filter
             if front.running {
@@ -442,6 +461,30 @@ final class HubModel: ObservableObject {
             let label = missions.isEmpty ? nil : Missions.label(for: item.text, names: names)
             return HubData.Next(task: item.text, mission: label,
                                 missionIndex: label.flatMap { l in missions.firstIndex { $0.name == l } })
+        }
+
+        /// The coach's part: Next's age and first move, and the longest-sitting other to-do.
+        /// Asks for advice on the open to-dos that have none (Next and the oldest first).
+        private static func coach(_ d: inout HubData, list: String, now: Date) {
+            let open = Missions.items(in: list).filter(\.open)
+            let ages = Coach.ages(of: open, now: now)
+            let age = { (t: String) in ages[Missions.key(t)] ?? 0 }
+            if let task = d.next?.task {
+                let a = Coach.advice(for: task)
+                d.next?.days = age(task)
+                d.next?.first = a?.first
+                d.next?.steps = a?.steps.count ?? 0
+            }
+            let nextKey = d.next.map { Missions.key($0.task) }
+            let oldest = open.filter { Missions.key($0.text) != nextKey && age($0.text) >= Coach.staleDays }
+                .max { age($0.text) < age($1.text) }
+            d.stale = oldest.map { item in
+                let a = Coach.advice(for: item.text)
+                return HubData.Stale(task: item.text, days: age(item.text), first: a?.first, note: a?.note, steps: a?.steps.count ?? 0)
+            }
+            var want = [d.next?.task, d.stale?.task].compactMap { $0 }
+            want += open.sorted { age($0.text) > age($1.text) }.map(\.text)
+            DispatchQueue.main.async { Coach.catchUp(want) }
         }
 
         /// The saved lessons, newest first, each once, at most 20.
@@ -501,7 +544,10 @@ extension HubData {
         d.maintenanceWeek = 5 * 3600 + 2400; d.otherWeek = 9 * 3600 + 300; d.totalWeek = 32 * 3600 + 900
         d.now = Now(task: "Book the physio appointment before the long run", mission: "Marathon", missionIndex: 0,
                     ends: Date().addingTimeInterval(18 * 60 + 42), focusing: true)
-        d.next = Next(task: "Sign up for the spring half", mission: "Marathon", missionIndex: 0)
+        d.next = Next(task: "Sign up for the spring half", mission: "Marathon", missionIndex: 0, days: 4,
+                      first: "Open the race site and check the sign-up date", steps: 3)
+        d.stale = Stale(task: "Talk to an employment attorney", days: 6,
+                        first: "Search for two employment lawyers near you", note: "The real step is deciding what to ask.", steps: 3)
         d.waiting = 2; d.working = 1
         d.ships = 1; d.claims = 0; d.asks = 1
         d.lessons = [Lesson(day: "2026-03-05", text: "Posted late in the day and got fewer replies."),
