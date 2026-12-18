@@ -56,8 +56,28 @@ enum Gita {
         let n = UserDefaults.standard.integer(forKey: verseKey)
         return n > 0 ? n : nil
     }
+
+    /// Their place in the chapter: the verse at the top of the page when they last scrolled,
+    /// on the Mac or on the phone. Both are reading the Mac's copy, so whichever opens next
+    /// starts where the other left off.
+    static let placeKey = "gitaPlace"
+    static var placeNow: Int { max(UserDefaults.standard.integer(forKey: placeKey), 1) }
+    static func setPlace(_ verse: Int) {
+        if verse != UserDefaults.standard.integer(forKey: placeKey) { UserDefaults.standard.set(verse, forKey: placeKey) }
+    }
+
+    /// Opens another chapter at its first verse, with nothing picked. Same chapter: no change.
+    static func open(chapter n: Int) {
+        guard (1...18).contains(n), n != chapterNow else { return }
+        UserDefaults.standard.set(n, forKey: chapterKey)
+        UserDefaults.standard.set(0, forKey: verseKey)
+        UserDefaults.standard.set(1, forKey: placeKey)
+    }
     /// Whether the tab is in front, for Ask: set on the main thread, read by the prompt.
     static var inView = false
+    /// A question just came from the phone's Geeta tab: for a short while the prompt reads as
+    /// if the tab were in front, so the answer is about the chapter and verse open there.
+    static var phoneAskUntil = Date.distantPast
 
     // ─── Notes ─────────────────────────────────────────────────────────────────
     // gita.md: a "Teacher: …" line, then a "## 6.5" heading per verse with the note under it.
@@ -209,7 +229,7 @@ enum Gita {
     /// While the Geeta tab is in front: the chapter they are reading, the verse they picked and
     /// their notes, so a question typed there is about this. Empty otherwise.
     static func promptSection() -> String {
-        guard inView, let ch = chapter(chapterNow) else { return "" }
+        guard inView || Date() < phoneAskUntil, let ch = chapter(chapterNow) else { return "" }
         let teacher = teacher
         var p = "\nThey are studying the Bhagavad Gita in Point's Geeta tab, chapter \(ch.n), \(ch.name) (\(ch.english)). "
             + "A question typed there is about this chapter unless it says otherwise. "
@@ -238,16 +258,42 @@ struct GitaView: View {
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
     @AppStorage(Gita.chapterKey) private var chapterN = 1
     @AppStorage(Gita.verseKey) private var picked = 0
-    @ObservedObject private var look = HubLook.shared
+    @AppStorage(Gita.placeKey) private var place = 1
+    /// The verse at the top of the scroll view, as the user scrolls.
+    @State private var top: Int?
+    /// While the view is still scrolling to the saved place: the first layout reports verse 1
+    /// at the top, which isn't the reader's place.
+    @State private var restoring = true
+    @AppStorage(GitaLook.themeKey) private var themeRaw = GitaTheme.paper.rawValue
+    @AppStorage(GitaLook.faceKey) private var faceRaw = GitaFace.newYork.rawValue
+    @AppStorage(GitaLook.sizeKey) private var size = 1.0
+    @AppStorage(GitaLook.spacingKey) private var spacingRaw = GitaSpacing.normal.rawValue
+    @AppStorage(GitaLook.widthKey) private var widthRaw = GitaWidth.medium.rawValue
+    @State private var lookOpen = false
     @State private var notes: [String: String] = Gita.notes()
     @State private var commentary: [String: String] = Gita.readCommentary()
     @State private var writing: Set<String> = []
     @State private var failed: Set<String> = []
     @State private var editing: Int?
     @State private var draft = ""
+    /// When a verse last opened or closed: a click on its text reaches both the text's own
+    /// tap and the row's, and must count once.
+    @State private var lastToggle = Date.distantPast
     @FocusState private var noteFocused: Bool
 
     private var chapter: Gita.Chapter? { Gita.chapter(chapterN) }
+    private var theme: GitaTheme { GitaTheme(rawValue: themeRaw) ?? .paper }
+    private var face: GitaFace { GitaFace(rawValue: faceRaw) ?? .newYork }
+    private var width: GitaWidth { GitaWidth(rawValue: widthRaw) ?? .medium }
+    /// Point's text size times the Geeta's own.
+    private var k: CGFloat { CGFloat(scale * size) }
+    private func serif(_ points: CGFloat, _ weight: Font.Weight = .regular) -> Font { face.font(points * k, weight) }
+    /// Space between lines of reading text.
+    private var lineGap: CGFloat { 17 * k * (GitaSpacing(rawValue: spacingRaw) ?? .normal).lines }
+    /// Keeps a line to a comfortable length, centred in the tab.
+    private func column<V: View>(_ v: V) -> some View {
+        v.frame(maxWidth: width.column * k, alignment: .leading).frame(maxWidth: .infinity)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -255,37 +301,56 @@ struct GitaView: View {
                 header(chapter)
                 ScrollViewReader { reader in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 4) {
+                        LazyVStack(alignment: .leading, spacing: 10 * k) {
                             ForEach(chapter.verses, id: \.n) { verse in
                                 row(chapter, verse).id(verse.n)
                             }
-                            Text(Gita.translation)
-                                .font(.system(size: 10.5 * scale)).foregroundStyle(look.faint)
-                                .padding(.horizontal, HubLook.margin).padding(.vertical, 14)
+                            column(Text(Gita.translation)
+                                .font(serif(12)).italic().foregroundStyle(theme.faint)
+                                .padding(.horizontal, width.margin).padding(.vertical, 14))
                         }
+                        .scrollTargetLayout()
                         .padding(.bottom, 8)
+                    }
+                    .scrollPosition(id: $top, anchor: .top)
+                    .onChange(of: top) { _, n in
+                        if let n, !restoring { Gita.setPlace(n) }
                     }
                     .onAppear {
                         // After the first layout: a lazy stack can't scroll to a row it hasn't placed yet.
-                        guard picked > 0 else { return }
-                        let to = picked
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { reader.scrollTo(to, anchor: .top) }
+                        // Where they were, else (a place saved before places were) the verse they picked.
+                        restoring = true
+                        let to = place > 1 ? place : max(picked, 1)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            reader.scrollTo(to, anchor: .top)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { restoring = false }
+                        }
                     }
                     .onChange(of: chapterN) { _, _ in
                         picked = 0
                         editing = nil
+                        place = 1
                         reader.scrollTo(chapter.verses.first?.n ?? 1, anchor: .top)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                        // Read on the phone meanwhile: open where they got to there.
+                        guard !restoring, editing == nil, place != (top ?? 1) else { return }
+                        restoring = true
+                        reader.scrollTo(place, anchor: .top)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { restoring = false }
                     }
                 }
             } else {
                 Text("The Geeta's text is missing from this copy of Point.")
-                    .font(.system(size: 13 * scale)).foregroundStyle(look.soft)
+                    .font(serif(17)).foregroundStyle(theme.soft)
                     .padding(.horizontal, HubLook.margin)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .fontDesign(HubLook.shared.design)
-        .foregroundStyle(look.ink)
+        .foregroundStyle(theme.ink)
+        .background(theme.page)
+        .tint(theme.accent)
+        .animation(.easeInOut(duration: 0.25), value: themeRaw)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             notes = Gita.notes()   // the file may have been edited elsewhere
         }
@@ -294,27 +359,39 @@ struct GitaView: View {
     // ─── Chapter header: ‹ 6 › and its name ──────────────────────────────────────
 
     private func header(_ ch: Gita.Chapter) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            step("chevron.left", to: ch.n - 1)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("CHAPTER \(ch.n)").kerning(1.0)
-                    .font(.system(size: 11.5 * scale, weight: .bold)).foregroundStyle(look.head)
-                Text(ch.english).font(.system(size: 16 * scale, weight: .semibold)).lineLimit(2)
-                Text("\(ch.name) · \(ch.sanskrit)").font(.system(size: 11.5 * scale)).foregroundStyle(look.soft).lineLimit(1)
+        VStack(spacing: 3 * k) {
+            HStack(alignment: .center, spacing: 8) {
+                step("chevron.left", to: ch.n - 1)
+                Spacer(minLength: 0)
+                Text("Chapter \(ch.n)").font(serif(13).lowercaseSmallCaps()).kerning(1.6).foregroundStyle(theme.accent)
+                Spacer(minLength: 0)
+                Button { lookOpen.toggle() } label: {
+                    Text("Aa").font(face.font(13 * k, .medium))
+                        .frame(width: 30 * k, height: 26 * k)
+                        .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                }
+                .buttonStyle(.hubCapsule)
+                .help("Text and page (⌘I for Night)")
+                .popover(isPresented: $lookOpen, arrowEdge: .bottom) {
+                    GitaLookMenu().presentationBackground(theme.page)
+                }
+                step("chevron.right", to: ch.n + 1)
             }
-            Spacer(minLength: 0)
-            step("chevron.right", to: ch.n + 1)
+            Text(ch.english).font(serif(22, .semibold)).multilineTextAlignment(.center).lineLimit(2)
+            Text("\(ch.name) · \(ch.sanskrit)").font(serif(13)).italic().foregroundStyle(theme.soft).lineLimit(1)
+            Rectangle().fill(theme.rule).frame(width: 36, height: 1).padding(.top, 6 * k)
         }
-        .padding(.horizontal, HubLook.margin).padding(.top, 2).padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, HubLook.margin).padding(.top, 6).padding(.bottom, 8)
     }
 
     private func step(_ symbol: String, to n: Int) -> some View {
         Button { chapterN = n } label: {
-            Image(systemName: symbol).font(.system(size: 13 * scale, weight: .semibold))
-                .frame(width: 26 * scale, height: 26 * scale)
-                .background(look.fill, in: Circle())
+            Image(systemName: symbol).font(.system(size: 13 * k, weight: .semibold))
+                .frame(width: 26 * k, height: 26 * k)
+                .background(theme.tint, in: Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hubCircle)
         .disabled(Gita.chapter(n) == nil)
         .opacity(Gita.chapter(n) == nil ? 0.3 : 1)
         .help(n < chapterN ? "Previous chapter" : "Next chapter")
@@ -325,16 +402,16 @@ struct GitaView: View {
     private func row(_ ch: Gita.Chapter, _ v: Gita.Verse) -> some View {
         let key = "\(ch.n).\(v.n)"
         let isPicked = picked == v.n
-        return VStack(alignment: .leading, spacing: 5) {
+        return column(VStack(alignment: .leading, spacing: 8 * k) {
             HStack(alignment: .firstTextBaseline) {
-                Text(key).font(.system(size: 11 * scale, weight: .bold)).monospacedDigit().foregroundStyle(look.head)
+                Text(key).font(serif(12.5, .semibold)).monospacedDigit().kerning(0.4).foregroundStyle(theme.accent)
                 Spacer(minLength: 0)
                 if isPicked, let url = URL(string: "https://www.holy-bhagavad-gita.org/chapter/\(ch.n)/verse/\(v.n)") {
                     // Another translation and a commentary, on the web.
                     Link("Online ↗", destination: url)
-                        .font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(look.head)
+                        .font(.system(size: 11.5 * k, weight: .semibold)).foregroundStyle(theme.accent)
                         .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background(look.fill, in: Capsule())
+                        .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
                 if isPicked, editing != v.n {
                     Button(notes[key] == nil ? "Add note" : "Edit note") {
@@ -343,41 +420,66 @@ struct GitaView: View {
                         noteFocused = true
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(look.head)
+                    .font(.system(size: 11.5 * k, weight: .semibold)).foregroundStyle(theme.accent)
                     .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(look.fill, in: Capsule())
+                    .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                }
+                if isPicked {
+                    Button { close() } label: {
+                        Image(systemName: "chevron.up").font(.system(size: 10.5 * k, weight: .bold))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                    .help("Close this verse (Esc)")
+                    // Esc closes the open verse; with none open it does what it does anywhere.
+                    .keyboardShortcut(editing == nil ? .cancelAction : nil)
                 }
             }
-            Text(v.sa).font(.system(size: 15 * scale)).fixedSize(horizontal: false, vertical: true)
-            Text(v.tr).font(.system(size: 12 * scale)).italic().foregroundStyle(look.soft)
+            Group {
+            Text(v.sa).font(serif(17.5)).lineSpacing(lineGap * 0.8).fixedSize(horizontal: false, vertical: true)
+            Text(v.tr).font(serif(14.5)).italic().lineSpacing(lineGap * 0.6).foregroundStyle(theme.soft)
                 .fixedSize(horizontal: false, vertical: true)
             if !v.en.isEmpty {
-                Text(v.en).font(.system(size: 13.5 * scale)).fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 1)
+                Text(v.en).font(serif(17)).lineSpacing(lineGap).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2 * k)
             }
+            }
+            // Selectable text takes the click for itself, so the verse's text also toggles here.
+            .simultaneousGesture(TapGesture().onEnded { toggle(ch, v) })
             if isPicked { commentaryBlock(ch, v, key) }
             if editing == v.n {
                 noteEditor(key)
             } else if let note = notes[key] {
                 HStack(alignment: .top, spacing: 8) {
-                    Capsule().fill(look.accent).frame(width: 3)
-                    Text(note).font(.system(size: 12.5 * scale)).foregroundStyle(look.softOnFill)
+                    Capsule().fill(theme.accent).frame(width: 3)
+                    Text(note).font(serif(15)).italic().lineSpacing(lineGap * 0.8).foregroundStyle(theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 3)
             }
         }
         .textSelection(.enabled)
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isPicked ? look.fill : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(isPicked ? theme.tint : .clear, in: RoundedRectangle(cornerRadius: HubLook.radius))
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard editing == nil else { return }
-            withAnimation(.easeOut(duration: 0.2)) { picked = isPicked ? 0 : v.n }
-            if !isPicked { open(ch, v) }
-        }
-        .padding(.horizontal, HubLook.margin - 12)
+        .onTapGesture { toggle(ch, v) }
+        .padding(.horizontal, width.margin - 14))
+    }
+
+    /// A click on a verse: opens it, or closes it if it is the open one.
+    private func toggle(_ ch: Gita.Chapter, _ v: Gita.Verse) {
+        guard editing == nil, Date().timeIntervalSince(lastToggle) > 0.3 else { return }
+        lastToggle = Date()
+        let opening = picked != v.n
+        withAnimation(.easeOut(duration: 0.2)) { picked = opening ? v.n : 0 }
+        if opening { open(ch, v) }
+    }
+
+    private func close() {
+        lastToggle = Date()
+        withAnimation(.easeOut(duration: 0.2)) { picked = 0 }
     }
 
     // ─── Commentary under a picked verse ─────────────────────────────────────────
@@ -404,8 +506,8 @@ struct GitaView: View {
     @ViewBuilder private func commentaryBlock(_ ch: Gita.Chapter, _ v: Gita.Verse, _ key: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(("Commentary" + (Gita.teacher.map { ", in the way of \($0)" } ?? "")).uppercased()).kerning(0.8)
-                    .font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(look.head)
+                Text("Commentary" + (Gita.teacher.map { ", in the way of \($0)" } ?? "")).kerning(1.0)
+                    .font(serif(13).lowercaseSmallCaps()).foregroundStyle(theme.accent)
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 if commentary[key] != nil {
@@ -414,25 +516,26 @@ struct GitaView: View {
                         commentary[key] = nil
                         write(ch, v)
                     }
-                    .buttonStyle(.plain).font(.system(size: 10.5 * scale, weight: .semibold)).foregroundStyle(look.soft)
+                    .buttonStyle(.plain).font(.system(size: 11.5 * k, weight: .semibold)).foregroundStyle(theme.soft)
                 }
             }
             if let text = commentary[key] {
-                Text(text).font(.system(size: 13 * scale)).lineSpacing(2 * scale)
-                    .foregroundStyle(look.softOnFill).fixedSize(horizontal: false, vertical: true)
+                Text(text).font(serif(15.5)).lineSpacing(lineGap * 0.9)
+                    .foregroundStyle(theme.soft).fixedSize(horizontal: false, vertical: true)
             } else if !Ask.available {
                 Text("Turn on Ask Point in Settings and Point writes a commentary here for each verse you open.")
-                    .font(.system(size: 12.5 * scale)).foregroundStyle(look.soft).fixedSize(horizontal: false, vertical: true)
+                    .font(serif(14.5)).foregroundStyle(theme.soft).fixedSize(horizontal: false, vertical: true)
             } else if failed.contains(key) {
                 HStack(spacing: 8) {
-                    Text("Couldn’t write it just now.").font(.system(size: 12.5 * scale)).foregroundStyle(look.soft)
+                    Text("Couldn’t write the commentary. Check you’re online, then try again.").font(serif(14.5)).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Try again") { write(ch, v) }
-                        .buttonStyle(.plain).font(.system(size: 12 * scale, weight: .semibold))
+                        .buttonStyle(.plain).font(.system(size: 13 * k, weight: .semibold))
                 }
             } else {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Writing the commentary…").font(.system(size: 12.5 * scale)).foregroundStyle(look.soft)
+                    PulseDot(size: 7 * k)
+                    Text("Writing the commentary…").font(serif(14.5)).foregroundStyle(theme.soft)
                 }
                 .onAppear { write(ch, v) }
             }
@@ -445,15 +548,16 @@ struct GitaView: View {
         VStack(alignment: .trailing, spacing: 6) {
             TextField("Your note on \(key)", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5 * scale))
+                .font(serif(17))
                 .lineLimit(2...8)
                 .focused($noteFocused)
                 .padding(8)
-                .background(look.fill, in: RoundedRectangle(cornerRadius: 8))
+                .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.radius))
                 .onExitCommand { editing = nil }
             HStack(spacing: 8) {
                 Button("Cancel") { editing = nil }
-                    .buttonStyle(.plain).foregroundStyle(look.soft)
+                    .buttonStyle(.plain).foregroundStyle(theme.soft)
+                    .help("Close without saving (Esc)")
                 Button("Save") {
                     Gita.setNote(key, draft)
                     notes = Gita.notes()
@@ -461,10 +565,11 @@ struct GitaView: View {
                 }
                 .buttonStyle(.plain).fontWeight(.semibold)
                 .padding(.horizontal, 10).padding(.vertical, 3)
-                .background(look.fill, in: Capsule())
+                .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 .keyboardShortcut(.return, modifiers: .command)
+                .help("Save the note (\u{2318}\u{21A9})")
             }
-            .font(.system(size: 11.5 * scale))
+            .font(.system(size: 11.5 * k))
         }
         .padding(.top, 4)
     }

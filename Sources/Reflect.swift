@@ -353,16 +353,19 @@ final class ReflectController: NSObject, NSWindowDelegate {
     }
 }
 
+/// Reflect's and Words' colours: the hub's, so these windows read like the rest of Point.
 enum RF {
-    static let bg = Color(red: 0.102, green: 0.129, blue: 0.165)
-    static let panel = Color(red: 0.063, green: 0.086, blue: 0.114)
-    static let raised = Color(red: 0.145, green: 0.180, blue: 0.224)
-    static let line = Color(red: 0.165, green: 0.200, blue: 0.247)
-    static let ink = Color(red: 0.902, green: 0.925, blue: 0.949)
-    static let muted = Color(red: 0.592, green: 0.647, blue: 0.706)
+    static var bg: Color { Color(nsColor: StickyNoteController.ground ?? NSColor(srgbRed: 0x1a / 255, green: 0x29 / 255, blue: 0x47 / 255, alpha: 1)) }
+    static var panel: Color { HubLook.shared.fill }
+    static var raised: Color { HubLook.shared.ink.opacity(0.16) }
+    static var line: Color { HubLook.shared.line }
+    static var ink: Color { HubLook.shared.ink }
+    static var muted: Color { HubLook.shared.soft }
     static let red = Color(red: 0.898, green: 0.212, blue: 0.290)
-    static let loop = Color(red: 1.0, green: 0.278, blue: 0.341)
+    static var loop: Color { HubLook.shared.accent }
     static let green = Color(red: 0.373, green: 0.831, blue: 0.596)
+    /// Words on the one solid button: the ground's side of the ink.
+    static var onInk: Color { Color(nsColor: StickyNoteController.onLight ? .white : NSColor(white: 0.1, alpha: 1)) }
 }
 
 final class ReflectModel: ObservableObject {
@@ -449,8 +452,8 @@ struct ReflectView: View {
 
     private func title(_ t: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(t).font(.system(size: 26, weight: .heavy)).tracking(-0.5)
-            Text(sub).font(.system(size: 14.5)).foregroundStyle(RF.muted).fixedSize(horizontal: false, vertical: true)
+            Text(t).font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5)
+            Text(sub).font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -461,13 +464,13 @@ struct ReflectView: View {
             Spacer()
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
-                Text("Reading your recent captures").font(.system(size: 19, weight: .bold))
+                Text("Reading your recent captures").font(.system(size: HubLook.Size.title, weight: .bold))
                 Text("This takes about a minute. It uses Claude Code on this Mac, so the words go to Claude the same way they do when you paste them.")
-                    .font(.system(size: 14.5)).foregroundStyle(RF.muted).multilineTextAlignment(.center).frame(maxWidth: 380)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).multilineTextAlignment(.center).frame(maxWidth: 380)
             }
             Spacer()
             HStack {
-                Text("Screenshots and audio aren't read.").font(.system(size: 13)).foregroundStyle(RF.muted)
+                Text("Screenshots and audio aren't read.").font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted)
                 Spacer()
                 Button("Cancel") { model.cancel(); model.onClose() }.buttonStyle(RFQuiet())
             }
@@ -488,10 +491,10 @@ struct ReflectView: View {
                             Toggle("", isOn: $p.keep).toggleStyle(.checkbox).labelsHidden().padding(.top, 2)
                             VStack(alignment: .leading, spacing: 4) {
                                 TextField("Trait", text: $p.text, axis: .vertical)
-                                    .textFieldStyle(.plain).font(.system(size: 15.5, weight: .bold)).lineLimit(1...3)
+                                    .textFieldStyle(.plain).font(.system(size: HubLook.Size.body, weight: .bold)).lineLimit(1...3)
                                     .foregroundStyle(p.keep ? RF.ink : RF.muted)
                                 Text("\(p.count) times" + (p.quote.isEmpty ? "" : " · \u{201C}\(p.quote)\u{201D}"))
-                                    .font(.system(size: 13)).foregroundStyle(RF.muted).lineLimit(2)
+                                    .font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted).lineLimit(2)
                             }
                         }
                         .padding(.vertical, 12)
@@ -504,20 +507,20 @@ struct ReflectView: View {
                 HStack(spacing: 12) {
                     (Text("Point keeps mishearing \(model.misheard.count) word\(model.misheard.count == 1 ? "" : "s")  ")
                         + Text(model.misheard.compactMap { Replacements.parse($0).first?.heard }.joined(separator: ", ")).foregroundColor(RF.muted))
-                        .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: HubLook.Size.body)).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Fix one by one…") {
                         WordsController.shared.show(seed: model.misheard.compactMap { Replacements.parse($0).first })
                     }
-                    .buttonStyle(.plain).font(.system(size: 13.5, weight: .bold)).foregroundStyle(RF.loop)
+                    .buttonStyle(RFQuiet())
                 }
                 .padding(.init(top: 12, leading: 16, bottom: 12, trailing: 16))
-                .background(RoundedRectangle(cornerRadius: 12).fill(RF.panel))
+                .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(RF.panel))
                 .padding(.top, 10)
             }
             HStack {
                 if !model.proposals.isEmpty {
-                    Text("Unticked ones won't be suggested again.").font(.system(size: 13)).foregroundStyle(RF.muted)
+                    Text("Unticked ones won't be suggested again.").font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted)
                 }
                 Spacer()
                 if model.proposals.isEmpty {
@@ -536,22 +539,22 @@ struct ReflectView: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(RF.green)
                 Text(model.remembered.isEmpty ? "Point remembers nothing yet"
                      : "Point remembers \(model.remembered.count) thing\(model.remembered.count == 1 ? "" : "s")")
-                    .font(.system(size: 26, weight: .heavy)).tracking(-0.5)
+                    .font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5)
             }
             Text("Your connected agents see these the next time each one starts. Restart any that are open.")
-                .font(.system(size: 14.5)).foregroundStyle(RF.muted).padding(.top, 10)
+                .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).padding(.top, 10)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(model.remembered, id: \.self) { line in
                         HStack(spacing: 14) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(Reflection.plain(line)).font(.system(size: 15.5, weight: .bold))
+                                Text(Reflection.plain(line)).font(.system(size: HubLook.Size.body, weight: .bold))
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text(Reflection.statLine(line)).font(.system(size: 13)).foregroundStyle(RF.muted)
+                                Text(Reflection.statLine(line)).font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             Button("Forget") { model.forget(line) }
-                                .buttonStyle(.plain).font(.system(size: 13.5, weight: .medium)).foregroundStyle(RF.muted)
+                                .buttonStyle(.plain).font(.system(size: HubLook.Size.body, weight: .medium)).foregroundStyle(RF.muted)
                         }
                         .padding(.vertical, 13)
                         Rectangle().fill(RF.line).frame(height: 1)
@@ -572,7 +575,7 @@ struct ReflectView: View {
         VStack(spacing: 0) {
             title("Reflect", "Point reads what you've said to your agents and finds what you keep repeating.")
             Spacer()
-            Text(why).font(.system(size: 15.5)).multilineTextAlignment(.center).frame(maxWidth: 420)
+            Text(why).font(.system(size: HubLook.Size.body)).multilineTextAlignment(.center).frame(maxWidth: 420)
             Spacer()
             HStack {
                 Button("Try again") { model.start() }.buttonStyle(RFQuiet())
@@ -585,17 +588,17 @@ struct ReflectView: View {
 
 struct RFPrimary: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+        configuration.label.font(.system(size: HubLook.Size.body, weight: .semibold)).foregroundStyle(RF.onInk)
             .padding(.horizontal, 26).frame(minHeight: 44)
-            .background(Capsule().fill(RF.red)).opacity(configuration.isPressed ? 0.8 : 1)
+            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(RF.ink)).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
 struct RFQuiet: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 15, weight: .medium)).foregroundStyle(RF.ink)
+        configuration.label.font(.system(size: HubLook.Size.body, weight: .medium)).foregroundStyle(RF.ink)
             .padding(.horizontal, 22).frame(minHeight: 44)
-            .background(Capsule().fill(RF.raised)).opacity(configuration.isPressed ? 0.8 : 1)
+            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(RF.raised)).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

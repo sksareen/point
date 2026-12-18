@@ -39,15 +39,15 @@ struct TodayBottom: View {
                     Text(waiting)
                     Text(count(data.waiting, "chat") + " waiting")
                 }
-                .font(.system(size: 13 * scale, weight: .medium)).foregroundStyle(look.ink).lineLimit(1)
+                .font(.system(size: HubLook.Size.body * scale, weight: .medium)).foregroundStyle(look.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(look.softOnFill)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6 * scale)
-            .background(look.fill, in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 12).padding(.vertical, HubLook.rowPad * 0.6 * scale)
+            .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
+            .contentShape(RoundedRectangle(cornerRadius: HubLook.radius))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.hub)
         .help("Show your Claude Code chats")
     }
 
@@ -59,7 +59,7 @@ struct TodayBottom: View {
                 Text(count(data.working, "chat") + " working").lineLimit(1)
                 Image(systemName: "chevron.right").font(.system(size: 8.5 * scale, weight: .semibold)).foregroundStyle(look.faint)
             }
-            .font(.system(size: 11.5 * scale)).foregroundStyle(look.soft)
+            .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -77,7 +77,7 @@ struct TodayBottom: View {
             Text(short).lineLimit(1)
             Text(short).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 11.5 * scale)).foregroundStyle(look.soft)
+        .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
     }
 }
 
@@ -105,7 +105,7 @@ struct SheetStrip: View {
                 line(left: nil)
             }
         }
-        .font(.system(size: 11 * scale)).foregroundStyle(look.soft).lineLimit(1)
+        .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft).lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .padding(.horizontal, HubLook.margin).padding(.vertical, 4)

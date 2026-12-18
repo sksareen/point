@@ -137,6 +137,11 @@ final class PointWindowController {
             w.center()
             w.setFrameAutosaveName("PointMainWindow")
             window = w
+            paint(w)
+            // The ground and the ink follow the hub's tint, as the hub does.
+            NotificationCenter.default.addObserver(forName: StickyNoteController.changed, object: nil, queue: .main) { [weak self, weak w] _ in
+                if let w { self?.paint(w) }
+            }
         }
         CaptureStore.shared.reload()
         AppPresence.windowWillShow()
@@ -145,19 +150,59 @@ final class PointWindowController {
     }
 }
 
+extension PointWindowController {
+    /// The hub's ground: its tint over the dark glass, or deep blue with no tint.
+    static var ground: NSColor {
+        StickyNoteController.ground ?? NSColor(srgbRed: 0x1a / 255, green: 0x29 / 255, blue: 0x47 / 255, alpha: 1)
+    }
+
+    fileprivate func paint(_ w: NSWindow) {
+        w.backgroundColor = Self.ground
+        w.appearance = NSAppearance(named: StickyNoteController.onLight ? .aqua : .darkAqua)
+        w.titlebarAppearsTransparent = true
+    }
+}
+
 struct PointRootView: View {
     @EnvironmentObject var model: WindowModel
+    @ObservedObject private var look = HubLook.shared
 
     var body: some View {
-        TabView(selection: $model.tab) {
-            CapturesView()
-                .tabItem { Label("Captures", systemImage: "clock.arrow.circlepath") }
-                .tag(PointTab.captures)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(PointTab.settings)
+        VStack(spacing: 0) {
+            HStack(spacing: 18) {
+                tab("Captures", .captures)
+                tab("Settings", .settings)
+                Spacer()
+            }
+            .padding(.horizontal, HubLook.margin).padding(.top, 6).padding(.bottom, 8)
+            Group {
+                switch model.tab {
+                case .settings: SettingsView()
+                default: CapturesView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 780, minHeight: 480)
+        .background(Color(nsColor: PointWindowController.ground))
+        .tint(look.accent)
+        .fontDesign(look.design)
+        .foregroundStyle(look.ink)
+    }
+
+    /// A plain word; the one in front in full ink and semibold, with a small amber dot under it.
+    private func tab(_ title: String, _ which: PointTab) -> some View {
+        let on = model.tab == which
+        return Button { model.tab = which } label: {
+            VStack(spacing: 3) {
+                Text(title).font(.system(size: HubLook.Size.body, weight: on ? .semibold : .regular))
+                    .foregroundStyle(on ? look.ink : look.soft)
+                Circle().fill(on ? look.accent : .clear).frame(width: 4, height: 4)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -170,11 +215,21 @@ private enum KindFilter: String, CaseIterable, Identifiable {
 
 struct CapturesView: View {
     @EnvironmentObject var store: CaptureStore
+    @ObservedObject private var look = HubLook.shared
     @State private var selection: Capture.ID?
     /// Set while Point picks the selection itself, so only a user's click or arrow key copies.
     @State private var autoSelecting = false
     @State private var query = ""
     @State private var filter: KindFilter = .all
+    @FocusState private var listFocused: Bool
+
+    /// ↑ or ↓: the capture before or after the selected one, in the order shown.
+    private func step(_ by: Int) {
+        let order = groups.flatMap(\.items).map(\.id)
+        guard !order.isEmpty else { return }
+        guard let now = selection, let i = order.firstIndex(of: now) else { selection = order.first; return }
+        selection = order[min(max(i + by, 0), order.count - 1)]
+    }
 
     private var filtered: [Capture] {
         store.captures.filter { c in
@@ -200,29 +255,66 @@ struct CapturesView: View {
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
-                VStack(spacing: 8) {
-                    TextField("Search what you said, or an app", text: $query)
-                        .textFieldStyle(.roundedBorder)
-                    Picker("", selection: $filter) {
-                        ForEach(KindFilter.allCases) { Text($0.rawValue).tag($0) }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(look.soft)
+                        TextField("Search what you said, or an app", text: $query)
+                            .textFieldStyle(.plain)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-                .padding(10)
-
-                List(selection: $selection) {
-                    ForEach(groups) { group in
-                        Section(dayTitle(group.day)) {
-                            ForEach(group.items) { c in
-                                CaptureRow(capture: c)
-                                    .tag(c.id)
-                                    .contextMenu { contextMenu(for: c) }
+                    .font(.system(size: HubLook.Size.body))
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
+                    HStack(spacing: 6) {
+                        ForEach(KindFilter.allCases) { k in
+                            let on = filter == k
+                            Button { filter = k } label: {
+                                Text(k.rawValue).font(.system(size: HubLook.Size.button, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(on ? look.ink : look.soft)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(on ? look.ink.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                             }
+                            .buttonStyle(.hubCapsule)
+                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
                 }
-                .listStyle(.inset)
+                .padding(10)
+
+                // A plain scrolling column rather than a List, so the selected row is the quiet
+                // ink fill and not the system highlight. ↑ ↓ move the selection as before.
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(groups) { group in
+                                HubLabel(dayTitle(group.day))
+                                    .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
+                                ForEach(group.items) { c in
+                                    CaptureRow(capture: c)
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(selection == c.id ? look.fill : .clear,
+                                                    in: RoundedRectangle(cornerRadius: HubLook.radius))
+                                        .contentShape(RoundedRectangle(cornerRadius: HubLook.radius))
+                                        .onTapGesture { listFocused = true; selection = c.id }
+                                        .contextMenu { contextMenu(for: c) }
+                                        .id(c.id)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10).padding(.bottom, 10)
+                    }
+                    .focusable()
+                    .focusEffectDisabled()
+                    .focused($listFocused)
+                    .onKeyPress(.upArrow) { step(-1); return .handled }
+                    .onKeyPress(.downArrow) { step(1); return .handled }
+                    .onChange(of: selection) { _, id in
+                        guard let id else { return }
+                        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { proxy.scrollTo(id) }
+                        else { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
+                    }
+                }
                 .overlay {
                     if filtered.isEmpty {
                         ContentUnavailableView(
@@ -247,6 +339,7 @@ struct CapturesView: View {
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
+            listFocused = true
             if selection == nil, let first = filtered.first?.id { autoSelecting = true; selection = first }
         }
         .onChange(of: store.captures) { _, new in
@@ -287,7 +380,7 @@ struct CaptureRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: capture.icon)
-                .foregroundStyle(capture.kind == "circle" ? Color.accentColor : .secondary)
+                .foregroundStyle(capture.kind == "circle" ? HierarchicalShapeStyle.primary : .secondary)
                 .frame(width: 18)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -351,8 +444,8 @@ struct CaptureDetail: View {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+                        .clipShape(RoundedRectangle(cornerRadius: HubLook.radius))
+                        .overlay(RoundedRectangle(cornerRadius: HubLook.radius).stroke(.quaternary))
                         .onDrag { capture.screenshot.map(screenshotDragProvider) ?? NSItemProvider() }
                         .onTapGesture { if let s = capture.screenshot { NSWorkspace.shared.open(s) } }
                         .help("Click to open full size. Drag to copy into another app.")
@@ -487,6 +580,61 @@ private func screenshotDragProvider(_ url: URL) -> NSItemProvider {
 
 // ─── Settings ────────────────────────────────────────────────────────────────
 
+/// Settings → Your list on your phone: the switch, and the address to open there (also as a
+/// code for the phone's camera).
+struct PhoneSettingsSection: View {
+    @State private var on = Phone.enabled
+    @State private var address = Phone.address
+
+    var body: some View {
+        Section {
+            Toggle("Open my to-do list on my phone", isOn: $on)
+                .onChange(of: on) { _, v in Phone.enabled = v; address = Phone.address }
+            if on {
+                if let address {
+                    HStack(alignment: .top, spacing: 14) {
+                        if let code = Self.code(address) {
+                            Image(nsImage: code).interpolation(.none).resizable().frame(width: 120, height: 120)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(address).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                            HStack {
+                                Button("Copy address") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(address, forType: .string)
+                                }
+                                Button("New key") { Phone.newToken(); self.address = Phone.address }
+                            }
+                        }
+                    }
+                } else {
+                    HStack {
+                        Text("Turn on Tailscale on this Mac to get the address.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Check again") { address = Phone.address }
+                    }
+                }
+            }
+        } header: {
+            Text("Your list on your phone")
+        } footer: {
+            Text("With Tailscale on both, scan the code with your phone’s camera, then Share → Add to Home Screen. The phone reads and edits the same list. Only devices on your tailnet can reach it, with the key in the address. Your Mac has to be awake.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { on = Phone.enabled; address = Phone.address }
+    }
+
+    static func code(_ text: String) -> NSImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(text.utf8), forKey: "inputMessage")
+        guard let out = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 6, y: 6)) else { return nil }
+        let rep = NSCIImageRep(ciImage: out)
+        let image = NSImage(size: rep.size)
+        image.addRepresentation(rep)
+        return image
+    }
+}
+
 struct SettingsView: View {
     /// A small round colour sample for the theme menu (the plain glass is drawn as an outline).
     static func swatch(_ c: NSColor?) -> NSImage {
@@ -501,6 +649,8 @@ struct SettingsView: View {
         switch face { case .rounded: .rounded; case .plain: .default; case .serif: .serif; case .mono: .monospaced }
     }
     @EnvironmentObject var store: CaptureStore
+    /// Which of the three groups is showing.
+    @State private var group: SettingsGroup = .look
     @State private var trigger = TriggerKey.current
     @State private var markStyle = MarkStyle.current
     @State private var launchAtLogin = LoginItem.isEnabled
@@ -543,203 +693,219 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsGroupPicker(group: $group)
+                .padding(.horizontal, HubLook.margin).padding(.top, 4).padding(.bottom, 2)
+            settingsForm
+        }
+    }
+
+    private var settingsForm: some View {
         Form {
-            Section("Trigger") {
-                Picker("Trigger key", selection: $trigger) {
-                    ForEach(TriggerKey.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
-                }
-                .onChange(of: trigger) { _, new in TriggerKey.current = new }
-                Picker("Mark", selection: $markStyle) {
-                    ForEach(MarkStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .onChange(of: markStyle) { _, new in MarkStyle.current = new }
-                Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: today, the week and notes (⇧⇥ to switch).")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Floats above other windows", isOn: $askFloat)
-                    .onChange(of: askFloat) { _, on in Ask.floats = on }
-                Toggle("Slide out from the right edge of the screen", isOn: $hubDocked)
-                    .onChange(of: hubDocked) { _, on in StickyNoteController.docked = on }
-                Picker("Theme", selection: $hubTheme) {
-                    ForEach(StickyNoteController.themes, id: \.name) { theme in
-                        Label {
-                            Text(theme.name)
-                        } icon: {
-                            Image(nsImage: Self.swatch(theme.tint))
+            switch group {
+            case .look:
+                Section {
+                    Toggle("Floats above other windows", isOn: $askFloat)
+                        .onChange(of: askFloat) { _, on in Ask.floats = on }
+                    Toggle("Slide out from the right edge of the screen", isOn: $hubDocked)
+                        .onChange(of: hubDocked) { _, on in StickyNoteController.docked = on }
+                    Picker("Theme", selection: $hubTheme) {
+                        ForEach(StickyNoteController.themes, id: \.name) { theme in
+                            Label {
+                                Text(theme.name)
+                            } icon: {
+                                Image(nsImage: Self.swatch(theme.tint))
+                            }
+                            .tag(theme.name)
                         }
-                        .tag(theme.name)
+                        Text("Custom").tag("Custom")
                     }
-                    Text("Custom").tag("Custom")
-                }
-                .onChange(of: hubTheme) { _, name in
-                    if name == "Custom" { StickyNoteController.tint = NSColor(hubTint) } else { _ = StickyNoteController.setTheme(name) }
-                    hubTinted = StickyNoteController.tint != nil
-                    if let t = StickyNoteController.tint { hubTint = Color(nsColor: t) }
-                }
-                if hubTheme == "Custom" {
-                    ColorPicker("Color", selection: $hubTint, supportsOpacity: false)
-                        .onChange(of: hubTint) { _, c in if hubTheme == "Custom" { StickyNoteController.tint = NSColor(c) } }
-                }
-                Picker("Font", selection: $hubFont) {
-                    ForEach(StickyNoteController.Typeface.allCases, id: \.self) { face in
-                        Text(face.title).fontDesign(Self.design(face)).tag(face)
+                    .onChange(of: hubTheme) { _, name in
+                        if name == "Custom" { StickyNoteController.tint = NSColor(hubTint) } else { _ = StickyNoteController.setTheme(name) }
+                        hubTinted = StickyNoteController.tint != nil
+                        if let t = StickyNoteController.tint { hubTint = Color(nsColor: t) }
                     }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: hubFont) { _, face in StickyNoteController.typeface = face }
-                LabeledContent("Opacity") {
-                    HStack(spacing: 10) {
-                        Slider(value: $hubOpacity, in: 0.4...1, step: 0.05).frame(width: 180)
-                            .onChange(of: hubOpacity) { _, v in StickyNoteController.opacity = v }
-                        Text("\(Int(hubOpacity * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                    if hubTheme == "Custom" {
+                        ColorPicker("Color", selection: $hubTint, supportsOpacity: false)
+                            .onChange(of: hubTint) { _, c in if hubTheme == "Custom" { StickyNoteController.tint = NSColor(c) } }
                     }
-                }
-            } header: {
-                Text("Point’s window")
-            } footer: {
-                Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Today, Week and Notes; ⌘, opens these settings.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("General") {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, want in
-                        if want != LoginItem.isEnabled { launchAtLogin = LoginItem.toggle() }
-                    }
-                Picker("Microphone", selection: $micUID) {
-                    Text("Same as the Mac" + (defaultMic.map { " (\($0))" } ?? "")).tag("")
-                    ForEach(mics) { Text($0.name).tag($0.uid) }
-                    if !micUID.isEmpty, !mics.contains(where: { $0.uid == micUID }) {
-                        Text("Not connected" + (defaultMic.map { ", using \($0)" } ?? "")).tag(micUID)
-                    }
-                }
-                .onChange(of: micUID) { _, new in Microphone.chosenUID = new }
-                .onAppear { mics = Microphone.inputs(); defaultMic = Microphone.defaultName }
-                Toggle("Mute other audio while talking", isOn: $muteWhileTalking)
-                    .onChange(of: muteWhileTalking) { _, on in AudioMute.enabled = on }
-                Toggle("Spoken commands", isOn: $voiceCommands)
-                    .onChange(of: voiceCommands) { _, on in VoiceCommands.enabled = on }
-                    .help("Say “set a timer for two minutes” or “focus on the deck for 25 minutes” and Point does it. Esc right after pastes the words instead.")
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Ask Point about what's on screen", isOn: $askPoint)
-                        .onChange(of: askPoint) { _, on in Ask.enabled = on }
-                        .disabled(!voiceCommands || Agents.claudeBinary == nil)
-                    Text(Agents.claudeBinary == nil
-                         ? "Needs Claude Code on this Mac."
-                         : "With a PDF in front, say “explain this paper”. Anywhere, start with “Point,”. The answer opens in a small window. This sends the document's text (or a picture of the window) to Claude along with your question.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Remember my Claude Code chats", isOn: $askMemory)
-                        .onChange(of: askMemory) { _, on in AskMemory.enabled = on }
-                        .disabled(!askPoint || !voiceCommands || Agents.claudeBinary == nil)
-                    Text("Ask Point “what did we decide about…” or “how did I fix…”. Point reads Claude Code's memory notes and chat history on this Mac, keeps a trimmed text copy in its cache, and sends Claude the memory index with a question that needs it, plus the past chats Claude looks up. Turning this off deletes the copy.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Let Ask Point search the web", isOn: $askWeb)
-                        .onChange(of: askWeb) { _, on in Ask.webOn = on }
-                        .disabled(!askPoint)
-                    Text("For anything current, or that Claude doesn't know. The searches go through Claude Code, like the questions do.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                LabeledContent("Welcome walkthrough") {
-                    Button("Show again") { OnboardingController.shared.show() }
-                }
-                LabeledContent("Something broken or missing?") {
-                    Button("Send feedback…") { FeedbackController.shared.show() }
-                }
-            }
-
-            CompanionDotSettingsSection()
-
-            TimerSettingsSection()
-
-            FocusSettingsSection()
-
-            SeenSettingsSection()
-
-            AgentsSettingsSection()
-
-            AgentControlSection()
-
-            RememberedSettingsSection()
-
-            Section("Permissions") {
-                PermissionRow(name: "Accessibility", detail: "to notice the trigger key",
-                              granted: perms.accessibility, pane: "Privacy_Accessibility")
-                PermissionRow(name: "Microphone", detail: "to hear you",
-                              granted: perms.microphone, pane: "Privacy_Microphone")
-                PermissionRow(name: "Screen Recording", detail: "for screenshots when you draw",
-                              granted: perms.screen, pane: "Privacy_ScreenCapture")
-                Button("Re-check") { perms = PermissionStatus.current() }
-            }
-
-            Section("Replacements") {
-                TextEditor(text: $replacements)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(minHeight: 110)
-                HStack {
-                    Text("One per line, as heard => right. Corrections in Captures add these.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(replacementsSaved ? "Saved" : "Save") { saveReplacements() }
-                        .disabled(replacementsSaved)
-                }
-            }
-
-            Section("Storage") {
-                LabeledContent("Captures", value: "\(store.captures.count)")
-                LabeledContent("Captures folder") {
-                    Text((capturesPath as NSString).abbreviatingWithTildeInPath)
-                        .font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                HStack {
-                    Button("Change…") { chooseCapturesFolder() }
-                    if CapturesFolder.isCustom {
-                        Button("Use Default") {
-                            CapturesFolder.set(nil)
-                            capturesPath = CAPTURES_DIR.path
-                            store.reload()
+                    Picker("Font", selection: $hubFont) {
+                        ForEach(StickyNoteController.Typeface.allCases, id: \.self) { face in
+                            Text(face.title).fontDesign(Self.design(face)).tag(face)
                         }
                     }
-                    Spacer()
-                    Button("Open Folder") {
-                        try? FileManager.default.createDirectory(at: CAPTURES_DIR, withIntermediateDirectories: true)
-                        NSWorkspace.shared.open(CAPTURES_DIR)
+                    .pickerStyle(.segmented)
+                    .onChange(of: hubFont) { _, face in StickyNoteController.typeface = face }
+                    LabeledContent("Opacity") {
+                        HStack(spacing: 10) {
+                            Slider(value: $hubOpacity, in: 0.4...1, step: 0.05).frame(width: 180)
+                                .onChange(of: hubOpacity) { _, v in StickyNoteController.opacity = v }
+                            Text("\(Int(hubOpacity * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                } header: {
+                    Text("Point’s window")
+                } footer: {
+                    Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Today, Week and Notes; ⌘, opens these settings.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                CompanionDotSettingsSection()
+
+                TimerSettingsSection()
+
+                Section("About") {
+                    LabeledContent("Version", value: APP_VERSION)
+                    Link("github.com/sksareen/point", destination: URL(string: "https://github.com/sksareen/point")!)
+                }
+
+            case .capture:
+                Section("Trigger") {
+                    Picker("Trigger key", selection: $trigger) {
+                        ForEach(TriggerKey.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
+                    }
+                    .onChange(of: trigger) { _, new in TriggerKey.current = new }
+                    Picker("Mark", selection: $markStyle) {
+                        ForEach(MarkStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .onChange(of: markStyle) { _, new in MarkStyle.current = new }
+                    Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: today, the week and notes (⇧⇥ to switch).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section("General") {
+                    Toggle("Launch at login", isOn: $launchAtLogin)
+                        .onChange(of: launchAtLogin) { _, want in
+                            if want != LoginItem.isEnabled { launchAtLogin = LoginItem.toggle() }
+                        }
+                    Picker("Microphone", selection: $micUID) {
+                        Text("Same as the Mac" + (defaultMic.map { " (\($0))" } ?? "")).tag("")
+                        ForEach(mics) { Text($0.name).tag($0.uid) }
+                        if !micUID.isEmpty, !mics.contains(where: { $0.uid == micUID }) {
+                            Text("Not connected" + (defaultMic.map { ", using \($0)" } ?? "")).tag(micUID)
+                        }
+                    }
+                    .onChange(of: micUID) { _, new in Microphone.chosenUID = new }
+                    .onAppear { mics = Microphone.inputs(); defaultMic = Microphone.defaultName }
+                    Toggle("Mute other audio while talking", isOn: $muteWhileTalking)
+                        .onChange(of: muteWhileTalking) { _, on in AudioMute.enabled = on }
+                    Toggle("Spoken commands", isOn: $voiceCommands)
+                        .onChange(of: voiceCommands) { _, on in VoiceCommands.enabled = on }
+                        .help("Say “set a timer for two minutes” or “focus on the deck for 25 minutes” and Point does it. Esc right after pastes the words instead.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Ask Point about what's on screen", isOn: $askPoint)
+                            .onChange(of: askPoint) { _, on in Ask.enabled = on }
+                            .disabled(!voiceCommands || Agents.claudeBinary == nil)
+                        Text(Agents.claudeBinary == nil
+                             ? "Needs Claude Code on this Mac."
+                             : "With a PDF in front, say “explain this paper”. Anywhere, start with “Point,”. The answer opens in a small window. This sends the document's text (or a picture of the window) to Claude along with your question.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Remember my Claude Code chats", isOn: $askMemory)
+                            .onChange(of: askMemory) { _, on in AskMemory.enabled = on }
+                            .disabled(!askPoint || !voiceCommands || Agents.claudeBinary == nil)
+                        Text("Ask Point “what did we decide about…” or “how did I fix…”. Point reads Claude Code's memory notes and chat history on this Mac, keeps a trimmed text copy in its cache, and sends Claude the memory index with a question that needs it, plus the past chats Claude looks up. Turning this off deletes the copy.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Let Ask Point search the web", isOn: $askWeb)
+                            .onChange(of: askWeb) { _, on in Ask.webOn = on }
+                            .disabled(!askPoint)
+                        Text("For anything current, or that Claude doesn't know. The searches go through Claude Code, like the questions do.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Welcome walkthrough") {
+                        Button("Show again") { OnboardingController.shared.show() }
+                    }
+                    LabeledContent("Something broken or missing?") {
+                        Button("Send feedback…") { FeedbackController.shared.show() }
                     }
                 }
-                Picker("Keep recordings", selection: $keepAudio) {
-                    ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .onChange(of: keepAudio) { old, new in
-                    guard new != Retention.get(Retention.audioKey) else { return }
-                    if confirmSweep(audio: new, captures: keepCaptures) { Retention.set(new, Retention.audioKey); Retention.sweepNow() }
-                    else { keepAudio = old }
-                }
-                Picker("Keep captures", selection: $keepCaptures) {
-                    ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .onChange(of: keepCaptures) { old, new in
-                    guard new != Retention.get(Retention.captureKey) else { return }
-                    if confirmSweep(audio: keepAudio, captures: new) { Retention.set(new, Retention.captureKey); Retention.sweepNow() }
-                    else { keepCaptures = old }
-                }
-                Text("Older files move to the Trash when you choose a period; Point asks first. Corrected captures are kept.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("New captures are saved here. Captures already in the old folder stay there.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
 
-            Section("About") {
-                LabeledContent("Version", value: APP_VERSION)
-                Link("github.com/sksareen/point", destination: URL(string: "https://github.com/sksareen/point")!)
+                FocusSettingsSection()
+
+                Section("Replacements") {
+                    TextEditor(text: $replacements)
+                        .font(.system(.body, design: .monospaced))
+                        .frame(minHeight: 110)
+                    HStack {
+                        Text("One per line, as heard => right. Corrections in Captures add these.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(replacementsSaved ? "Saved" : "Save") { saveReplacements() }
+                            .disabled(replacementsSaved)
+                    }
+                }
+
+                PhoneSettingsSection()
+
+            case .privacy:
+                SeenSettingsSection()
+
+                AgentsSettingsSection()
+
+                AgentControlSection()
+
+                RememberedSettingsSection()
+
+                Section("Permissions") {
+                    PermissionRow(name: "Accessibility", detail: "to notice the trigger key",
+                                  granted: perms.accessibility, pane: "Privacy_Accessibility")
+                    PermissionRow(name: "Microphone", detail: "to hear you",
+                                  granted: perms.microphone, pane: "Privacy_Microphone")
+                    PermissionRow(name: "Screen Recording", detail: "for screenshots when you draw",
+                                  granted: perms.screen, pane: "Privacy_ScreenCapture")
+                    Button("Re-check") { perms = PermissionStatus.current() }
+                }
+
+                Section("Storage") {
+                    LabeledContent("Captures", value: "\(store.captures.count)")
+                    LabeledContent("Captures folder") {
+                        Text((capturesPath as NSString).abbreviatingWithTildeInPath)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    HStack {
+                        Button("Change…") { chooseCapturesFolder() }
+                        if CapturesFolder.isCustom {
+                            Button("Use Default") {
+                                CapturesFolder.set(nil)
+                                capturesPath = CAPTURES_DIR.path
+                                store.reload()
+                            }
+                        }
+                        Spacer()
+                        Button("Open Folder") {
+                            try? FileManager.default.createDirectory(at: CAPTURES_DIR, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(CAPTURES_DIR)
+                        }
+                    }
+                    Picker("Keep recordings", selection: $keepAudio) {
+                        ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .onChange(of: keepAudio) { old, new in
+                        guard new != Retention.get(Retention.audioKey) else { return }
+                        if confirmSweep(audio: new, captures: keepCaptures) { Retention.set(new, Retention.audioKey); Retention.sweepNow() }
+                        else { keepAudio = old }
+                    }
+                    Picker("Keep captures", selection: $keepCaptures) {
+                        ForEach(Retention.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .onChange(of: keepCaptures) { old, new in
+                        guard new != Retention.get(Retention.captureKey) else { return }
+                        if confirmSweep(audio: keepAudio, captures: new) { Retention.set(new, Retention.captureKey); Retention.sweepNow() }
+                        else { keepCaptures = old }
+                    }
+                    Text("Older files move to the Trash when you choose a period; Point asks first. Corrected captures are kept.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("New captures are saved here. Captures already in the old folder stay there.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .onReceive(NotificationCenter.default.publisher(for: CaptureStore.didChange)) { _ in
             loadReplacements()
         }
@@ -780,6 +946,34 @@ struct SettingsView: View {
         let disk = (try? String(contentsOf: Replacements.url, encoding: .utf8)) ?? ""
         if replacementsSaved { replacements = disk }
         replacementsOnDisk = disk
+    }
+}
+
+enum SettingsGroup: String, CaseIterable, Identifiable {
+    case look = "Look", capture = "Capture", privacy = "Privacy"
+    var id: String { rawValue }
+}
+
+/// Look, Capture and Privacy as quiet pills: the one showing in the ink fill and full ink.
+struct SettingsGroupPicker: View {
+    @Binding var group: SettingsGroup
+    @ObservedObject private var look = HubLook.shared
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(SettingsGroup.allCases) { g in
+                let on = group == g
+                Button { group = g } label: {
+                    Text(g.rawValue).font(.system(size: HubLook.Size.button, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? look.ink : look.soft)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(on ? look.ink.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                }
+                .buttonStyle(.hubCapsule)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 }
 

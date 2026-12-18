@@ -23,12 +23,72 @@ enum PanelPreview {
                 shot("sheet-strip-\(name)", SheetStrip(data: data), width: width, in: dir)
                 shot("week-\(name)", WeekView(data: data).frame(height: 1100), width: width, in: dir)
             }
+            chat(in: dir, width: width)
         }
+    }
+
+    /// The chat sheet with made-up turns, and the empty new chat, drawn in an off-screen window
+    /// (a scroll view and a text field don't draw in a plain picture).
+    @MainActor
+    private static func chat(in dir: URL, width: CGFloat) {
+        let s = AskSession(app: nil)
+        var one = Ask.Turn(question: "How should I plan tomorrow so the long run and the deck both get done?")
+        one.answer = """
+        ## A plan for tomorrow
+
+        Put the **long run** first, while the day is quiet, then give the deck one *protected* block.
+
+        1. Run at 7:00, back by 8:30.
+        2. Deck from 9:30 to 11:30, notifications off.
+           - Outline first
+           - Then the three charts
+        3. Calls after lunch.
+
+        > Keep the afternoon light: you said last week that two deep blocks in a day never happen.
+
+        | Block | Time | Mission |
+        |---|---|---|
+        | Run | 7:00 | Marathon |
+        | Deck | 9:30 | Day job |
+
+        Start the timer with `focus: deck | 120`:
+
+        ```swift
+        let plan = ["run", "deck", "calls"]
+        ```
+
+        Sources:
+        - [Training plan](https://example.com/plan)
+        - [Calendar](https://example.com/cal)
+        """
+        one.done = true
+        var two = Ask.Turn(question: "And if it rains?")
+        two.status = "Looking at the forecast…"
+        s.turns = [one, two]
+        snap("chat", AnyView(AskView(session: s, close: {})), size: NSSize(width: width, height: 1000), in: dir)
+        snap("chat-empty", AnyView(AskStartView()), size: NSSize(width: width, height: 620), in: dir)
+    }
+
+    @MainActor
+    private static func snap(_ name: String, _ view: AnyView, size: NSSize, in dir: URL) {
+        let ground = StickyNoteController.ground ?? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.19, alpha: 1)
+        let host = NSHostingView(rootView: view.background(Color(nsColor: ground)))
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { print("\(name): nothing to draw"); return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: dir.appendingPathComponent(name + ".png"))
+        print("\(name): \(Int(size.width)) x \(Int(size.height))")
     }
 
     @MainActor
     private static func shot<V: View>(_ name: String, _ view: V, width: CGFloat, in dir: URL) {
-        let tint = StickyNoteController.tint ?? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.19, alpha: 1)
+        let tint = StickyNoteController.ground ?? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.19, alpha: 1)
         let framed = view.frame(width: width, alignment: .topLeading).background(Color(nsColor: tint))
         let renderer = ImageRenderer(content: framed)
         renderer.scale = 2

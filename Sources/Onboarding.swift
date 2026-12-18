@@ -78,7 +78,7 @@ private struct PrimaryButton: ButtonStyle {
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(enabled ? Color.white : OB.muted)
             .padding(.horizontal, 26).frame(minHeight: 44)
-            .background(Capsule().fill(enabled ? OB.red : OB.raised))
+            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(enabled ? OB.red : OB.raised))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }

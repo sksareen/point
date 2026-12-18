@@ -49,10 +49,56 @@ enum CodeChats {
         return out
     }
 
+    // ─── Out of the list ───────────────────────────────────────────────────────
+    // A chat leaves the list when you hide it here or archive it in the Claude app. Nothing is
+    // deleted either way; a hidden chat comes back when something new happens in it.
+
+    private static let hiddenKey = "hiddenCodeChats", hiddenAtKey = "hiddenCodeChatsAt"
+    static var hidden: [String: Double] { UserDefaults.standard.dictionary(forKey: hiddenKey) as? [String: Double] ?? [:] }
+    static func hide(_ id: String) {
+        var all = hidden.filter { Date().timeIntervalSince1970 - $0.value < 7 * 86400 }   // long gone from the list anyway
+        all[id] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(all, forKey: hiddenKey)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: hiddenAtKey)
+    }
+    static func showHidden() {
+        UserDefaults.standard.removeObject(forKey: hiddenKey)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: hiddenAtKey)
+    }
+    static func isHidden(_ id: String, written: Date) -> Bool {
+        hidden[id].map { written.timeIntervalSince1970 <= $0 + 5 } ?? false
+    }
+
+    private static let recordsLock = NSLock()
+    private static var records: [String: (written: Date, archived: Bool, chat: String?)] = [:]
+
+    /// The chat-file ids of the chats archived in the Claude app. A record is read again only
+    /// when it has been written since.
+    static func archivedIDs() -> Set<String> {
+        let root = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Claude/claude-code-sessions", isDirectory: true)
+        guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
+        let cli = try! NSRegularExpression(pattern: #""cliSessionId"\s*:\s*"([0-9a-fA-F-]{36})""#)
+        recordsLock.lock(); defer { recordsLock.unlock() }
+        var out: Set<String> = []
+        for case let f as URL in walk where f.lastPathComponent.hasPrefix("local_") && f.pathExtension == "json" {
+            guard let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { continue }
+            if records[f.path]?.written != m {
+                guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
+                let r = NSRange(text.startIndex..., in: text)
+                let chat = cli.firstMatch(in: text, range: r).flatMap { Range($0.range(at: 1), in: text) }.map { String(text[$0]) }
+                records[f.path] = (m, text.contains("\"isArchived\":true") || text.contains("\"isArchived\": true"), chat)
+            }
+            if let rec = records[f.path], rec.archived, let chat = rec.chat { out.insert(chat) }
+        }
+        return out
+    }
+
     /// Chats touched in the last `hours`, working first, then waiting, then idle; newest first in each.
     static func list(hours: Double = 24, now: Date = Date()) -> [CodeChat] {
         let fm = FileManager.default
         let ids = appIDs()
+        let archived = archivedIDs()
         guard let dirs = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         var out: [CodeChat] = []
         for dir in dirs where !dir.lastPathComponent.hasSuffix("point-ask") {
@@ -60,7 +106,8 @@ enum CodeChats {
             for f in files where f.pathExtension == "jsonl" {
                 guard let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
                       now.timeIntervalSince(m) < hours * 3600,
-                      var chat = read(f, modified: m, now: now) else { continue }
+                      var chat = read(f, modified: m, now: now),
+                      !archived.contains(chat.id), !isHidden(chat.id, written: m) else { continue }
                 chat.appID = ids[chat.id]
                 out.append(chat)
             }
@@ -81,6 +128,9 @@ enum CodeChats {
                    now.timeIntervalSince(m) < hours * 3600 { out[f.path] = m }
             }
         }
+        let hid = UserDefaults.standard.double(forKey: hiddenAtKey)
+        if hid > 0 { out["#hidden"] = Date(timeIntervalSince1970: hid) }
+        out["#archived"] = Date(timeIntervalSince1970: Double(archivedIDs().count))
         return out
     }
 
@@ -192,7 +242,21 @@ enum CodeChats {
 final class CodeChatsModel: ObservableObject {
     @Published var chats: [CodeChat] = []
     @Published var loaded = false
+    @Published var hiddenCount = 0
     private var timer: Timer?
+
+    func hide(_ chat: CodeChat) {
+        CodeChats.hide(chat.id)
+        chats.removeAll { $0.id == chat.id }
+        hiddenCount += 1
+        HubModel.shared.refresh()
+    }
+    func showHidden() {
+        CodeChats.showHidden()
+        hiddenCount = 0
+        reload()
+        HubModel.shared.refresh()
+    }
 
     func start() {
         reload()
@@ -201,10 +265,12 @@ final class CodeChatsModel: ObservableObject {
     }
     func stop() { timer?.invalidate(); timer = nil }
 
-    private func reload() {
+    fileprivate func reload() {
         DispatchQueue.global(qos: .userInitiated).async {
             let list = CodeChats.list()
+            let hidden = CodeChats.files().filter { !$0.key.hasPrefix("#") && CodeChats.isHidden(URL(fileURLWithPath: $0.key).deletingPathExtension().lastPathComponent, written: $0.value) }.count
             DispatchQueue.main.async {
+                if hidden != self.hiddenCount { self.hiddenCount = hidden }
                 if list != self.chats { self.chats = list }
                 self.loaded = true
             }
@@ -242,7 +308,7 @@ struct CodeChatsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.loaded && model.chats.isEmpty {
-                Text("No Claude Code chats in the last day.").font(.system(size: 13 * scale)).foregroundStyle(look.soft)
+                Text("No Claude Code chats in the last day.").font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.soft)
                     .padding(.horizontal, HubLook.margin).padding(.top, 6)
             }
             ScrollView {
@@ -258,20 +324,25 @@ struct CodeChatsView: View {
                                 Text(heading(state).uppercased()).kerning(1.0).foregroundStyle(look.head)
                                 Text("\(all.count)").foregroundStyle(look.soft)
                             }
-                            .font(.system(size: 11.5 * scale, weight: .bold))
+                            .font(.system(size: HubLook.Size.label * scale, weight: .bold))
                             .padding(.horizontal, HubLook.margin).padding(.top, state == top ? 4 : 14).padding(.bottom, 4)
                             ForEach(rows) { chat in
                                 HStack(alignment: .top, spacing: 9) {
                                     Circle().fill(color(chat.state)).frame(width: 8 * scale, height: 8 * scale).padding(.top, 5 * scale)
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(alignment: .firstTextBaseline) {
-                                            Text(chat.title).font(.system(size: 13 * scale, weight: .medium)).lineLimit(1)
+                                            Text(chat.title).font(.system(size: HubLook.Size.body * scale, weight: .medium)).lineLimit(1)
                                             Spacer(minLength: 8)
                                             Text([chat.project, ago(chat.updated)].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
-                                                .font(.system(size: 10.5 * scale)).foregroundStyle(look.soft).lineLimit(1).layoutPriority(1)
+                                                .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft).lineLimit(1).layoutPriority(1)
+                                            Button { model.hide(chat) } label: {
+                                                Image(systemName: "xmark").font(.system(size: 9 * scale, weight: .bold))
+                                                    .foregroundStyle(look.soft).padding(.leading, 4).contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.hubCapsule).help("Hide from this list until something new happens in it")
                                         }
                                         if chat.state != .idle, !chat.lastLine.isEmpty {
-                                            Text(chat.lastLine).font(.system(size: 11 * scale)).foregroundStyle(look.soft).lineLimit(1)
+                                            Text(chat.lastLine).font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft).lineLimit(1)
                                         }
                                     }
                                 }
@@ -284,6 +355,7 @@ struct CodeChatsView: View {
                                 .help("Open this chat in the Claude app")
                                 .contextMenu {
                                     Button("Open in the Claude app") { chat.open() }
+                                    Button("Hide from this list") { model.hide(chat) }
                                     Button("Copy resume command") {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString("claude --resume \(chat.id)", forType: .string)
@@ -292,11 +364,16 @@ struct CodeChatsView: View {
                             }
                             if state == .idle, all.count > 6 {
                                 Button(showAllIdle ? "Show fewer" : "Show \(all.count - 6) more") { showAllIdle.toggle() }
-                                    .buttonStyle(.plain).font(.system(size: 10.5 * scale, weight: .medium)).foregroundStyle(look.soft)
+                                    .buttonStyle(.hubCapsule).font(.system(size: HubLook.Size.label * scale, weight: .medium)).foregroundStyle(look.soft)
                                     .padding(.leading, HubLook.margin + 8 * scale + 9).padding(.vertical, 4)
                             }
                         }
                     }
+                if model.hiddenCount > 0 {
+                    Button("\(model.hiddenCount) hidden \u{00B7} Show") { model.showHidden() }
+                        .buttonStyle(.hubCapsule).font(.system(size: HubLook.Size.label * scale, weight: .medium)).foregroundStyle(look.soft)
+                        .padding(.horizontal, HubLook.margin).padding(.top, 10)
+                }
                 }
                 .padding(.bottom, 10)
             }

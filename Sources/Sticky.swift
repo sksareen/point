@@ -23,7 +23,7 @@ let NOTE_MAX_CHARS = 1440
 
 // Frosted glass that follows light/dark; one amber dot keeps the "sticky" cue.
 private let NOTE_ACCENT = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.18, alpha: 1.0)
-private let NOTE_RADIUS: CGFloat = 14
+private let NOTE_RADIUS: CGFloat = 10
 
 final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     static let shared = StickyNoteController()
@@ -38,12 +38,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private var noteScroll: NSScrollView!
     private var listScroll: NSScrollView!
     private var listView: NSTextView!
-    private var tabs: NSSegmentedControl!
+    private var tabs: TextTabs!
     private var planButton: NSButton!
     private var viewButton: NSButton!
     private var newButton: NSButton!
+    private var earlierButton: NSButton!
     private var closeButton: NSButton!
     private var chatButton: NSButton!
+    private var recordButton: NSButton!
     private var addField: NSTextField!
     private var addBox: NSView!
     /// The line just above the box that says what a typed line did, and its one button.
@@ -55,15 +57,16 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// Point's one window has three tabs: Today (`list`: the to-do list between its two panels),
     /// Week and Notes. ⇧⇥ goes to the next one. The conversation (`chat`) and the Claude Code
     /// chats (`status`) are sheets that slide up over whichever tab is in front.
-    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita }
+    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita, journal }
     /// The tabs, in the order the control shows them. Geeta only with its notes file.
-    private static var bases: [Tab] { [.list, .week, .note] + (Gita.on ? [.gita] : []) }
+    private static var bases: [Tab] { [.list] + (Journal.on ? [.journal] : []) + [.week, .note] + (Gita.on ? [.gita] : []) }
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
     private var topHost: NSHostingView<AnyView>!
     private var bottomHost: NSHostingView<AnyView>!
     private var weekHost: NSHostingView<AnyView>!
     private var gitaHost: NSHostingView<AnyView>!
+    private var journalHost: NSHostingView<AnyView>!
     private var stripHost: NSHostingView<AnyView>!
     private var sheetView: NSView!
     /// The tab in front, kept between openings and launches. A saved Chat or Status, from when
@@ -74,7 +77,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     }() {
         didSet { UserDefaults.standard.set(base.rawValue, forKey: "hubTab") }
     }
-    /// The sheet over it: `.chat`, `.status`, or none. Not kept: the window opens on its tab.
+    /// The sheet over it: `.chat`, `.status`, or none. Kept as "hubSheet" when the window goes away (lastOpen).
     private(set) var sheet: Tab?
     /// What is in front: the sheet if one is open, else the tab.
     var tab: Tab { sheet ?? base }
@@ -85,9 +88,18 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     var frame: NSRect { panel?.frame ?? .zero }
 
     /// Double-tap: open on the tab you left it on, or put the window away.
-    func toggle() { isVisible ? hide() : show(tab) }
+    func toggle() { isVisible ? hide() : show(lastOpen) }
 
-    func show() { show(tab) }
+    func show() { show(lastOpen) }
+
+    /// What was in front when the window last went away, sheet included (Chat or the chats),
+    /// kept across launches.
+    private var lastOpen: Tab {
+        if let sheet { return sheet }
+        let saved = UserDefaults.standard.object(forKey: "hubSheet") as? Int
+        if let saved, let t = Tab(rawValue: saved), t == .chat || t == .status { return t }
+        return base
+    }
 
     /// `activate` false: comes forward without taking the keyboard (an answer arriving while you work).
     func show(_ t: Tab, activate: Bool = true) {
@@ -156,11 +168,20 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         return 0.299 * t.redComponent + 0.587 * t.greenComponent + 0.114 * t.blueComponent > 0.62
     }
     static var ink: NSColor { onLight ? NSColor(white: 0.08, alpha: 1) : .white }
+    /// The window's flat ground for a tint: a dark tint as it used to read washed over the dark
+    /// glass, a light tint as itself. nil for the plain glass.
+    static var ground: NSColor? {
+        guard let t = tint?.usingColorSpace(.sRGB) else { return nil }
+        if onLight { return t }
+        let glass: CGFloat = 0.12, a: CGFloat = 0.55
+        return NSColor(srgbRed: t.redComponent * a + glass * (1 - a), green: t.greenComponent * a + glass * (1 - a),
+                       blue: t.blueComponent * a + glass * (1 - a), alpha: 1)
+    }
     /// The one accent: the cursor, a waiting chat, the dot that says an answer is coming.
     static var accent: NSColor { NOTE_ACCENT }
     static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
     static var inkDone: NSColor { ink.withAlphaComponent(0.55) }
-    static var inkFaint: NSColor { ink.withAlphaComponent(0.66) }   // the same strength as the panels' soft text
+    static var inkFaint: NSColor { ink.withAlphaComponent(0.74) }   // the same strength as the panels' soft text
     /// The window's typeface: a cut of the system font. Rounded by default, easier to read at
     /// list sizes over a busy background.
     enum Typeface: String, CaseIterable {
@@ -171,7 +192,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
     }
     static var typeface: Typeface {
-        get { UserDefaults.standard.string(forKey: "hubFont").flatMap(Typeface.init(rawValue:)) ?? .rounded }
+        get { UserDefaults.standard.string(forKey: "hubFont").flatMap(Typeface.init(rawValue:)) ?? .plain }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "hubFont"); shared.applyLook() }
     }
 
@@ -239,8 +260,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     func applyLook() {
         guard let panel else { return }
         panel.alphaValue = CGFloat(Self.opacity)
-        if let c = Self.tint {
-            tintView?.layer?.backgroundColor = c.withAlphaComponent(0.55).cgColor
+        if Self.tint != nil {
+            // One flat colour, as the phone page has: nothing behind the window shows through
+            // the glass and muddies it. The window's opacity setting still applies on top.
+            tintView?.layer?.backgroundColor = Self.ground?.cgColor
             tintView?.isHidden = false
         } else {
             tintView?.isHidden = true
@@ -313,6 +336,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             panel?.makeFirstResponder(textView)
             textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
         case .list, .week, .gita: panel?.makeFirstResponder(addField)
+        case .journal:
+            // The editor is made when its view is first laid out: a moment after the tab first shows.
+            let put = { [weak self] () -> Bool in
+                guard let self, let tv = JournalModel.shared.editor, tv.window === self.panel else { return false }
+                self.panel?.makeFirstResponder(tv)
+                return true
+            }
+            if !put() { DispatchQueue.main.async { _ = put() } }
         case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
         case .status: panel?.makeFirstResponder(nil)
         }
@@ -322,15 +353,36 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     func nextTab() { switchTab() }
 
+    /// ⌘1, ⌘2, …: straight to a tab, in the order Shift-Tab goes (Today, Week, Notes, Geeta, Chat).
+    static var jumpOrder: [(tab: Tab, name: String)] {
+        bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : "Geeta") } + [(.chat, "Chat")]
+    }
+    func jump(to number: Int) -> Bool {
+        let order = Self.jumpOrder
+        guard number >= 1, number <= order.count else { return false }
+        let t = order[number - 1].tab
+        if t == .chat { if sheet != .chat { go(sheet: .chat) } } else { go(to: t, sheet: nil) }
+        focusTab()
+        return true
+    }
+
     /// ⇧⇥: the next tab, round and round. A sheet goes away, as it does for a click on a tab.
+    /// Shift-Tab: Today → Week → Notes (→ Gita) → Chat → Today. Chat comes back as you left it.
     private func switchTab() {
         let at = Self.bases.firstIndex(of: base) ?? 0
+        if sheet == .chat { go(to: Self.bases[0], sheet: nil); focusTab(); return }
+        if sheet == nil, at == Self.bases.count - 1 { go(sheet: .chat); focusTab(); return }
         go(to: Self.bases[(at + 1) % Self.bases.count], sheet: nil)
         focusTab()
     }
 
     @objc private func tabChanged() {
         let at = tabs.selectedSegment
+        // The last word is Chat: it opens your chats over the tab, as the Chat button did.
+        if at == Self.bases.count {
+            if sheet != .chat { AskController.shared.openChats(); show(.chat) } else { focusTab() }
+            return
+        }
         go(to: Self.bases.indices.contains(at) ? Self.bases[at] : .list, sheet: nil)
         focusTab()
     }
@@ -343,7 +395,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     }
 
     @objc private func closeClicked() { closeSheet() }
-    @objc private func chatClicked() { show(.chat) }
+    func pressChat() { chatClicked() }
+
+    /// Chat stays put: one press opens your chats, the next closes them.
+    @objc private func chatClicked() {
+        if sheet == .chat { closeSheet(); return }
+        AskController.shared.openChats()
+        show(.chat)
+    }
 
     /// Changes what is in front: the tab, the sheet over it, or both. `slide` false when the
     /// window itself is only now appearing.
@@ -354,7 +413,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let covered = baseViews.filter { !$0.isHidden }
         if let newBase { base = newBase }
         sheet = newSheet
-        tabs.selectedSegment = Self.bases.firstIndex(of: base) ?? 0
+        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.bases.firstIndex(of: base) ?? 0
         applyTab()
         if slide, isVisible, !hiding, (before == nil) != (newSheet == nil) {
             slideSheet(opening: newSheet != nil, was: before, covered: covered)
@@ -367,6 +426,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         listTimer = nil
         if sheet == .status { CodeChatsController.shared.model.start() } else { CodeChatsController.shared.model.stop() }
         if sheet == .chat { chatHost.rootView = AskController.shared.chatView() }
+        if base == .journal, sheet == nil { JournalModel.shared.load() }
         // Under a sheet too, so Today is up to date when the sheet goes.
         if base == .list {
             reloadList(force: true)
@@ -379,7 +439,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// What a tab shows with no sheet over it.
     private var baseViews: [NSView] {
-        ([topHost, listScroll, bottomHost, weekHost, gitaHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
+        ([topHost, listScroll, bottomHost, weekHost, gitaHost, journalHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
     }
 
     /// Shows and hides the views for the tab and sheet as they are now.
@@ -392,8 +452,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         weekHost.isHidden = base != .week || open
         gitaHost.isHidden = base != .gita || open
         Gita.inView = base == .gita
+        journalHost.isHidden = base != .journal || open
         noteScroll.isHidden = base != .note || open
-        addBox.isHidden = open
+        // The journal has its own Save: no box under it.
+        addBox.isHidden = open || base == .journal
         placeBoxNote()
         updateCounter()   // the counter, then the two panels and where everything sits
     }
@@ -481,32 +543,34 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let z = CGFloat(Ask.textScale)
         let m = HubLook.margin
         // Where the SwiftUI views start, right under the header row (taller at a large text size).
-        let hostTop = h - max(38, ceil(tabs?.frame.height ?? 20) + 18)
-        let textTop = hostTop + 2  // the list and the note pad themselves 2 points less
+        let hostTop = h - max(46, ceil(tabs?.frame.height ?? 20) + 26)
 
-        // The box, as tall as the text size asks, on the margin like the cards, its words starting
-        // where theirs do (the field's own cell adds 2).
+        // The box sits at the top, right under the header row, as tall as the text size asks, on
+        // the margin like the cards, its words starting where theirs do (the field's own cell adds 2).
         let boxHeight = ceil(13 * z + 18)
-        box.frame = NSRect(x: m, y: 12, width: w - 2 * m, height: boxHeight)
+        box.frame = NSRect(x: m, y: hostTop - 4 - boxHeight, width: w - 2 * m, height: boxHeight)
         if let add = addField, let font = add.font {
             let line = ceil(font.ascender - font.descender) + 4
             let pad = Self.cardPad(Ask.textScale) - 2
             add.frame = NSRect(x: pad, y: floor((boxHeight - line) / 2), width: box.bounds.width - 2 * pad, height: line)
         }
-        // The line that says what the box just did sits on top of it, the button right after the
-        // words, and takes room only while it shows.
-        var shelf = box.frame.maxY
+        // The line that says what the box just did sits just under it, the button right after the
+        // words, and takes room only while it shows. Everything else on the tab starts below.
+        var contentTop = base == .journal ? hostTop : box.frame.minY - 8
         if boxNoteShowing, let row = boxRow, let note = boxNote, let button = boxButton {
             let small = Self.font(11 * z, .medium)
             let lineHeight = ceil(small.ascender - small.descender)
-            row.frame = NSRect(x: 20, y: shelf + 6, width: w - 40, height: lineHeight + 8)
+            row.frame = NSRect(x: 20, y: box.frame.minY - 4 - (lineHeight + 8), width: w - 40, height: lineHeight + 8)
             let pill = boxPress == nil ? 0 : ceil(button.attributedTitle.size().width + 2 * (6 + 3 * z))
             let words = min(ceil(note.words.size().width) + 2, row.frame.width - (pill > 0 ? pill + 8 : 0))
             note.frame = NSRect(x: 0, y: floor((row.frame.height - lineHeight) / 2), width: max(0, words), height: lineHeight)
             button.frame = NSRect(x: note.frame.maxX + 8, y: 0, width: pill, height: row.frame.height)
-            button.layer?.cornerRadius = row.frame.height / 2
-            shelf = row.frame.maxY
+            button.layer?.cornerRadius = min(row.frame.height / 2, HubLook.pill)
+            contentTop = row.frame.minY - 6
         }
+        // The foot of the window: with the box gone to the top, the tabs run down to here.
+        let shelf: CGFloat = 4
+        let textTop = contentTop + 2  // the list and the note pad themselves 2 points less
         let open = sheet != nil
 
         // Today. A panel that says 1 point or less has nothing to show and gets no room. In a
@@ -524,10 +588,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         var top = topHeight > 1 ? topHeight : 0
         var bottom = bottomHeight > 1 ? bottomHeight : 0
         let line = ceil(14 * z * 1.5)
-        if hostTop - top - (shelf + 2 + bottom) < 3 * line { bottom = 0 }
-        if hostTop - top - (shelf + 6) < line { top = 0 }
+        if contentTop - top - (shelf + 2 + bottom) < 3 * line { bottom = 0 }
+        if contentTop - top - (shelf + 6) < line { top = 0 }
         var listBottom = bottom > 0 ? shelf + 2 + bottom : shelf + 6
-        let listTop = top > 0 ? hostTop - top : textTop
+        let listTop = top > 0 ? contentTop - top : textTop
         listScroll.frame = NSRect(x: 12, y: listBottom, width: w - 24, height: max(0, listTop - listBottom))
         // A list shorter than its room is only as tall as what it holds, and the bottom panel sits
         // right under it. One that runs over fills the room, the panel above the box, and fades
@@ -543,7 +607,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         fadeList(over)
         // An empty panel keeps a sliver at its edge, so it can still say when it has something.
-        topHost.frame = NSRect(x: 0, y: hostTop - max(top, 1), width: w, height: max(top, 1))
+        topHost.frame = NSRect(x: 0, y: contentTop - max(top, 1), width: w, height: max(top, 1))
         let underList = bottom > 0 ? listBottom - bottom : shelf + 2
         bottomHost.frame = NSRect(x: 0, y: max(shelf + 2, underList), width: w, height: max(bottom, 1))
         // (Not while a sheet is sliding: what it covers is still fading under it.)
@@ -553,8 +617,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             bottomHost.isHidden = !today || (bottom == 0 && bottomHeight > 1)
         }
 
-        weekHost.frame = NSRect(x: 0, y: shelf + 2, width: w, height: max(0, hostTop - shelf - 2))
+        weekHost.frame = NSRect(x: 0, y: shelf + 2, width: w, height: max(0, contentTop - shelf - 2))
         gitaHost.frame = weekHost.frame
+        // The journal runs to the bottom: it has no box.
+        journalHost.frame = NSRect(x: 0, y: 10, width: w, height: max(0, hostTop - 10))
 
         // The note ends above the box, and makes room for its count when that shows.
         counter.frame = NSRect(x: w - 108, y: shelf + 6, width: 90, height: 13)
@@ -620,36 +686,59 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private func layoutHeader() {
         guard let tabs, let top = tabs.superview?.bounds.height, let w = tabs.superview?.bounds.width else { return }
         // The tabs end on the margin, like everything under them.
-        tabs.frame.origin = NSPoint(x: w - tabs.frame.width - HubLook.margin, y: top - 8 - tabs.frame.height)
+        tabs.frame.origin = NSPoint(x: w - tabs.frame.width - HubLook.margin, y: top - 12 - tabs.frame.height)
         let today = tab == .list
         let talking = AskController.shared.session != nil
         // Nearest the tabs first, each with the title it falls back to in a narrow window.
         let wanted: [(button: NSButton, show: Bool, title: String, short: String)] = [
-            (closeButton, sheet != nil, "Close", "Close"),
-            (newButton, sheet == .chat && talking, "New", "New"),
+            (closeButton, sheet != nil && sheet != .chat, "Close", "Close"),
+            (newButton, sheet == .chat, "", ""),
+            (earlierButton, sheet == .chat, "Earlier", "Earlier"),
             (planButton, today, "Plan today", "Plan"),
-            (viewButton, today && Missions.on, Self.viewTitle, "View"),
-            (chatButton, sheet == nil && talking, "Chat", "Chat")]
+            (viewButton, today && Missions.on, Self.viewTitle, "View")]
         for b in wanted where !b.show { b.button.isHidden = true }
         let shown = wanted.filter(\.show)
-        let room = tabs.frame.minX - 8 - HubLook.margin
+        placeRecordButton(midY: tabs.frame.midY)
+        // The record circle and Chat keep the corner, so neither moves when a sheet comes or goes.
+        // Chat is a word in the tabs now; its old button stays hidden.
+        chatButton.isHidden = true
+        earlierButton.state = AskController.shared.showingEarlier ? .on : .off
+        // Room to breathe: 16 points between the buttons and the tabs, 8 between buttons.
+        let left = recordButton.frame.maxX + 8
+        let room = tabs.frame.minX - 16 - left
         func fits(_ titles: [String]) -> Bool {
             for (b, title) in zip(shown, titles) where b.button.title != title {
                 b.button.title = title
                 b.button.sizeToFit()
             }
-            return shown.map(\.button.frame.width).reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 6 <= room
+            return shown.map(\.button.frame.width).reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 8 <= room
         }
         // Too narrow for the full titles: Plan today shortens first, then the view's name.
         var short = 0
         while !fits(shown.enumerated().map { $0.offset < short ? $0.element.short : $0.element.title }), short < shown.count { short += 1 }
-        var x = tabs.frame.minX - 8
+        var x = tabs.frame.minX - 16
         for b in shown {
             x -= b.button.frame.width
             b.button.frame.origin = NSPoint(x: x, y: round(tabs.frame.midY - b.button.frame.height / 2))
-            b.button.isHidden = x < HubLook.margin   // still no room: the tabs stay, the extra goes
-            x -= 6
+            b.button.isHidden = x < left   // still no room: the tabs stay, the extra goes
+            x -= 8
         }
+    }
+
+    @objc private func recordClicked() { ScreenRecorder.shared.toggle() }
+
+    /// A circle; while recording, a red stop with the time so far.
+    private func placeRecordButton(midY: CGFloat) {
+        let recorder = ScreenRecorder.shared
+        let on = recorder.state == .recording
+        let symbol = NSImage(systemSymbolName: on ? "stop.circle.fill" : "record.circle", accessibilityDescription: "Record")
+        recordButton.image = symbol?.withSymbolConfiguration(.init(paletteColors: on ? [.white, .systemRed] : [.systemRed]))
+        let seconds = Int(Date().timeIntervalSince(recorder.began))
+        recordButton.title = on ? String(format: "%d:%02d", seconds / 60, seconds % 60) : recorder.state == .saving ? "Saving\u{2026}" : ""
+        recordButton.imagePosition = recordButton.title.isEmpty ? .imageOnly : .imageLeading
+        recordButton.toolTip = on ? "Stop recording" : "Record your screen and voice, to show what\u{2019}s not working"
+        recordButton.sizeToFit()
+        recordButton.frame.origin = NSPoint(x: HubLook.margin, y: round(midY - recordButton.frame.height / 2))
     }
 
     /// The header's words follow the text size up to 1.4 times, and its controls go up a size
@@ -659,17 +748,25 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let z = CGFloat(Ask.textScale)
         let font = NSFont.systemFont(ofSize: 11 * min(z, 1.4))
         let size: NSControl.ControlSize = z > 1.3 ? .regular : .small
-        for c in [tabs, planButton, viewButton, newButton, closeButton, chatButton] as [NSControl?] {
+        for c in [tabs, planButton, viewButton, newButton, earlierButton, closeButton, chatButton, recordButton] as [NSControl?] {
             guard let c else { continue }
             c.controlSize = size
             c.font = font
+            // One ink for every header word and symbol; the record circle keeps its red.
+            if let b = c as? NSButton, b !== recordButton { b.contentTintColor = Self.ink }
             c.sizeToFit()
         }
         layoutHeader()
     }
 
-    /// New: the conversation ends, and with it the sheet; the cursor goes to the box (conversationEnded).
-    @objc private func newChat() { AskController.shared.endConversation() }
+    /// +: a fresh chat, like a new browser tab; the sheet stays up with the cursor in its field.
+    /// The one you were in is kept with your earlier chats.
+    @objc private func newChat() {
+        AskController.shared.startFresh()
+        focusTab()
+    }
+
+    @objc private func earlierClicked() { AskController.shared.toggleEarlier() }
 
     @objc private func planToday() { PlanTodayController.shared.show() }
 
@@ -750,6 +847,13 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let line = addField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         // An empty line does nothing, and nor does a second Return while the first line is being read.
         guard boxWaiting == nil, !line.isEmpty else { then?(boxReport(boxWaiting == nil ? "empty" : "busy")); return }
+        if !ask, line.range(of: #"^print( out)?( my| the)?( to-?do)?( list)?[.!]?$"#, options: [.regularExpression, .caseInsensitive]) != nil,
+           line.lowercased().contains("list") {
+            addField.stringValue = ""
+            printList()
+            then?(boxReport("print", why: "print"))
+            return
+        }
         if ask || base == .gita {
             boxAsk(line)
             then?(boxReport("ask", why: base == .gita ? "geeta tab" : "asked for"))
@@ -825,7 +929,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let app = returnTo ?? (front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front)
         // The sheet first: with the conversation in front the answer arrives in it, not beside the pointer.
         show(.chat, activate: isKey)
-        AskController.shared.ask(line, about: app)
+        AskController.shared.ask(line, about: app, typed: true)
     }
 
     @objc private func boxButtonPressed() {
@@ -1244,6 +1348,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         return .open
     }
 
+    @objc private func printList() {
+        ListPrint.now { [weak self] said in
+            self?.showBoxNote(said, button: nil)
+        }
+    }
+
     private func listMenu(for index: Int) -> NSMenu {
         let menu = NSMenu()
         let state = currentState(index)
@@ -1329,6 +1439,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         del.target = self
         del.representedObject = [index, "delete"] as [Any]
         menu.addItem(del)
+        menu.addItem(.separator())
+        let print = NSMenuItem(title: "Print list", action: #selector(printList), keyEquivalent: "")
+        print.target = self
+        menu.addItem(print)
         return menu
     }
 
@@ -1456,6 +1570,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     func hide() {
         guard let panel, panel.isVisible else { return }
         save()
+        UserDefaults.standard.set(sheet?.rawValue ?? -1, forKey: "hubSheet")   // lastOpen
         if Self.docked {
             hiding = true
             var out = panel.frame
@@ -1587,7 +1702,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         p.onNew = { [weak self] in
             guard let self else { return false }
-            if self.tab == .chat, AskController.shared.session != nil { self.newChat(); return true }
+            if self.tab == .chat { self.newChat(); return true }
             if self.sheet == nil { self.panel?.makeFirstResponder(self.addField); return true }
             return false
         }
@@ -1691,14 +1806,17 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         gitaHost = NSHostingView(rootView: AnyView(GitaView()))
         gitaHost.sizingOptions = []
         gitaHost.isHidden = true
-        for host in [topHost, bottomHost, weekHost, gitaHost] { bg.addSubview(host!) }
+        journalHost = NSHostingView(rootView: AnyView(JournalView()))
+        journalHost.sizingOptions = []
+        journalHost.isHidden = true
+        for host in [topHost, bottomHost, weekHost, gitaHost, journalHost] { bg.addSubview(host!) }
 
         // The box at the bottom of every tab: type, Return, and the line is added to today's list
         // or asked ("The box", above). Drawn like Chat's field: a soft fill, no bezel, the text
         // size of the list (styleBox sets the font and colours, layoutContent its place).
         let box = NSView(frame: NSRect(x: 12, y: 12, width: size.width - 24, height: 34))
         box.wantsLayer = true
-        box.layer?.cornerRadius = 10
+        box.layer?.cornerRadius = HubLook.radius
         box.isHidden = true
         let add = BoxField(frame: box.bounds.insetBy(dx: 6, dy: 8))
         add.isBordered = false
@@ -1740,7 +1858,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
         // The sheet: everything under the header row, over the tab and the box. At its top the
         // strip (the day in one line), under it the conversation or the Claude Code chats.
-        let over = NSView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height - 38))
+        let over = NSView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height - 46))
         over.isHidden = true
         bg.addSubview(over)
         sheetView = over
@@ -1758,22 +1876,22 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         statusHost = host()
         statusHost.rootView = AnyView(ChatsCard(model: CodeChatsController.shared.model))
 
-        let tabs = NSSegmentedControl(labels: ["Today", "Week", "Notes"] + (Gita.on ? ["Geeta"] : []), trackingMode: .selectOne,
-                                      target: self, action: #selector(tabChanged))
+        let tabs = TextTabs(labels: Self.jumpOrder.map(\.name), target: self, action: #selector(tabChanged))
         tabs.selectedSegment = Self.bases.firstIndex(of: base) ?? 0
         tabs.sizeToFit()
-        tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - HubLook.margin, y: size.height - 8 - tabs.frame.height)
+        tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - HubLook.margin, y: size.height - 12 - tabs.frame.height)
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
         bg.addSubview(tabs)
         self.tabs = tabs
+        tabs.toolTip = Self.jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
+            + " \u{2014} \u{21E7}\u{21E5} for the next one"
 
         // What is in front offers, to the left of the tabs (layoutHeader places and shows them).
         // Today: Plan today builds today's section from earlier days' open items plus new ones, and
         // the other button says how the list is grouped and changes it. A sheet: Close, and New for
         // the conversation. Chat brings a conversation that is going back up.
         func action(_ title: String, _ selector: Selector) -> NSButton {
-            let b = NSButton(title: title, target: self, action: selector)
-            b.bezelStyle = .accessoryBarAction   // its size and font: styleHeader
+            let b = HeaderButton(title: title, target: self, action: selector)   // its size and font: styleHeader
             b.autoresizingMask = [.minXMargin, .minYMargin]
             b.isHidden = true
             bg.addSubview(b)
@@ -1781,12 +1899,28 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         planButton = action("Plan today", #selector(planToday))
         viewButton = action("By day", #selector(viewMenu(_:)))
-        newButton = action("New", #selector(newChat))
-        newButton.toolTip = "Start a new conversation (\u{2318}N)"
+        newButton = action("", #selector(newChat))
+        newButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New chat")
+        newButton.imagePosition = .imageOnly
+        newButton.toolTip = "New chat (\u{2318}N)"
+        earlierButton = action("Earlier", #selector(earlierClicked))
+        earlierButton.setButtonType(.pushOnPushOff)
+        earlierButton.toolTip = "Your earlier chats"
         closeButton = action("Close", #selector(closeClicked))
         closeButton.toolTip = "Close this (Esc)"
         chatButton = action("Chat", #selector(chatClicked))
-        chatButton.toolTip = "Back to the conversation"
+        chatButton.toolTip = "Open or close your chats (\u{2318}\(Self.jumpOrder.count))"
+        chatButton.setButtonType(.pushOnPushOff)
+        chatButton.autoresizingMask = [.maxXMargin, .minYMargin]
+        chatButton.isHidden = true
+        // Top left, always there: record the screen and your voice.
+        recordButton = action("", #selector(recordClicked))
+        recordButton.autoresizingMask = [.maxXMargin, .minYMargin]
+        recordButton.imagePosition = .imageLeading
+        recordButton.isHidden = false
+        NotificationCenter.default.addObserver(forName: ScreenRecorder.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.layoutHeader()
+        }
         NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak self] _ in
             self?.layoutHeader()
             self?.layoutContent()
@@ -1830,7 +1964,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             editor.textColor = colour
             editor.typingAttributes[.foregroundColor] = colour
         }
-        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow)" : "Ask or add", attributes: [.font: font, .foregroundColor: Self.ink.withAlphaComponent(0.7)])
+        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow), then Return" : "Ask, or add a to-do, then Return", attributes: [.font: font, .foregroundColor: Self.ink.withAlphaComponent(0.7)])
         let fill = Self.ink.withAlphaComponent(0.12).cgColor
         box.layer?.backgroundColor = fill
         let cut = NSMutableParagraphStyle()
@@ -1972,15 +2106,23 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 /// window's edge, or none when the sheet's own field follows.
 struct SheetCard<Content: View>: View {
     var below: CGFloat = 12
+    /// Straight on the window's ground, edge to edge, as a chat is: no card behind it.
+    var plain = false
     @ViewBuilder var content: Content
     @ObservedObject private var look = HubLook.shared
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(look.fill, in: RoundedRectangle(cornerRadius: 10))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .padding(.horizontal, HubLook.margin).padding(.top, 10).padding(.bottom, below)
+        if plain {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.top, 4).padding(.bottom, below)
+        } else {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
+                .clipShape(RoundedRectangle(cornerRadius: HubLook.radius))
+                .padding(.horizontal, HubLook.margin).padding(.top, 10).padding(.bottom, below)
+        }
     }
 }
 
@@ -2194,7 +2336,13 @@ final class StickyPanel: NSPanel {
         guard flags.contains(.command), let key = event.charactersIgnoringModifiers?.lowercased()
         else { return super.performKeyEquivalent(with: event) }
         let shift = flags.contains(.shift)
+        // The journal's Markdown keys and Save, while its text has the cursor.
+        if let j = firstResponder as? JournalTextView, j.handleKey(key, shift: shift, code: event.keyCode) { return true }
         if key == "l" && !shift { onToggleDone?(); return true }
+        // ⌘I: the Geeta's Night page on and off, while it is in front.
+        if key == "i" && !shift, StickyNoteController.shared.base == .gita, StickyNoteController.shared.sheet == nil {
+            GitaLook.toggleNight(); return true
+        }
         if key == "," { PointWindowController.shared.show(.settings); return true }
         switch key {   // text size of the conversation
         case "=", "+": Ask.stepTextScale(1); return true
@@ -2204,6 +2352,12 @@ final class StickyPanel: NSPanel {
         default: break
         }
         if key == "n" && !shift, onNew?() == true { return true }
+        if !shift, let n = Int(key), StickyNoteController.shared.jump(to: n) { return true }
+        // Chat: ⌘[ back to your chats, ⌘F search them.
+        if StickyNoteController.shared.sheet == .chat, !shift {
+            if key == "[" { AskController.shared.showList(); return true }
+            if key == "f" { AskController.shared.showList(); NotificationCenter.default.post(name: ChatMarks.focusSearch, object: nil); return true }
+        }
         if event.keyCode == 36 || event.keyCode == 76, onAskReturn?() == true { return true }
         let action: Selector?
         switch key {

@@ -305,7 +305,7 @@ private struct FBPrimary: ButtonStyle {
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(enabled ? Color.white : FB.muted)
             .padding(.horizontal, 26).frame(minHeight: 44)
-            .background(Capsule().fill(enabled ? FB.red : FB.raised))
+            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(enabled ? FB.red : FB.raised))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
@@ -315,7 +315,7 @@ private struct FBQuiet: ButtonStyle {
         configuration.label
             .font(.system(size: 15, weight: .bold)).foregroundStyle(FB.ink)
             .padding(.horizontal, 26).frame(minHeight: 44)
-            .background(Capsule().fill(FB.raised))
+            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(FB.raised))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
