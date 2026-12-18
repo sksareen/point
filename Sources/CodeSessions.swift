@@ -602,15 +602,26 @@ struct ChatBubble: View {
     let scale: Double
     /// The column's width, when known, so the bubble can stop at four fifths of it.
     var column: CGFloat? = nil
+    /// Set for your own dictated messages in Point's chat: select words to correct what was heard
+    /// (SpeechFix.swift). Returns a line saying what happened.
+    var onCorrect: ((NSRange, String) -> String)? = nil
     @ObservedObject private var look = HubLook.shared
 
-    var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: column.map { $0 * 0.2 } ?? 48)
+    @ViewBuilder private var words: some View {
+        if let onCorrect {
+            CorrectableText(text: text, size: HubLook.Size.reading * scale, onCorrect: onCorrect)
+        } else {
             Text(text).font(.hub(size: HubLook.Size.reading * scale)).lineSpacing(HubLook.leading(HubLook.Size.reading * scale))
                 .textSelection(.enabled)
                 .lineLimit(40).truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: column.map { $0 * 0.2 } ?? 48)
+            words
                 // A large corner, and the medium one where the bubble points at its sender.
                 .padding(.horizontal, HubLook.Space.m * (1 + scale) / 2).padding(.vertical, HubLook.Space.s * (1 + scale) / 2)
                 .background(UnevenRoundedRectangle(topLeadingRadius: HubLook.Corner.large, bottomLeadingRadius: HubLook.Corner.large,

@@ -433,6 +433,20 @@ enum AskRouter {
 
 final class AskSession: ObservableObject {
     @Published var turns: [Ask.Turn] = []
+
+    /// You fixed words dictation got wrong in one of your messages: the message reads as you said
+    /// it, and the change is remembered for next time (SpeechFix). Returns what to tell you.
+    func correct(_ id: UUID, range: NSRange, to right: String) -> String {
+        guard let i = turns.firstIndex(where: { $0.id == id }) else { return "" }
+        let q = turns[i].question as NSString
+        guard range.location + range.length <= q.length else { return "" }
+        let heard = q.substring(with: range)
+        turns[i].question = q.replacingCharacters(in: range, with: right)
+        let learned = SpeechFix.remember(heard: heard, right: right)
+        if learned.isEmpty { return "Fixed here. Not learned: everyday words are left alone so normal sentences don\u{2019}t change." }
+        return "Fixed. Next time \u{201C}" + learned.map(\.heard).joined(separator: "\u{201D}, \u{201C}") + "\u{201D} becomes \u{201C}"
+            + learned.map(\.right).joined(separator: "\u{201D}, \u{201C}") + "\u{201D}."
+    }
     @Published var source = "Looking at what's in front of you…"
     @Published var busy = false
 
@@ -1255,7 +1269,9 @@ struct AskTurnView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HubLook.Space.l * scale) {
             if !turn.question.isEmpty {
-                ChatBubble(text: turn.question, scale: scale, column: column)
+                ChatBubble(text: turn.question, scale: scale, column: column) { range, right in
+                    session.correct(turn.id, range: range, to: right)
+                }
                 // What the answer is about, only when something in front was actually read.
                 if turn.id == session.turns.first?.id, session.context?.hasMaterial == true {
                     HStack(spacing: HubLook.Space.xs) {
