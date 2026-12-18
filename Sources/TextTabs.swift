@@ -13,7 +13,7 @@ final class TextTabs: NSControl {
     /// The word being dragged, drawn under the cursor while the others make room.
     private var dragging: (index: Int, x: CGFloat)?
     /// Space between two words.
-    private var gap: CGFloat { round(font!.pointSize * 1.6) }
+    private var gap: CGFloat { round(font!.pointSize * 1.2) }
     private static let dot: CGFloat = 4
     private var hovered: Int?
     private var tracking: NSTrackingArea?
