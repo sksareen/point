@@ -131,8 +131,9 @@ final class WindowSnap {
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                   nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                guard id.signature == WindowSnap.signature else { return OSStatus(eventNotHandledErr) }
                 let all = SnapLayout.allCases
-                if id.signature == WindowSnap.signature, Int(id.id) < all.count {
+                if Int(id.id) < all.count {
                     let layout = all[Int(id.id)]
                     DispatchQueue.main.async { WindowSnap.shared.perform(layout) }
                 }

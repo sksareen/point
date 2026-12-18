@@ -501,6 +501,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         gesture.install()
         installStickyHotkey()
         WindowSnap.shared.install(in: statusItem.menu)
+        Launcher.shared.install(in: statusItem.menu)
     }
 
     /// ⌃⇧N — alternative to double-tapping the trigger key.
