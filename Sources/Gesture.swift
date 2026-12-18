@@ -556,7 +556,7 @@ func deliver(path: String, transcript: String, target: NSRunningApplication?,
     }
 
     // Chat apps and browsers can't open a local path: paste the words, then the picture itself.
-    // The picture is left on the clipboard so it can be pasted again elsewhere.
+    // Afterwards the clipboard holds both, so pasting again elsewhere gives the words and the picture.
     let pasteImage = {
         guard let png = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
             onPasted()
@@ -566,11 +566,19 @@ func deliver(path: String, transcript: String, target: NSRunningApplication?,
         item.setData(png, forType: .png)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([item])
+        let ours = NSPasteboard.general.changeCount
         NSLog("Point: pasting screenshot image into %@", target?.localizedName ?? "front app")
         if let target, NSWorkspace.shared.frontmostApplication != target { target.activate() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             postCommandV()
             onPasted()
+            guard !transcript.isEmpty else { return }
+            // Swap in words + picture once the target has read the image, unless you copied
+            // something else in the meantime.
+            DispatchQueue.main.asyncAfter(deadline: .now() + PASTE_SETTLE) {
+                guard NSPasteboard.general.changeCount == ours else { return }
+                copyWordsAndPicture(transcript, png: png)
+            }
         }
     }
     if transcript.isEmpty {
@@ -580,6 +588,27 @@ func deliver(path: String, transcript: String, target: NSRunningApplication?,
             DispatchQueue.main.asyncAfter(deadline: .now() + PASTE_SETTLE, execute: pasteImage)
         }
     }
+}
+
+/// One clipboard item carrying the words and the screenshot together: rich-text apps (Notes, Mail,
+/// Messages) take the RTFD with the picture inline, browsers and chat apps get the text and the
+/// PNG, and text-only apps take the plain words.
+func copyWordsAndPicture(_ text: String, png: Data) {
+    let item = NSPasteboardItem()
+    item.setString(text, forType: .string)
+    let attachment = NSTextAttachment(fileWrapper: {
+        let w = FileWrapper(regularFileWithContents: png)
+        w.preferredFilename = "screenshot.png"
+        return w
+    }())
+    let rich = NSMutableAttributedString(string: text + "\n")
+    rich.append(NSAttributedString(attachment: attachment))
+    if let rtfd = rich.rtfd(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]) {
+        item.setData(rtfd, forType: .rtfd)
+    }
+    item.setData(png, forType: .png)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects([item])
 }
 
 /// Put `text` on the clipboard (it stays there) and paste it at the text caret of `target`.
