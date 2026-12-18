@@ -1197,12 +1197,19 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// What the card above the list offers (TodayTop's Now or Next up): whether one shows, and
     /// the to-do on it. The list leaves that to-do out of its own next few.
-    struct ListCard: Equatable { var shows = false; var task: String? }
+    /// `stale`: the to-do that has sat longest, tagged with its days on its own row.
+    struct ListCard: Equatable { var shows = false; var task: String?; var stale: String?; var staleDays = 0 }
     private static var listCard: ListCard {
         let d = HubModel.shared.data
-        if let now = d.now { return ListCard(shows: true, task: now.focusing && !now.task.isEmpty ? now.task : nil) }
-        let strip = d.missionsOn && !d.missions.isEmpty
-        return ListCard(shows: strip && d.next != nil, task: strip ? d.next?.task : nil)
+        var c: ListCard
+        if let now = d.now { c = ListCard(shows: true, task: now.focusing && !now.task.isEmpty ? now.task : nil) }
+        else {
+            let strip = d.missionsOn && !d.missions.isEmpty
+            c = ListCard(shows: strip && d.next != nil, task: strip ? d.next?.task : nil)
+        }
+        c.stale = d.stale?.task
+        c.staleDays = d.stale?.days ?? 0
+        return c
     }
     private var listCardDrawn = ListCard()
 
@@ -1298,7 +1305,15 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 attrs[.foregroundColor] = inkHead
                 attrs[.font] = NSFontManager.shared.convert(body, toHaveTrait: .italicFontMask)
             }
-            let drawn = NSMutableAttributedString(string: shown + "\n", attributes: attrs)
+            // The to-do that has sat longest says so on its own row ("5 days"), in place of a card.
+            var tag: String?
+            if let stale = card.stale, !struck, attrs[ListTextView.lineKey] != nil,
+               Missions.key(String(shown.dropFirst(3))) == Missions.key(stale) { tag = "  \(card.staleDays) days" }
+            let drawn = NSMutableAttributedString(string: shown + (tag ?? "") + "\n", attributes: attrs)
+            if let tag {
+                drawn.addAttributes([.font: small, .foregroundColor: inkFaint],
+                                    range: NSRange(location: (shown as NSString).length, length: (tag as NSString).length))
+            }
             // The line goes through the words only, not through the mark and the gap after it.
             let words = (shown as NSString).length - 3
             if struck, words > 0 {
@@ -1337,11 +1352,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 if let label = group.label { keys[ListTextView.headKey] = label; keys[ListTextView.filterKey] = label }
                 h.addAttributes(keys, range: NSRange(location: 0, length: h.length))
                 out.append(h)
-                if items.isEmpty {
-                    out.append(NSAttributedString(string: "Nothing open.\n", attributes: [
-                        .font: small, .foregroundColor: inkFaint, .paragraphStyle: para, ListTextView.sectionKey: group.label ?? ""]))
+                // The card above already shows the next one: each to-do once. An empty mission is its heading alone.
+                for item in items where card.task.map({ Missions.key($0) != Missions.key(item.text) }) ?? true {
+                    if let drawn = draw(item.line, group.label ?? "") { out.append(drawn) }
                 }
-                for item in items { if let drawn = draw(item.line, group.label ?? "") { out.append(drawn) } }
             }
             if out.length == 0 { out.append(NSAttributedString(string: "Nothing on the list.", attributes: [.font: body, .foregroundColor: inkHead])) }
             return out

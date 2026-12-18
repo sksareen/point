@@ -111,7 +111,7 @@ struct TodayTop: View {
             }
         }
         .padding(.top, showsStrip ? HubLook.Space.l : 0)
-        if let stale = data.stale, data.now == nil { staleRow(stale) }
+        // The to-do that has sat longest is tagged on its row in the list ("5 days"), not shown again here.
     }
 
     /// "4 days" once a to-do has sat a while; nothing before that.
