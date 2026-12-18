@@ -422,12 +422,23 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     func nextTab() { switchTab() }
 
-    /// ⌘1, ⌘2, …: straight to a tab, in the order Shift-Tab goes (Today, Week, Notes, Geeta, Chat).
+    /// The tabs in the order they show and Shift-Tab goes (Today, Journal, …, Chat).
     static var jumpOrder: [(tab: Tab, name: String)] {
         bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : $0 == .meetings ? "Meetings" : $0 == .projects ? "Projects" : "Geeta") } + [(.chat, "Chat")]
     }
+    /// The number keys: Today ⌘1, Chat ⌘2, then the other tabs in the order they show.
+    static var keyOrder: [(tab: Tab, name: String)] {
+        let all = jumpOrder
+        guard let chat = all.last, all.count > 2 else { return all }
+        return [all[0], chat] + all.dropFirst().dropLast()
+    }
+    /// What the tab words' tooltip says: each tab and its key, in the order they show.
+    static var keyHint: String {
+        let keys = keyOrder
+        return jumpOrder.map { t in "\(t.name) \u{2318}\((keys.firstIndex { $0.tab == t.tab } ?? 0) + 1)" }.joined(separator: " \u{00B7} ")
+    }
     func jump(to number: Int) -> Bool {
-        let order = Self.jumpOrder
+        let order = Self.keyOrder
         guard number >= 1, number <= order.count else { return false }
         let t = order[number - 1].tab
         if t == .chat { if sheet != .chat { go(sheet: .chat) } } else { go(to: t, sheet: nil) }
@@ -455,7 +466,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         tabs.sizeToFit()
         tabs.frame.origin.x = right - tabs.frame.width
         tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.segment(base)
-        tabs.toolTip = Self.jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
+        tabs.toolTip = Self.keyHint
             + " \u{2014} \u{21E7}\u{21E5} for the next one"
         layoutHeader()
     }
@@ -2004,7 +2015,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
         bg.addSubview(tabs)
         self.tabs = tabs
-        tabs.toolTip = Self.jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
+        tabs.toolTip = Self.keyHint
             + " \u{2014} \u{21E7}\u{21E5} for the next one"
         // Meetings shows up as a tab with the first meeting.
         NotificationCenter.default.addObserver(forName: MeetingsModel.changed, object: nil, queue: .main) { [weak self] _ in
@@ -2040,7 +2051,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         closeButton = action("Close", #selector(closeClicked))
         closeButton.toolTip = "Close this (Esc)"
         chatButton = action("Chat", #selector(chatClicked))
-        chatButton.toolTip = "Open or close your chats (\u{2318}\(Self.jumpOrder.count))"
+        chatButton.toolTip = "Open or close your chats (\u{2318}2)"
         chatButton.setButtonType(.pushOnPushOff)
         chatButton.autoresizingMask = [.maxXMargin, .minYMargin]
         chatButton.isHidden = true
