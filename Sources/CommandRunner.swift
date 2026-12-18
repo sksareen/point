@@ -22,7 +22,8 @@ enum VoiceCommands {
         guard let command = VoiceCommand.parse(
             text, timerRunning: Countdown.shared.running, focusActive: FocusSession.shared.active,
             offerPending: Offers.shared.pending != nil, canSuggest: Offers.enabled,
-            focusAsking: FocusSession.shared.asking != nil, reachYes: Reachout.shared.hasYes) else { return ask(text, target: target) }
+            focusAsking: FocusSession.shared.asking != nil, reachYes: Reachout.shared.hasYes,
+            meetingRecording: MeetingsModel.shared.recording) else { return ask(text, target: target) }
         var undo: () -> Void = {}
         let did: String
         switch command {
@@ -64,6 +65,16 @@ enum VoiceCommands {
             CodeChatsController.shared.show()
             undo = { CodeChatsController.shared.close() }
             did = "Your chats"
+        case .meetingNotes(let start):
+            if start {
+                MeetingsModel.shared.start()
+                StickyNoteController.shared.show(.meetings, activate: false)
+                undo = { MeetingsModel.shared.discardCurrent() }
+                did = "Taking notes"
+            } else {
+                MeetingsModel.shared.stop()
+                did = "Notes stopped · writing them up"
+            }
         case .note(let body):
             guard let take = StickyNoteController.shared.addNote(body) else { return false }
             undo = take

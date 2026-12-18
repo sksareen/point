@@ -6,7 +6,8 @@
 import AppKit
 
 final class TextTabs: NSControl {
-    private let labels: [String]
+    /// Changes when a tab comes or goes (Meetings, after the first one).
+    var labels: [String] { didSet { needsDisplay = true } }
     /// Space between two words.
     private var gap: CGFloat { round(font!.pointSize * 1.2) }
     private static let dot: CGFloat = 4

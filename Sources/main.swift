@@ -234,6 +234,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AudioMute.restore()
+        MeetingsModel.shared.quitting()
         StayLog.shared.flush()
         FocusSession.shared.flush()
     }
@@ -261,6 +262,13 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         stickyItem.action = #selector(toggleSticky)
         stickyItem.target = self
         menu.addItem(stickyItem)
+        meetingItem.action = #selector(toggleMeeting)
+        meetingItem.target = self
+        menu.addItem(meetingItem)
+        refreshMeetingItem()
+        NotificationCenter.default.addObserver(forName: MeetingsModel.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshMeetingItem()
+        }
         menu.addItem(.separator())
 
         menu.addItem(timerMenuItem())
@@ -296,6 +304,22 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func toggleSticky() { StickyNoteController.shared.toggle() }
+
+    // ─── Meeting notes (Meetings.swift) ──────────────────────────────────────
+
+    private let meetingItem = NSMenuItem(title: "Take meeting notes", action: nil, keyEquivalent: "")
+
+    @objc func toggleMeeting() {
+        let model = MeetingsModel.shared
+        model.toggle()
+        StickyNoteController.shared.show(.meetings)
+    }
+
+    private func refreshMeetingItem() {
+        let on = MeetingsModel.shared.recording
+        meetingItem.title = on ? "Stop meeting notes" : "Take meeting notes"
+        statusItem.button?.contentTintColor = on ? .systemRed : nil
+    }
     @objc func printList() {
         ListPrint.now { CompanionDot.shared.say($0) }
     }
@@ -501,6 +525,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         gesture.install()
         installStickyHotkey()
         WindowSnap.shared.install(in: statusItem.menu)
+        MeetingWatch.shared.start()
         Launcher.shared.install(in: statusItem.menu)
     }
 

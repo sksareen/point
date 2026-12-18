@@ -57,9 +57,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// Point's one window has three tabs: Today (`list`: the to-do list between its two panels),
     /// Week and Notes. ⇧⇥ goes to the next one. The conversation (`chat`) and the Claude Code
     /// chats (`status`) are sheets that slide up over whichever tab is in front.
-    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita, journal }
+    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita, journal, meetings }
     /// The tabs, in the order the control shows them. Geeta only with its notes file.
-    private static var bases: [Tab] { [.list] + (Journal.on ? [.journal] : []) + [.week, .note] + (Gita.on ? [.gita] : []) }
+    private static var bases: [Tab] {
+        [.list] + (Journal.on ? [.journal] : []) + [.week, .note]
+            + (MeetingsModel.shared.recording || MeetingsModel.any ? [.meetings] : []) + (Gita.on ? [.gita] : [])
+    }
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
     private var topHost: NSHostingView<AnyView>!
@@ -67,6 +70,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private var weekHost: NSHostingView<AnyView>!
     private var gitaHost: NSHostingView<AnyView>!
     private var journalHost: NSHostingView<AnyView>!
+    private var meetingsHost: NSHostingView<AnyView>!
     private var stripHost: NSHostingView<AnyView>!
     private var sheetView: NSView!
     /// The tab in front, kept between openings and launches. A saved Chat or Status, from when
@@ -359,7 +363,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             }
             if !put() { DispatchQueue.main.async { _ = put() } }
         case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
-        case .status: panel?.makeFirstResponder(nil)
+        case .status, .meetings: panel?.makeFirstResponder(nil)
         }
     }
 
@@ -369,7 +373,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// ⌘1, ⌘2, …: straight to a tab, in the order Shift-Tab goes (Today, Week, Notes, Geeta, Chat).
     static var jumpOrder: [(tab: Tab, name: String)] {
-        bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : "Geeta") } + [(.chat, "Chat")]
+        bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : $0 == .meetings ? "Meetings" : "Geeta") } + [(.chat, "Chat")]
     }
     func jump(to number: Int) -> Bool {
         let order = Self.jumpOrder
@@ -388,6 +392,21 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         if sheet == nil, at == Self.bases.count - 1 { go(sheet: .chat); focusTab(); return }
         go(to: Self.bases[(at + 1) % Self.bases.count], sheet: nil)
         focusTab()
+    }
+
+    /// The tab words again, after one came or went.
+    private func refreshTabs() {
+        guard let tabs else { return }
+        let names = Self.jumpOrder.map(\.name)
+        guard names != tabs.labels else { return }
+        let right = tabs.frame.maxX
+        tabs.labels = names
+        tabs.sizeToFit()
+        tabs.frame.origin.x = right - tabs.frame.width
+        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.bases.firstIndex(of: base) ?? 0
+        tabs.toolTip = Self.jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
+            + " \u{2014} \u{21E7}\u{21E5} for the next one"
+        layoutHeader()
     }
 
     @objc private func tabChanged() {
@@ -453,7 +472,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// What a tab shows with no sheet over it.
     private var baseViews: [NSView] {
-        ([topHost, listScroll, bottomHost, weekHost, gitaHost, journalHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
+        ([topHost, listScroll, bottomHost, weekHost, gitaHost, journalHost, meetingsHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
     }
 
     /// Shows and hides the views for the tab and sheet as they are now.
@@ -467,9 +486,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         gitaHost.isHidden = base != .gita || open
         Gita.inView = base == .gita
         journalHost.isHidden = base != .journal || open
+        meetingsHost.isHidden = base != .meetings || open
         noteScroll.isHidden = base != .note || open
         // The journal has its own Save: no box under it.
-        addBox.isHidden = open || base == .journal
+        addBox.isHidden = open || base == .journal || base == .meetings
         placeBoxNote()
         updateCounter()   // the counter, then the two panels and where everything sits
     }
@@ -571,7 +591,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         // The line that says what the box just did sits just under it, the button right after the
         // words, and takes room only while it shows. Everything else on the tab starts below.
-        var contentTop = base == .journal ? hostTop : box.frame.minY - HubLook.Space.l
+        var contentTop = base == .journal || base == .meetings ? hostTop : box.frame.minY - HubLook.Space.l
         if boxNoteShowing, let row = boxRow, let note = boxNote, let button = boxButton {
             let small = Self.font(HubLook.Size.secondary * z)
             let lineHeight = ceil(small.ascender - small.descender)
@@ -636,6 +656,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         gitaHost.frame = weekHost.frame
         // The journal runs to the bottom: it has no box.
         journalHost.frame = NSRect(x: 0, y: 10, width: w, height: max(0, hostTop - 10))
+        meetingsHost.frame = journalHost.frame
 
         // The note ends above the box, and makes room for its count when that shows.
         counter.frame = NSRect(x: w - 108, y: shelf + 6, width: 90, height: 13)
@@ -1828,7 +1849,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         journalHost = NSHostingView(rootView: AnyView(JournalView()))
         journalHost.sizingOptions = []
         journalHost.isHidden = true
-        for host in [topHost, bottomHost, weekHost, gitaHost, journalHost] { bg.addSubview(host!) }
+        meetingsHost = NSHostingView(rootView: AnyView(MeetingsView()))
+        meetingsHost.sizingOptions = []
+        meetingsHost.isHidden = true
+        for host in [topHost, bottomHost, weekHost, gitaHost, journalHost, meetingsHost] { bg.addSubview(host!) }
 
         // The box at the bottom of every tab: type, Return, and the line is added to today's list
         // or asked ("The box", above). Drawn like Chat's field: a soft fill, no bezel, the text
@@ -1904,6 +1928,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         self.tabs = tabs
         tabs.toolTip = Self.jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
             + " \u{2014} \u{21E7}\u{21E5} for the next one"
+        // Meetings shows up as a tab with the first meeting.
+        NotificationCenter.default.addObserver(forName: MeetingsModel.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshTabs()
+        }
 
         // What is in front offers, to the left of the tabs (layoutHeader places and shows them).
         // Today: Plan today builds today's section from earlier days' open items plus new ones, and

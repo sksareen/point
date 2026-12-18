@@ -23,6 +23,8 @@ enum VoiceCommand: Equatable {
     case reachYes
     /// "What's going on?": the list of your Claude Code chats and which are working.
     case chats
+    /// "Take notes" / "stop notes": meeting notes (Meetings.swift). true starts, false stops.
+    case meetingNotes(Bool)
 
     static let yesWords = #"^(yes|yeah|yep|yup|ok|okay|sure|alright|fine|go|do it|lets go|lets do it|lets do that|start|start it|yes please|sounds good)$"#
 
@@ -53,7 +55,7 @@ enum VoiceCommand: Equatable {
     /// running, "I'm done" is just something you said.
     static func parse(_ text: String, timerRunning: Bool, focusActive: Bool,
                       offerPending: Bool = false, canSuggest: Bool = false,
-                      focusAsking: Bool = false, reachYes: Bool = false) -> VoiceCommand? {
+                      focusAsking: Bool = false, reachYes: Bool = false, meetingRecording: Bool = false) -> VoiceCommand? {
         if let body = noteBody(text) { return .note(body) }
         if focusAsking || reachYes {
             let w = normalize(text)
@@ -79,6 +81,13 @@ enum VoiceCommand: Equatable {
             if match(whole, #"^(no|nope|nah|not now|later|maybe later|not right now|no thanks|no thank you|skip|skip it)$"#) != nil {
                 return .declineOffer
             }
+        }
+        // "take notes", "start taking meeting notes", "take notes for this call"; "stop notes" while recording
+        if match(s, #"^(?:start |begin )?(?:taking|take) (?:meeting |the |call )?notes(?: (?:for|on) (?:this|the) (?:call|meeting))?$"#) != nil {
+            return meetingRecording ? nil : .meetingNotes(true)
+        }
+        if match(s, #"^(?:stop|end|finish)(?: taking)? (?:the |my )?(?:meeting |call )?notes$"#) != nil {
+            return meetingRecording ? .meetingNotes(false) : nil
         }
         // "what's going on", "show me my conversations", "what are my agents doing"
         let chatsWord = #"(?:conversations|chats|sessions|agents|claude code(?: chats| sessions)?)"#

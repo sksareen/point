@@ -22,6 +22,8 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>When you take meeting notes, Point records the sound of the call so it can write down what others say. It stays on this Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Hold the trigger key to dictate, or circle something on screen while you talk. Your voice is transcribed on-device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -32,6 +32,7 @@ swiftc -O \
     -framework Speech \
     -framework ServiceManagement \
     -framework ScreenCaptureKit \
+    -framework CoreAudio \
     -swift-version 5 \
     "$SCRIPT_DIR"/Sources/*.swift
 
