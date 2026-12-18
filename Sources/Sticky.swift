@@ -41,6 +41,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private var tabs: TextTabs!
     private var planButton: NSButton!
     private var viewButton: NSButton!
+    private var weekButton: NSButton!
+    private var meetingsButton: NSButton!
     private var newButton: NSButton!
     private var earlierButton: NSButton!
     private var closeButton: NSButton!
@@ -59,10 +61,21 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// chats (`status`) are sheets that slide up over whichever tab is in front.
     enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita, journal, meetings }
     /// The tabs, in the order the control shows them. Geeta only with its notes file.
+    /// Week lives inside Today and Meetings inside Journal: each is a button in the header there.
+    /// Notes went when Journal came; without a journal file, Notes and Meetings are tabs again.
     private static var bases: [Tab] {
-        [.list] + (Journal.on ? [.journal] : []) + [.week, .note]
-            + (MeetingsModel.shared.recording || MeetingsModel.any ? [.meetings] : []) + (Gita.on ? [.gita] : [])
+        let meetings = MeetingsModel.shared.recording || MeetingsModel.any
+        return [.list] + (Journal.on ? [.journal] : [.note] + (meetings ? [.meetings] : [])) + (Gita.on ? [.gita] : [])
     }
+    /// The tab a view is under: Week under Today, Meetings (and the old Notes) under Journal.
+    private static func home(_ t: Tab) -> Tab {
+        switch t {
+        case .week: return .list
+        case .meetings, .note: return bases.contains(t) ? t : (Journal.on ? .journal : .list)
+        default: return t
+        }
+    }
+    private static func segment(_ t: Tab) -> Int { bases.firstIndex(of: home(t)) ?? 0 }
     private var chatHost: NSHostingView<AnyView>!
     private var statusHost: NSHostingView<AnyView>!
     private var topHost: NSHostingView<AnyView>!
@@ -77,7 +90,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// those were tabs, opens on Today.
     private(set) var base: Tab = {
         let saved = Tab(rawValue: UserDefaults.standard.integer(forKey: "hubTab")) ?? .list
-        return bases.contains(saved) ? saved : .list
+        return bases.contains(home(saved)) && saved != .note ? saved : .list
     }() {
         didSet { UserDefaults.standard.set(base.rawValue, forKey: "hubTab") }
     }
@@ -387,7 +400,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// ⇧⇥: the next tab, round and round. A sheet goes away, as it does for a click on a tab.
     /// Shift-Tab: Today → Week → Notes (→ Gita) → Chat → Today. Chat comes back as you left it.
     private func switchTab() {
-        let at = Self.bases.firstIndex(of: base) ?? 0
+        let at = Self.segment(base)
         if sheet == .chat { go(to: Self.bases[0], sheet: nil); focusTab(); return }
         if sheet == nil, at == Self.bases.count - 1 { go(sheet: .chat); focusTab(); return }
         go(to: Self.bases[(at + 1) % Self.bases.count], sheet: nil)
@@ -403,7 +416,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         tabs.labels = names
         tabs.sizeToFit()
         tabs.frame.origin.x = right - tabs.frame.width
-        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.bases.firstIndex(of: base) ?? 0
+        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.segment(base)
         tabs.toolTip = Self.jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")
             + " \u{2014} \u{21E7}\u{21E5} for the next one"
         layoutHeader()
@@ -446,7 +459,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let covered = baseViews.filter { !$0.isHidden }
         if let newBase { base = newBase }
         sheet = newSheet
-        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.bases.firstIndex(of: base) ?? 0
+        tabs.selectedSegment = sheet == .chat ? Self.bases.count : Self.segment(base)
         applyTab()
         if slide, isVisible, !hiding, (before == nil) != (newSheet == nil) {
             slideSheet(opening: newSheet != nil, was: before, covered: covered)
@@ -730,8 +743,13 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             (closeButton, sheet != nil && sheet != .chat, "Close", "Close"),
             (newButton, sheet == .chat, "", ""),
             (earlierButton, sheet == .chat, "Earlier", "Earlier"),
+            (weekButton, sheet == nil && (base == .list || base == .week), "Week", "Week"),
             (planButton, today, "Plan today", "Plan"),
-            (viewButton, today && Missions.on, Self.viewTitle, "View")]
+            (viewButton, today && Missions.on, Self.viewTitle, "View"),
+            (meetingsButton, sheet == nil && Journal.on && (base == .journal || base == .meetings)
+                && (MeetingsModel.shared.recording || MeetingsModel.any), "Meetings", "Meetings")]
+        weekButton.state = base == .week ? .on : .off
+        meetingsButton.state = base == .meetings ? .on : .off
         for b in wanted where !b.show { b.button.isHidden = true }
         let shown = wanted.filter(\.show)
         placeRecordButton(midY: tabs.frame.midY)
@@ -762,6 +780,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     }
 
     @objc private func recordClicked() { ScreenRecorder.shared.toggle() }
+    @objc private func weekClicked() { go(to: base == .week ? .list : .week, sheet: nil); focusTab() }
+    @objc private func meetingsClicked() { go(to: base == .meetings ? .journal : .meetings, sheet: nil); focusTab() }
 
     /// A circle; while recording, a red stop with the time so far.
     private func placeRecordButton(midY: CGFloat) {
@@ -784,7 +804,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let z = CGFloat(Ask.textScale)
         let font = NSFont.systemFont(ofSize: HubLook.Size.secondary * min(z, 1.2))
         let size: NSControl.ControlSize = z > 1.3 ? .regular : .small
-        for c in [tabs, planButton, viewButton, newButton, earlierButton, closeButton, chatButton, recordButton] as [NSControl?] {
+        for c in [tabs, planButton, viewButton, weekButton, meetingsButton, newButton, earlierButton, closeButton, chatButton, recordButton] as [NSControl?] {
             guard let c else { continue }
             c.controlSize = size
             c.font = font
@@ -1920,7 +1940,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         statusHost.rootView = AnyView(ChatsCard(model: CodeChatsController.shared.model))
 
         let tabs = TextTabs(labels: Self.jumpOrder.map(\.name), target: self, action: #selector(tabChanged))
-        tabs.selectedSegment = Self.bases.firstIndex(of: base) ?? 0
+        tabs.selectedSegment = Self.segment(base)
         tabs.sizeToFit()
         tabs.frame.origin = NSPoint(x: size.width - tabs.frame.width - HubLook.margin, y: size.height - 12 - tabs.frame.height)
         tabs.autoresizingMask = [.minXMargin, .minYMargin]
@@ -1945,6 +1965,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             return b
         }
         planButton = action("Plan today", #selector(planToday))
+        weekButton = action("Week", #selector(weekClicked))
+        weekButton.setButtonType(.pushOnPushOff)
+        weekButton.toolTip = "The week: open it over Today, press again to go back"
+        meetingsButton = action("Meetings", #selector(meetingsClicked))
+        meetingsButton.setButtonType(.pushOnPushOff)
+        meetingsButton.toolTip = "Your meeting notes: open them over the journal, press again to go back"
         viewButton = action("By day", #selector(viewMenu(_:)))
         newButton = action("", #selector(newChat))
         newButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New chat")
