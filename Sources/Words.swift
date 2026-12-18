@@ -276,7 +276,7 @@ struct WordsView: View {
             case .failed(let why): failed(why)
             }
         }
-        .padding(.init(top: 44, leading: 44, bottom: 26, trailing: 44))
+        .padding(.init(top: 44, leading: 44, bottom: 24, trailing: 44))
         .frame(width: 600, height: 520)
         .background(RF.bg)
         .foregroundStyle(RF.ink)
@@ -285,8 +285,8 @@ struct WordsView: View {
     }
 
     private func title(_ t: String, _ sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(t).font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(t).font(.system(size: HubLook.Size.display, weight: .semibold))
             Text(sub).font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +298,7 @@ struct WordsView: View {
             Spacer()
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
-                Text("Looking for words that sound wrong").font(.system(size: HubLook.Size.title, weight: .bold))
+                Text("Looking for words that sound wrong").font(.system(size: HubLook.Size.title, weight: .semibold))
                 Text("This takes about a minute. It uses Claude Code on this Mac, so the words go to Claude the same way they do when you paste them.")
                     .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).multilineTextAlignment(.center).frame(maxWidth: 380)
             }
@@ -314,24 +314,24 @@ struct WordsView: View {
     private func card(_ item: WordItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Word \(model.index + 1) of \(model.items.count)")
-                .font(.system(size: HubLook.Size.button, weight: .bold)).foregroundStyle(RF.muted)
-            Text("\u{201C}\(item.heard)\u{201D}").font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5).padding(.top, 6)
+                .font(.system(size: HubLook.Size.button, weight: .semibold)).foregroundStyle(RF.muted)
+            Text("\u{201C}\(item.heard)\u{201D}").font(.system(size: HubLook.Size.display, weight: .semibold)).padding(.top, 8)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 if item.times > 0 {
-                    (Text(item.before) + Text(item.found).foregroundColor(RF.loop).bold() + Text(item.after))
+                    (Text(item.before) + Text(item.found).foregroundColor(RF.loop).fontWeight(.semibold) + Text(item.after))
                         .font(.system(size: HubLook.Size.body)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Not in your recent captures, so there's no sentence to show.")
                         .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted)
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     if let url = item.audio {
                         Button { model.audio.toggle(url) } label: {
                             Label(model.audio.playingURL == url ? "Stop" : "Play the recording",
                                   systemImage: model.audio.playingURL == url ? "stop.fill" : "play.fill")
                         }
-                        .buttonStyle(.plain).font(.system(size: HubLook.Size.body, weight: .bold)).foregroundStyle(RF.ink)
+                        .buttonStyle(.plain).font(.system(size: HubLook.Size.body, weight: .semibold)).foregroundStyle(RF.ink)
                     }
                     if item.times > 1 {
                         Text("In \(item.times) captures").font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted)
@@ -343,20 +343,20 @@ struct WordsView: View {
             .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(RF.panel))
             .padding(.top, 16)
 
-            Text("What did you say?").font(.system(size: HubLook.Size.button, weight: .bold)).foregroundStyle(RF.muted).padding(.top, 20)
+            Text("What did you say?").font(.system(size: HubLook.Size.button, weight: .semibold)).foregroundStyle(RF.muted).padding(.top, 20)
             TextField("", text: $model.draft)
-                .textFieldStyle(.plain).font(.system(size: HubLook.Size.title, weight: .bold))
-                .padding(.horizontal, 14).frame(height: 46)
+                .textFieldStyle(.plain).font(.system(size: HubLook.Size.title, weight: .semibold))
+                .padding(.horizontal, 16).frame(height: 46)
                 .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(RF.raised))
                 .focused($typing)
                 .onSubmit { model.fix() }
-                .padding(.top, 6)
+                .padding(.top, 8)
             if item.ordinary {
                 Text("\u{201C}\(item.heard)\u{201D} is an ordinary word. Fixing it changes it every time you say it.")
                     .font(.system(size: HubLook.Size.button)).foregroundStyle(RF.loop).padding(.top, 8)
             }
             Spacer(minLength: 12)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button("Skip") { model.next() }.buttonStyle(RFQuiet())
                 Spacer()
                 Button("It was right") { model.wasRight() }.buttonStyle(RFQuiet())
@@ -377,22 +377,22 @@ struct WordsView: View {
                         : "You went through \(model.items.count) word\(model.items.count == 1 ? "" : "s") and fixed none.")
             } else {
                 HStack(spacing: 12) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(RF.green)
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: HubLook.Size.display)).foregroundStyle(RF.green)
                     Text("Fixed \(model.fixed.count) word\(model.fixed.count == 1 ? "" : "s")")
-                        .font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5)
+                        .font(.system(size: HubLook.Size.display, weight: .semibold))
                 }
                 Text("Point swaps these from now on. Edit them in Settings → Replacements.")
-                    .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).padding(.top, 10)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).padding(.top, 12)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(model.fixed.enumerated()), id: \.offset) { _, pair in
-                            (Text(pair.heard).foregroundColor(RF.muted) + Text("  →  ").foregroundColor(RF.muted) + Text(pair.right).bold())
-                                .font(.system(size: HubLook.Size.body)).padding(.vertical, 10)
+                            (Text(pair.heard).foregroundColor(RF.muted) + Text("  →  ").foregroundColor(RF.muted) + Text(pair.right).fontWeight(.semibold))
+                                .font(.system(size: HubLook.Size.body)).padding(.vertical, 12)
                             Rectangle().fill(RF.line).frame(height: 1)
                         }
                     }
                 }
-                .padding(.top, 14)
+                .padding(.top, 16)
             }
             Spacer(minLength: 12)
             HStack {

@@ -442,7 +442,7 @@ struct ReflectView: View {
             case .failed(let why): failed(why)
             }
         }
-        .padding(.init(top: 44, leading: 48, bottom: 28, trailing: 48))
+        .padding(.init(top: 44, leading: 48, bottom: 32, trailing: 48))
         .frame(width: 640, height: 680)
         .background(RF.bg)
         .foregroundStyle(RF.ink)
@@ -451,8 +451,8 @@ struct ReflectView: View {
     }
 
     private func title(_ t: String, _ sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(t).font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(t).font(.system(size: HubLook.Size.display, weight: .semibold))
             Text(sub).font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -464,7 +464,7 @@ struct ReflectView: View {
             Spacer()
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
-                Text("Reading your recent captures").font(.system(size: HubLook.Size.title, weight: .bold))
+                Text("Reading your recent captures").font(.system(size: HubLook.Size.title, weight: .semibold))
                 Text("This takes about a minute. It uses Claude Code on this Mac, so the words go to Claude the same way they do when you paste them.")
                     .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).multilineTextAlignment(.center).frame(maxWidth: 380)
             }
@@ -487,11 +487,11 @@ struct ReflectView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach($model.proposals) { $p in
-                        HStack(alignment: .top, spacing: 14) {
+                        HStack(alignment: .top, spacing: 16) {
                             Toggle("", isOn: $p.keep).toggleStyle(.checkbox).labelsHidden().padding(.top, 2)
                             VStack(alignment: .leading, spacing: 4) {
                                 TextField("Trait", text: $p.text, axis: .vertical)
-                                    .textFieldStyle(.plain).font(.system(size: HubLook.Size.body, weight: .bold)).lineLimit(1...3)
+                                    .textFieldStyle(.plain).font(.system(size: HubLook.Size.body, weight: .semibold)).lineLimit(1...3)
                                     .foregroundStyle(p.keep ? RF.ink : RF.muted)
                                 Text("\(p.count) times" + (p.quote.isEmpty ? "" : " · \u{201C}\(p.quote)\u{201D}"))
                                     .font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted).lineLimit(2)
@@ -502,7 +502,7 @@ struct ReflectView: View {
                     }
                 }
             }
-            .padding(.top, 14)
+            .padding(.top, 16)
             if !model.misheard.isEmpty {
                 HStack(spacing: 12) {
                     (Text("Point keeps mishearing \(model.misheard.count) word\(model.misheard.count == 1 ? "" : "s")  ")
@@ -516,7 +516,7 @@ struct ReflectView: View {
                 }
                 .padding(.init(top: 12, leading: 16, bottom: 12, trailing: 16))
                 .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(RF.panel))
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
             HStack {
                 if !model.proposals.isEmpty {
@@ -536,19 +536,19 @@ struct ReflectView: View {
     private var saved: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(RF.green)
+                Image(systemName: "checkmark.circle.fill").font(.system(size: HubLook.Size.display)).foregroundStyle(RF.green)
                 Text(model.remembered.isEmpty ? "Point remembers nothing yet"
                      : "Point remembers \(model.remembered.count) thing\(model.remembered.count == 1 ? "" : "s")")
-                    .font(.system(size: HubLook.Size.display, weight: .heavy)).tracking(-0.5)
+                    .font(.system(size: HubLook.Size.display, weight: .semibold))
             }
             Text("Your connected agents see these the next time each one starts. Restart any that are open.")
-                .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).padding(.top, 10)
+                .font(.system(size: HubLook.Size.body)).foregroundStyle(RF.muted).padding(.top, 12)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(model.remembered, id: \.self) { line in
-                        HStack(spacing: 14) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(Reflection.plain(line)).font(.system(size: HubLook.Size.body, weight: .bold))
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(Reflection.plain(line)).font(.system(size: HubLook.Size.body, weight: .semibold))
                                     .fixedSize(horizontal: false, vertical: true)
                                 Text(Reflection.statLine(line)).font(.system(size: HubLook.Size.button)).foregroundStyle(RF.muted)
                             }
@@ -556,7 +556,7 @@ struct ReflectView: View {
                             Button("Forget") { model.forget(line) }
                                 .buttonStyle(.plain).font(.system(size: HubLook.Size.body, weight: .medium)).foregroundStyle(RF.muted)
                         }
-                        .padding(.vertical, 13)
+                        .padding(.vertical, 12)
                         Rectangle().fill(RF.line).frame(height: 1)
                     }
                 }
@@ -589,7 +589,7 @@ struct ReflectView: View {
 struct RFPrimary: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: HubLook.Size.body, weight: .semibold)).foregroundStyle(RF.onInk)
-            .padding(.horizontal, 26).frame(minHeight: 44)
+            .padding(.horizontal, 24).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(RF.ink)).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -597,7 +597,7 @@ struct RFPrimary: ButtonStyle {
 struct RFQuiet: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: HubLook.Size.body, weight: .medium)).foregroundStyle(RF.ink)
-            .padding(.horizontal, 22).frame(minHeight: 44)
+            .padding(.horizontal, 24).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(RF.raised)).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

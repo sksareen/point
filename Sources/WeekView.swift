@@ -39,13 +39,13 @@ struct WeekView: View {
             }
 
             label("Reps")
-            HStack(spacing: 8) {
+            HStack(spacing: HubLook.Space.s) {
                 rep(data.ships, "Ships")
                 rep(data.asks, "Feedback asks")
                 rep(data.claims, "Bold claims")
             }
             .fixedSize(horizontal: false, vertical: true)     // the three cards are as tall as the tallest
-            .padding(.horizontal, HubLook.margin).padding(.top, 2)
+            .padding(.horizontal, HubLook.margin)
 
             label("Lessons")
             if data.lessons.isEmpty {
@@ -60,7 +60,7 @@ struct WeekView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 10)
+        .padding(.bottom, HubLook.Space.xl)
     }
 
     // ─── Time this week ───────────────────────────────────────────────────────
@@ -119,7 +119,7 @@ struct WeekView: View {
                     }
                 }
                 .font(.system(size: size))
-                .padding(.horizontal, HubLook.margin).padding(.vertical, 4)
+                .padding(.horizontal, HubLook.margin).padding(.vertical, HubLook.Space.xs)
         }
     }
 
@@ -127,13 +127,13 @@ struct WeekView: View {
 
     private func rep(_ count: Int, _ name: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(count)").font(.system(size: HubLook.Size.title * scale, weight: .medium)).monospacedDigit()
+            Text("\(count)").font(.system(size: HubLook.Size.title * scale, weight: HubLook.Weight.title)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.6)
             // In a narrow window the name takes a second line, not smaller letters than its neighbours.
-            Text(name).font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.softOnFill)
+            Text(name).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.softOnFill)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .padding(HubLook.Space.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
     }
@@ -146,13 +146,13 @@ struct WeekView: View {
         let days = data.lessons.map { Self.shortDay($0.day) }
         let dayWidth = min(days.map { Self.width($0, size) }.max() ?? 0, 6 * size)
         return ForEach(Array(data.lessons.enumerated()), id: \.offset) { i, lesson in
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.m) {
                 Text(days[i]).lineLimit(1).foregroundStyle(look.soft).frame(width: dayWidth, alignment: .leading)
                 Text(lesson.text).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: size))
-            .padding(.vertical, HubLook.rowPad - 2)
+            .font(.system(size: size)).lineSpacing(HubLook.leading(size))
+            .padding(.vertical, HubLook.rowPad)
             .overlay(alignment: .bottom) { look.line.frame(height: 1) }
             .padding(.horizontal, HubLook.margin)
         }
@@ -179,14 +179,14 @@ struct WeekView: View {
 
     private var unassigned: some View {
         ForEach(data.unassigned) { thing in
-            HStack(spacing: 10) {
+            HStack(spacing: HubLook.Space.m) {
                 Text(thing.name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 Text(HubData.clock(thing.seconds)).monospacedDigit().foregroundStyle(look.soft).fixedSize()
                 if !data.labels.isEmpty {
                     Button { pick(for: thing) } label: {
-                        Text("Assign").font(.system(size: HubLook.Size.label * scale, weight: .medium))
-                            .padding(.horizontal, 9 * scale).padding(.vertical, 2.5 * scale)
+                        Text("Assign").font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
+                            .padding(.horizontal, HubLook.Space.m).frame(minHeight: HubLook.control)
                             .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                             .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                     }
@@ -195,7 +195,8 @@ struct WeekView: View {
                 }
             }
             .font(.system(size: HubLook.Size.body * scale))
-            .padding(.vertical, HubLook.rowPad - 4)
+            .padding(.vertical, HubLook.Space.xs)
+            .frame(minHeight: 32)
             .overlay(alignment: .bottom) { look.line.frame(height: 1) }
             .padding(.horizontal, HubLook.margin)
         }
@@ -214,14 +215,14 @@ struct WeekView: View {
     // ─── Missions off ─────────────────────────────────────────────────────────
 
     private var off: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: HubLook.Space.s) {
             Text("Week shows where your time went, by mission.")
             Text("Write your missions one per line in \(Missions.file.lastPathComponent), in Point's folder.")
         }
         .font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.soft)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, HubLook.margin).padding(.vertical, 8)
+        .padding(.horizontal, HubLook.margin).padding(.vertical, HubLook.Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -229,20 +230,23 @@ struct WeekView: View {
 
     /// A section's label, like the headings on the chats sheet, with an optional figure beside it.
     private func label(_ text: String, note: String? = nil, first: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(text.uppercased()).kerning(1.0).foregroundStyle(look.head)
-            if let note { Text(note).monospacedDigit().foregroundStyle(look.soft) }
+        HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
+            HubLabel(text, scale: scale)
+            if let note {
+                Text(note).monospacedDigit().foregroundStyle(look.soft)
+                    .font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title))
+            }
         }
-        .font(.system(size: HubLook.Size.label * scale, weight: .bold))
-        .padding(.horizontal, HubLook.margin).padding(.top, first ? 4 : HubLook.sectionGap).padding(.bottom, 6)
+        .padding(.horizontal, HubLook.margin).padding(.top, first ? HubLook.Space.xs : HubLook.sectionGap).padding(.bottom, HubLook.Space.s)
     }
 
     /// A soft sentence standing in for a section that has nothing to show.
     private func sentence(_ text: String) -> some View {
-        Text(text).font(.system(size: HubLook.Size.button * scale)).foregroundStyle(look.soft)
+        Text(text).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
+            .lineSpacing(HubLook.leading(HubLook.Size.secondary * scale))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, HubLook.margin).padding(.vertical, 4)
+            .padding(.horizontal, HubLook.margin)
     }
 
     /// How wide a line is drawn in the window's font, to size a column by its longest entry.

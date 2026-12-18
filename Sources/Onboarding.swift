@@ -75,9 +75,9 @@ private struct PrimaryButton: ButtonStyle {
     var enabled = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: HubLook.Size.body, weight: .semibold))
             .foregroundStyle(enabled ? Color.white : OB.muted)
-            .padding(.horizontal, 26).frame(minHeight: 44)
+            .padding(.horizontal, 24).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(enabled ? OB.red : OB.raised))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
@@ -86,9 +86,9 @@ private struct PrimaryButton: ButtonStyle {
 private struct QuietButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: HubLook.Size.body, weight: .medium))
             .foregroundStyle(OB.muted)
-            .padding(.horizontal, 14).frame(minHeight: 44)
+            .padding(.horizontal, 16).frame(minHeight: 44)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
@@ -190,8 +190,8 @@ struct OnboardingView: View {
 
     private func heading(_ title: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 30, weight: .heavy)).tracking(-0.6)
-            Text(sub).font(.system(size: 15)).foregroundStyle(OB.muted)
+            Text(title).font(.system(size: HubLook.Size.display, weight: .semibold))
+            Text(sub).font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
         }
     }
 
@@ -200,23 +200,23 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
                 (Text("Talk less.\n") + Text("Point more.").foregroundColor(OB.loop))
-                    .font(.system(size: 40, weight: .heavy)).tracking(-1.2).lineSpacing(-4)
+                    .font(.system(size: HubLook.Size.display, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Hold a key, talk, and circle what you mean.")
-                    .font(.system(size: 16)).foregroundStyle(OB.muted)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: 270, alignment: .leading)
             LoopingVideo(name: "onboarding-demo")
                 .frame(width: 330, height: 312)
                 .background(OB.panel)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.large))
         }
         .frame(maxHeight: .infinity)
     }
 
     private var permissions: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 32) {
             heading("Three permissions", "Your voice stays on this Mac.")
             VStack(spacing: 0) {
                 permRow("Accessibility", "Notice the key, and paste for you", model.perms.accessibility, model.allowAccessibility)
@@ -232,14 +232,14 @@ struct OnboardingView: View {
     private func permRow(_ name: String, _ detail: String, _ granted: Bool, _ allow: @escaping () -> Void) -> some View {
         HStack(spacing: 16) {
             Image(systemName: granted ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 22)).foregroundStyle(granted ? OB.green : OB.muted)
+                .font(.system(size: HubLook.Size.title)).foregroundStyle(granted ? OB.green : OB.muted)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.system(size: 17, weight: .bold))
-                Text(detail).font(.system(size: 14)).foregroundStyle(OB.muted)
+                Text(name).font(.system(size: HubLook.Size.body, weight: .semibold))
+                Text(detail).font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
             }
             Spacer()
             if granted {
-                Text("Granted").font(.system(size: 14, weight: .bold)).foregroundStyle(OB.green)
+                Text("Granted").font(.system(size: HubLook.Size.body, weight: .semibold)).foregroundStyle(OB.green)
             } else {
                 Button("Allow", action: allow).buttonStyle(PrimaryButton())
             }
@@ -250,39 +250,39 @@ struct OnboardingView: View {
 
     private var keycap: some View {
         Text(model.key.capLabel)
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: HubLook.Size.body, weight: .semibold))
             .frame(width: 104, height: 80, alignment: .bottomLeading)
-            .padding(.init(top: 0, leading: 12, bottom: 10, trailing: 0))
+            .padding(.init(top: 0, leading: 12, bottom: 12, trailing: 0))
             .frame(width: 104, height: 80)
-            .background(RoundedRectangle(cornerRadius: 13).fill(OB.raised))
+            .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(OB.raised))
             .overlay(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 13).fill(OB.panel).frame(height: 5).offset(y: 5).mask(Rectangle())
+                RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(OB.panel).frame(height: 5).offset(y: 5).mask(Rectangle())
             }
     }
 
     private var talk: some View {
         VStack(alignment: .leading, spacing: 32) {
             heading("Hold the key and talk", "Hold \(model.key.name), say anything, then let go.")
-            HStack(alignment: .center, spacing: 28) {
+            HStack(alignment: .center, spacing: 32) {
                 keycap
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Your words appear here").font(.system(size: 13)).foregroundStyle(OB.muted)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your words appear here").font(.system(size: HubLook.Size.secondary)).foregroundStyle(OB.muted)
                     Text(model.said.isEmpty ? " " : model.said)
-                        .font(.system(size: 18)).lineLimit(3)
+                        .font(.system(size: HubLook.Size.title)).lineLimit(3)
                         .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-                        .padding(.init(top: 16, leading: 18, bottom: 16, trailing: 18))
-                        .background(RoundedRectangle(cornerRadius: 14).fill(OB.panel))
+                        .padding(.init(top: 16, leading: 16, bottom: 16, trailing: 16))
+                        .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(OB.panel))
                 }
             }
             if !model.said.isEmpty {
                 success("That's dictation. It works in any app.")
             } else if !model.perms.accessibility || !model.perms.microphone {
                 Text("Point needs Accessibility and Microphone first. Go back to allow them.")
-                    .font(.system(size: 14)).foregroundStyle(OB.muted)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
             } else if model.key == .fn && TriggerKey.globeKeyIsBusy {
                 HStack(spacing: 12) {
                     Text("If emoji or dictation pops up when you let go, set “Press 🌐 key to” to Do Nothing.")
-                        .font(.system(size: 14)).foregroundStyle(OB.muted)
+                        .font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
                     Button("Keyboard settings") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
                             NSWorkspace.shared.open(url)
@@ -295,32 +295,32 @@ struct OnboardingView: View {
     }
 
     private var circle: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 32) {
             heading("Now circle while you talk", "Hold \(model.key.name), say \"make this one green\", and circle Pay now.")
-            HStack(alignment: .center, spacing: 28) {
+            HStack(alignment: .center, spacing: 32) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Checkout").font(.system(size: 15, weight: .heavy))
-                    HStack { Text("Pro plan, yearly"); Spacer(); Text("$96.00").bold() }.font(.system(size: 14))
-                    HStack(spacing: 10) {
-                        Text("Back").font(.system(size: 14, weight: .bold)).padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.89)))
-                        Text("Pay now").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.14, green: 0.34, blue: 0.9)))
+                    Text("Checkout").font(.system(size: HubLook.Size.body, weight: .semibold))
+                    HStack { Text("Pro plan, yearly"); Spacer(); Text("$96.00").fontWeight(.semibold) }.font(.system(size: HubLook.Size.body))
+                    HStack(spacing: 12) {
+                        Text("Back").font(.system(size: HubLook.Size.body, weight: .semibold)).padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(Color(white: 0.89)))
+                        Text("Pay now").font(.system(size: HubLook.Size.body, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(Color(red: 0.14, green: 0.34, blue: 0.9)))
                     }
-                    .padding(.top, 14)
+                    .padding(.top, 16)
                 }
                 .foregroundStyle(Color(red: 0.09, green: 0.13, blue: 0.17))
-                .padding(.init(top: 20, leading: 22, bottom: 24, trailing: 22))
+                .padding(.init(top: 20, leading: 24, bottom: 24, trailing: 24))
                 .frame(width: 290, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.953, green: 0.961, blue: 0.973)))
+                .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(Color(red: 0.953, green: 0.961, blue: 0.973)))
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Your agent gets").font(.system(size: 13)).foregroundStyle(OB.muted)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your agent gets").font(.system(size: HubLook.Size.secondary)).foregroundStyle(OB.muted)
                     Text(model.circled.map { $0.isEmpty ? "(no words, just the circle)" : "\"\($0)\"" } ?? "\"Make this one green.\"")
-                        .font(.system(size: 20, weight: .bold)).lineLimit(3)
+                        .font(.system(size: HubLook.Size.title, weight: .semibold)).lineLimit(3)
                         .foregroundStyle(model.circled == nil ? OB.muted : OB.ink)
-                    Text("plus a screenshot with your circle on it").font(.system(size: 15)).foregroundStyle(OB.muted)
+                    Text("plus a screenshot with your circle on it").font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -328,19 +328,19 @@ struct OnboardingView: View {
                 success("Got your words and your circle.")
             } else if model.circleHint {
                 Text("That was dictation only. Try again, and draw a loop while you hold the key.")
-                    .font(.system(size: 14)).foregroundStyle(OB.muted)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
             } else if !model.perms.screen {
                 Text("The screenshot needs Screen Recording. macOS will ask the first time.")
-                    .font(.system(size: 14)).foregroundStyle(OB.muted)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
             }
         }
         .padding(.horizontal, 24)
     }
 
     private func success(_ text: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 20))
-            Text(text).font(.system(size: 15, weight: .bold))
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: HubLook.Size.title))
+            Text(text).font(.system(size: HubLook.Size.body, weight: .semibold))
         }
         .foregroundStyle(OB.green)
     }
@@ -359,27 +359,27 @@ struct OnboardingView: View {
             }
             Toggle(isOn: Binding(get: { model.launchAtLogin },
                                  set: { _ in model.launchAtLogin = LoginItem.toggle() })) {
-                Text("Open Point when I log in").font(.system(size: 15))
+                Text("Open Point when I log in").font(.system(size: HubLook.Size.body))
             }
             .toggleStyle(.checkbox)
             Button("Something not working? Send feedback…") { FeedbackController.shared.show() }
-                .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(OB.muted).underline()
+                .buttonStyle(.plain).font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted).underline()
         }
         .padding(.horizontal, 24)
     }
 
     private func tip(_ what: String, _ result: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 20) {
-            Text(what).font(.system(size: 16, weight: .bold)).frame(width: 230, alignment: .leading)
-            Text(result).font(.system(size: 15)).foregroundStyle(OB.muted)
+            Text(what).font(.system(size: HubLook.Size.body, weight: .semibold)).frame(width: 230, alignment: .leading)
+            Text(result).font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
             Spacer()
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 12)
     }
 
     private var footer: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 ForEach(0..<6, id: \.self) { i in
                     Capsule().fill(i == model.step ? OB.loop : OB.dot)
                         .frame(width: i == model.step ? 22 : 6, height: 6)
@@ -399,7 +399,7 @@ struct OnboardingView: View {
                     }
                 }
                 .menuStyle(.borderlessButton).fixedSize()
-                .foregroundStyle(OB.muted).padding(.trailing, 6)
+                .foregroundStyle(OB.muted).padding(.trailing, 8)
                 Button("Start using Point") { model.onFinish() }.buttonStyle(PrimaryButton())
             } else {
                 Button(model.step == 0 ? "Get started" : "Continue") { model.step += 1 }
@@ -415,41 +415,41 @@ private struct OnboardingAgentsStep: View {
     @ObservedObject var agents: AgentsModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Connect your agents").font(.system(size: 30, weight: .heavy)).tracking(-0.6)
+                Text("Connect your agents").font(.system(size: HubLook.Size.display, weight: .semibold))
                 Text("Point found these on your Mac. Connected ones can read your latest capture.")
-                    .font(.system(size: 15)).foregroundStyle(OB.muted)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
             }
             VStack(spacing: 0) {
                 ForEach(agents.installed) { s in
-                    HStack(spacing: 14) {
+                    HStack(spacing: 16) {
                         if s.connected {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 19)).foregroundStyle(OB.green)
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: HubLook.Size.title)).foregroundStyle(OB.green)
                         } else {
                             Toggle("", isOn: Binding(
                                 get: { agents.selected.contains(s.id) },
                                 set: { on in if on { agents.selected.insert(s.id) } else { agents.selected.remove(s.id) } }))
                                 .toggleStyle(.checkbox).labelsHidden()
                         }
-                        Text(s.name).font(.system(size: 16, weight: .bold))
+                        Text(s.name).font(.system(size: HubLook.Size.body, weight: .semibold))
                         Spacer()
                         if s.connected {
-                            Text("Connected").font(.system(size: 13, weight: .bold)).foregroundStyle(OB.green)
+                            Text("Connected").font(.system(size: HubLook.Size.secondary, weight: .semibold)).foregroundStyle(OB.green)
                         }
                     }
                     .frame(minHeight: 40)
                     if s.id != agents.installed.last?.id { Rectangle().fill(OB.line).frame(height: 1) }
                 }
                 if agents.installed.isEmpty {
-                    Text("No agents found. Point still pastes into any app.").font(.system(size: 15)).foregroundStyle(OB.muted)
+                    Text("No agents found. Point still pastes into any app.").font(.system(size: HubLook.Size.body)).foregroundStyle(OB.muted)
                 }
             }
             if let error = agents.error {
-                Text(error).font(.system(size: 13)).foregroundStyle(OB.loop).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.system(size: HubLook.Size.secondary)).foregroundStyle(OB.loop).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Adds one entry named \u{201C}point\u{201D} to each agent\u{2019}s settings, with a backup. Change it any time in Settings.")
-                    .font(.system(size: 13)).foregroundStyle(OB.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: HubLook.Size.secondary)).foregroundStyle(OB.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 24)

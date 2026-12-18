@@ -987,16 +987,16 @@ struct AskView: View {
             // below it while you read from the start, and nothing moves under your eyes.
             Text(title).font(.system(size: HubLook.Size.button * scale, weight: .semibold)).foregroundStyle(look.soft)
                 .lineLimit(1).truncationMode(.tail)
-                .frame(maxWidth: HubLook.column, alignment: .center)
-                .padding(.horizontal, HubLook.columnMargin + 40).padding(.top, 8).padding(.bottom, 4)
+                .frame(maxWidth: HubLook.column(scale), alignment: .center)
+                .padding(.horizontal, HubLook.columnMargin + 40).padding(.top, HubLook.Space.s).padding(.bottom, HubLook.Space.xs)
                 .frame(maxWidth: .infinity)
                 .help(title)
             SheetCard(below: 0, plain: true) {
             GeometryReader { area in
-            let column = min(HubLook.column, max(0, area.size.width - 2 * HubLook.columnMargin))
+            let column = min(HubLook.column(scale), max(0, area.size.width - 2 * HubLook.columnMargin))
             ScrollViewReader { scroller in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 26 * scale) {
+                    LazyVStack(alignment: .leading, spacing: HubLook.Space.xxl * scale) {
                         ForEach(session.turns) { turn in
                             AskTurnView(session: session, turn: turn, column: column, scale: scale)
                                 .id(turn.id)
@@ -1010,20 +1010,20 @@ struct AskView: View {
                             .onDisappear { atEnd = false }
                     }
                     .frame(width: column, alignment: .leading)
-                    .padding(.top, 10).padding(.bottom, 20)
+                    .padding(.top, HubLook.Space.m).padding(.bottom, HubLook.Space.xl)
                     .frame(maxWidth: .infinity)
                 }
                 .mask(Self.fade(area.size.height))
                 .overlay(alignment: .bottom) {
                     if !atEnd {
                         Button { withAnimation(still ? nil : .easeOut(duration: 0.25)) { scroller.scrollTo("end", anchor: .bottom) } } label: {
-                            Image(systemName: "arrow.down").font(.system(size: 12 * scale, weight: .semibold))
-                                .frame(width: 30 * (1 + scale) / 2, height: 30 * (1 + scale) / 2)
+                            Image(systemName: "arrow.down").font(.system(size: HubLook.icon * scale, weight: HubLook.Weight.control))
+                                .frame(width: HubLook.control * (1 + scale) / 2, height: HubLook.control * (1 + scale) / 2)
                                 .background(Circle().fill(look.ink.opacity(0.18)))
                         }
                         .buttonStyle(.hubCircle).foregroundStyle(look.ink)
                         .help("Jump to the latest").accessibilityLabel("Jump to the latest")
-                        .padding(.bottom, 8)
+                        .padding(.bottom, HubLook.Space.s)
                         .transition(.opacity)
                     }
                 }
@@ -1064,16 +1064,16 @@ struct AskTurnView: View {
     @ObservedObject private var look = HubLook.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12 * scale) {
+        VStack(alignment: .leading, spacing: HubLook.Space.l * scale) {
             if !turn.question.isEmpty {
                 ChatBubble(text: turn.question, scale: scale, column: column)
                 // What the answer is about, only when something in front was actually read.
                 if turn.id == session.turns.first?.id, session.context?.hasMaterial == true {
-                    HStack(spacing: 5) {
-                        Image(systemName: "eye").font(.system(size: 10 * scale))
+                    HStack(spacing: HubLook.Space.xs) {
+                        Image(systemName: "eye").font(.system(size: HubLook.Size.label * scale))
                         Text(session.source).lineLimit(1).truncationMode(.middle)
                     }
-                    .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+                    .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
@@ -1082,10 +1082,10 @@ struct AskTurnView: View {
                             began: turn.began, scale: scale)
             } else if !turn.answer.isEmpty {
                 AskMarkdown(text: turn.answer, scale: scale)
-                if !turn.done { PulseDot(size: max(8, 6 * scale)).padding(.top, 2) }
+                if !turn.done { PulseDot(size: max(8, 6 * scale)).padding(.top, HubLook.Space.xs) }
             }
             if let failed = turn.failed {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                     Text(failed).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1105,7 +1105,7 @@ struct AskTurnView: View {
         let finished = turn.done && !turn.answer.isEmpty
         let canRetry = !turn.question.isEmpty && !session.busy && (turn.done || turn.failed != nil)
         if (finished || turn.failed != nil) && (isLast || hovered) {
-            HStack(spacing: 2) {
+            HStack(spacing: HubLook.Space.xs) {
                 if finished {
                     icon(copied ? "checkmark" : "doc.on.doc", copied ? "Copied" : "Copy this answer") {
                         NSPasteboard.general.clearContents()
@@ -1124,9 +1124,9 @@ struct AskTurnView: View {
 
     private func icon(_ symbol: String, _ tip: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: symbol).font(.system(size: 12 * scale, weight: .medium))
+            Image(systemName: symbol).font(.system(size: HubLook.icon * (1 + scale) / 2, weight: HubLook.Weight.control))
                 .foregroundStyle(look.soft)
-                .frame(width: 26 * (1 + scale) / 2, height: 26 * (1 + scale) / 2)
+                .frame(width: HubLook.control * (1 + scale) / 2, height: HubLook.control * (1 + scale) / 2)
                 .contentShape(Circle())
         }
         .buttonStyle(.hubCircle)
@@ -1188,17 +1188,17 @@ struct AskStartView: View {
             if earlier {
                 SheetCard(below: 0, plain: true) {
                     ChatHistoryList()
-                        .frame(maxWidth: HubLook.column)
-                        .padding(.horizontal, HubLook.columnMargin - 8)
+                        .frame(maxWidth: HubLook.column(scale))
+                        .padding(.horizontal, HubLook.columnMargin - HubLook.Space.s)
                         .frame(maxWidth: .infinity)
                 }
                 .foregroundStyle(look.ink)
                 AskComposer(text: $typed, placeholder: "Ask Point anything, or hold \(TriggerKey.current.symbol) and say it",
                             focused: $fieldFocused, submit: send)
             } else {
-                VStack(spacing: 18 * scale) {
+                VStack(spacing: HubLook.Space.xl * scale) {
                     Spacer(minLength: 0)
-                    Text(greeting).font(.system(size: HubLook.Size.title * 1.35 * scale, weight: .semibold))
+                    Text(greeting).font(.system(size: HubLook.Size.display * scale, weight: HubLook.Weight.title))
                         .foregroundStyle(look.ink)
                         .multilineTextAlignment(.center)
                     AskComposer(text: $typed, placeholder: "Ask Point anything, or hold \(TriggerKey.current.symbol) and say it",
@@ -1206,23 +1206,23 @@ struct AskStartView: View {
                     FlowLayout(spacing: 8) {
                         ForEach(suggestions, id: \.text) { s in
                             Button { typed = s.text; fieldFocused = true } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: s.symbol).font(.system(size: 11 * scale))
+                                HStack(spacing: HubLook.Space.xs) {
+                                    Image(systemName: s.symbol).font(.system(size: HubLook.Size.label * scale))
                                     Text(s.text.trimmingCharacters(in: .whitespaces)).lineLimit(1)
                                 }
-                                .font(.system(size: HubLook.Size.button * scale))
+                                .font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
                                 .foregroundStyle(look.soft)
-                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).strokeBorder(look.ink.opacity(0.14), lineWidth: 1))
+                                .padding(.horizontal, HubLook.Space.m).frame(minHeight: HubLook.control * scale)
+                                .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).strokeBorder(look.ink.opacity(0.16), lineWidth: 1))
                                 .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                             }
                             .buttonStyle(.hubCapsule)
                             .help("Put this in the box to finish and send")
                         }
                     }
-                    .frame(maxWidth: HubLook.column - 2 * HubLook.columnMargin)
+                    .frame(maxWidth: HubLook.column(scale) - 2 * HubLook.columnMargin)
                     .padding(.horizontal, HubLook.columnMargin)
-                    .padding(.top, -10)
+                    .padding(.top, -HubLook.Space.s)   // 16 under the box: the chips belong to it
                     Spacer(minLength: 0)
                     Spacer(minLength: 0)
                 }
@@ -1373,7 +1373,7 @@ struct AskMarkdown: View {
     // ─── Drawing ──────────────────────────────────────────────────────────────
 
     private var body15: CGFloat { HubLook.Size.reading * scale }
-    private var leading: CGFloat { 5 * scale }
+    private var leading: CGFloat { HubLook.leading(body15) }
 
     private func inline(_ s: String) -> AttributedString {
         var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
@@ -1385,7 +1385,7 @@ struct AskMarkdown: View {
         }
         // `code` in a faint fill, in the fixed-width face.
         for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            a[run.range].font = .system(size: body15 * 0.9, design: .monospaced)
+            a[run.range].font = .system(size: HubLook.Size.secondary * scale + 1, design: .monospaced)
             a[run.range].backgroundColor = look.ink.opacity(0.1)
         }
         return a
@@ -1393,61 +1393,63 @@ struct AskMarkdown: View {
 
     /// Space above a block: list items sit close together, a heading gets more air.
     private func gap(above block: Block, after previous: Block) -> CGFloat {
-        if case .bullet = block, case .bullet = previous { return 6 * scale }
-        if case .heading = block { return 20 * scale }
-        if case .heading = previous { return 8 * scale }
-        return 12 * scale
+        // Related things 8 apart, paragraphs 16, a new heading 24 (a section).
+        if case .bullet = block, case .bullet = previous { return HubLook.Space.s * scale }
+        if case .heading = block { return HubLook.Space.xl * scale }
+        if case .heading = previous { return HubLook.Space.s * scale }
+        return HubLook.Space.l * scale
     }
 
     private func headingSize(_ level: Int) -> CGFloat {
-        switch level { case 1: return 21; case 2: return 18; default: return 16 }
+        // On the scale: a top heading is a title, the rest are body size and lean on weight.
+        switch level { case 1: return HubLook.Size.title; default: return HubLook.Size.body }
     }
 
     @ViewBuilder
     private func view(_ block: Block) -> some View {
         switch block {
         case .heading(let level, let s):
-            Text(inline(s)).font(.system(size: headingSize(level) * scale, weight: .semibold))
+            Text(inline(s)).font(.system(size: headingSize(level) * scale, weight: HubLook.Weight.title))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .bullet(let mark, let s, let depth):
-            HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
+            HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s * scale) {
                 Text(mark == "•" ? (depth % 2 == 0 ? "•" : "◦") : mark)
                     .font(.system(size: body15)).monospacedDigit().foregroundStyle(look.soft)
-                    .frame(minWidth: 14 * scale, alignment: .trailing)
+                    .frame(minWidth: HubLook.Space.l * scale, alignment: .trailing)
                 Text(inline(s)).font(.system(size: body15)).lineSpacing(leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.leading, CGFloat(depth) * 18 * scale)
+            .padding(.leading, CGFloat(depth) * HubLook.Space.xl * scale)
         case .paragraph(let s):
             Text(inline(s)).font(.system(size: body15)).lineSpacing(leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .quote(let s):
             Text(inline(s)).font(.system(size: body15)).lineSpacing(leading).foregroundStyle(look.soft)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 12)
+                .padding(.leading, HubLook.Space.m)
                 .overlay(alignment: .leading) { Capsule().fill(look.ink.opacity(0.25)).frame(width: 3) }
         case .rule:
-            look.ink.opacity(0.14).frame(height: 1).padding(.vertical, 4)
+            look.line.frame(height: 1).padding(.vertical, HubLook.Space.xs)
         case .table(let rows):
-            AskTable(rows: rows.map { $0.map(inline) }, size: body15 * 0.93, scale: scale)
+            AskTable(rows: rows.map { $0.map(inline) }, size: HubLook.Size.secondary * scale, scale: scale)
         case .code(let lang, let s):
             AskCodeBlock(language: lang, code: s, scale: scale)
         case .sources(let list):
-            VStack(alignment: .leading, spacing: 6 * scale) {
-                Text("SOURCES").kerning(1).font(.system(size: HubLook.Size.label * scale * 0.9, weight: .bold)).foregroundStyle(look.soft)
-                FlowLayout(spacing: 6) {
+            VStack(alignment: .leading, spacing: HubLook.Space.s) {
+                HubLabel("Sources", scale: scale)
+                FlowLayout(spacing: HubLook.Space.s) {
                     ForEach(Array(list.enumerated()), id: \.offset) { _, s in
                         Button { if let url = s.url { NSWorkspace.shared.open(url) } } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: s.url == nil ? "doc.text" : "link").font(.system(size: 9 * scale, weight: .semibold))
+                            HStack(spacing: HubLook.Space.xs) {
+                                Image(systemName: s.url == nil ? "doc.text" : "link").font(.system(size: HubLook.Size.label * scale))
                                 Text(s.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220 * scale)
                             }
-                            .font(.system(size: HubLook.Size.label * scale))
-                            .foregroundStyle(look.soft)
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(look.fill))
-                            .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                            .font(.system(size: HubLook.Size.secondary * scale))
+                            .foregroundStyle(look.softOnFill)
+                            .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
+                            .background(RoundedRectangle(cornerRadius: HubLook.Corner.small, style: .continuous).fill(look.fill))
+                            .contentShape(RoundedRectangle(cornerRadius: HubLook.Corner.small, style: .continuous))
                         }
                         .buttonStyle(.hubCapsule)
                         .disabled(s.url == nil)
@@ -1455,7 +1457,7 @@ struct AskMarkdown: View {
                     }
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, HubLook.Space.xs)
         }
     }
 
@@ -1484,7 +1486,7 @@ struct AskCodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "code" : language).font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+                Text(language.isEmpty ? "code" : language).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
@@ -1492,27 +1494,27 @@ struct AskCodeBlock: View {
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 10 * scale))
-                        Text(copied ? "Copied" : "Copy").font(.system(size: HubLook.Size.label * scale))
+                    HStack(spacing: HubLook.Space.xs) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: HubLook.Size.label * scale))
+                        Text(copied ? "Copied" : "Copy").font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
                     }
-                    .foregroundStyle(look.soft).padding(.horizontal, 7).padding(.vertical, 3).contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                    .foregroundStyle(look.soft).padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs).contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
                 .buttonStyle(.hubCapsule)
                 .help("Copy the code").accessibilityLabel("Copy the code")
             }
-            .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
+            .padding(.leading, HubLook.Space.m).padding(.trailing, HubLook.Space.xs).padding(.vertical, HubLook.Space.xs)
             .background(Color.black.opacity(StickyNoteController.onLight ? 0.05 : 0.15))
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code).font(.system(size: HubLook.Size.button * scale, design: .monospaced)).fontDesign(.monospaced)
-                    .lineSpacing(3 * scale)
-                    .fixedSize().padding(.horizontal, 12).padding(.vertical, 10)
+                Text(code).font(.system(size: HubLook.Size.secondary * scale, design: .monospaced)).fontDesign(.monospaced)
+                    .lineSpacing(HubLook.leading(HubLook.Size.secondary * scale))
+                    .fixedSize().padding(HubLook.Space.m)
                     .textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.black.opacity(StickyNoteController.onLight ? 0.06 : 0.28))
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.large, style: .continuous))
     }
 }
 
@@ -1526,7 +1528,7 @@ struct AskTable: View {
     var body: some View {
         let width = rows.map(\.count).max() ?? 0
         ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 16 * scale, verticalSpacing: 0) {
+            Grid(alignment: .leading, horizontalSpacing: HubLook.Space.l * scale, verticalSpacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                     GridRow {
                         ForEach(0..<width, id: \.self) { c in
@@ -1534,11 +1536,11 @@ struct AskTable: View {
                                 .font(.system(size: size, weight: i == 0 ? .semibold : .regular))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: 260 * scale, alignment: .leading)
-                                .padding(.vertical, 6 * scale)
+                                .padding(.vertical, HubLook.Space.s * scale)
                         }
                     }
                     if i < rows.count - 1 {
-                        look.ink.opacity(i == 0 ? 0.2 : 0.08).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                        look.ink.opacity(i == 0 ? 0.2 : HubLook.hairline).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                     }
                 }
             }

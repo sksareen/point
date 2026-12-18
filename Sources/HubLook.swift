@@ -10,28 +10,70 @@ final class HubLook: ObservableObject {
     static let shared = HubLook()
     /// Where text starts on every tab and sheet.
     static let margin: CGFloat = 20
-    /// The one corner for cards, fields and rows. Pills stay capsules.
-    static let radius: CGFloat = 7
-    /// The corner for buttons that used to be pills; round stays only for one-icon buttons and dots.
-    static let pill: CGFloat = 7
-    /// The type scale, in points before the text-size setting multiplies it.
+
+    // ─── The design system ───────────────────────────────────────────────────
+    // Few sizes with clear jumps, three weights, one spacing grid in fours, and a corner scale
+    // where an inner corner is the outer one minus the padding between them. Views use these
+    // names, not loose numbers.
+
+    /// The type scale (about 1.25 between steps), in points before the text-size setting multiplies it.
     enum Size {
-        static let display: CGFloat = 28   // the clock, a running timer
-        static let title: CGFloat = 18     // what you are doing now
-        static let body: CGFloat = 14      // reading text
-        static let button: CGFloat = 12    // buttons and meta lines
-        static let label: CGFloat = 11     // small caps labels
-        static let reading: CGFloat = 15   // a chat's messages and answers
+        static let label: CGFloat = 11      // section labels, tiny counts
+        static let secondary: CGFloat = 13  // buttons, meta lines, captions
+        static let body: CGFloat = 15       // reading text, rows, the box
+        static let title: CGFloat = 20      // what you are doing now, a sheet's title
+        static let display: CGFloat = 28    // the clock, a running timer
+        /// Old names, kept so every view lands on a step.
+        static let button: CGFloat = secondary
+        static let reading: CGFloat = body
     }
-    /// The chat's reading column: never wider than this, with this much room each side in a narrow window.
-    static let column: CGFloat = 680
+    /// Three weights only: regular for reading, medium for buttons and rows that need weight,
+    /// semibold for titles, labels and the clock. Nothing bold or heavy.
+    enum Weight {
+        static let body: Font.Weight = .regular
+        static let control: Font.Weight = .medium
+        static let title: Font.Weight = .semibold
+    }
+    /// Extra space between lines, on top of the font's own (about 1.2): body text reads at about
+    /// 1.45 times its size, titles at about 1.2.
+    static func leading(_ size: CGFloat) -> CGFloat { (size * 0.25).rounded() }
+    static func titleLeading(_ size: CGFloat) -> CGFloat { 0 }
+    /// The spacing grid, in fours. Inside a group is smaller than between groups.
+    enum Space {
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8      // between related things, a label and what it names
+        static let m: CGFloat = 12     // card padding
+        static let l: CGFloat = 16     // between groups, the main card's padding
+        static let xl: CGFloat = 24    // between sections
+        static let xxl: CGFloat = 32
+    }
+    /// The corner scale. An inner corner is the outer one minus the padding between them, never under 4.
+    enum Corner {
+        static let small: CGFloat = 4    // chips, inline code, tiny marks
+        static let medium: CGFloat = 6   // buttons, fields, rows
+        static let large: CGFloat = 8    // cards and chat bubbles
+        static let window: CGFloat = 10  // the window and the chat composer
+        static func inner(_ outer: CGFloat, padding: CGFloat) -> CGFloat { max(outer - padding, small) }
+    }
+    /// Controls: text and icon buttons are 28 tall, fields 32, an icon button's symbol 14.
+    static let control: CGFloat = 28
+    static let icon: CGFloat = 14
+    static let field: CGFloat = 32
+    /// Card corners (an old name: cards, the box, rows' fills).
+    static let radius: CGFloat = Corner.large
+    /// Buttons' corner: round stays only for one-icon buttons and dots.
+    static let pill: CGFloat = Corner.medium
+    /// The chat's reading column at the plain text size: about 70 characters of body text. It
+    /// grows with the text size (`column(scale)`), and keeps this much room each side in a narrow window.
+    static let column: CGFloat = 560
+    static func column(_ scale: Double) -> CGFloat { column * max(1, CGFloat(scale)) }
     static let columnMargin: CGFloat = 24
-    /// Space above a section's label, as on the phone page.
-    static let sectionGap: CGFloat = 22
-    /// Space above and below the words in a list row.
-    static let rowPad: CGFloat = 10
+    /// Space above a section's label.
+    static let sectionGap: CGFloat = Space.xl
+    /// Space above and below the words in a list row (rows end up at least 32 tall).
+    static let rowPad: CGFloat = Space.s
     /// The hairline between list rows.
-    static let hairline: CGFloat = 0.06
+    static let hairline: CGFloat = 0.08
 
     @Published private(set) var version = 0
 
@@ -103,8 +145,8 @@ extension ButtonStyle where Self == HubButton {
     static var hubCircle: HubButton { HubButton(shape: AnyShape(Circle())) }
 }
 
-/// A section's label, the one heading style everywhere: small, bold capitals, spaced out, in the
-/// heading strength of the ink.
+/// A section's label, the one heading style everywhere: 11 semibold capitals, spaced 0.06 em, in
+/// soft ink. It sits 8 above what it names (Space.s) and 24 under what came before (sectionGap).
 struct HubLabel: View {
     let text: String
     var scale: Double = 1
@@ -113,8 +155,8 @@ struct HubLabel: View {
     init(_ text: String, scale: Double = 1) { self.text = text; self.scale = scale }
 
     var body: some View {
-        Text(text.uppercased()).kerning(1.0)
-            .font(.system(size: HubLook.Size.label * scale, weight: .bold))
-            .foregroundStyle(look.head)
+        Text(text.uppercased()).kerning(HubLook.Size.label * scale * 0.06)
+            .font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title))
+            .foregroundStyle(look.soft)
     }
 }

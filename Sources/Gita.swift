@@ -301,13 +301,13 @@ struct GitaView: View {
                 header(chapter)
                 ScrollViewReader { reader in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 10 * k) {
+                        LazyVStack(alignment: .leading, spacing: HubLook.Space.m * k) {
                             ForEach(chapter.verses, id: \.n) { verse in
                                 row(chapter, verse).id(verse.n)
                             }
                             column(Text(Gita.translation)
                                 .font(serif(12)).italic().foregroundStyle(theme.faint)
-                                .padding(.horizontal, width.margin).padding(.vertical, 14))
+                                .padding(.horizontal, width.margin).padding(.vertical, HubLook.Space.l))
                         }
                         .scrollTargetLayout()
                         .padding(.bottom, 8)
@@ -359,7 +359,7 @@ struct GitaView: View {
     // ─── Chapter header: ‹ 6 › and its name ──────────────────────────────────────
 
     private func header(_ ch: Gita.Chapter) -> some View {
-        VStack(spacing: 3 * k) {
+        VStack(spacing: HubLook.Space.xs * k) {
             HStack(alignment: .center, spacing: 8) {
                 step("chevron.left", to: ch.n - 1)
                 Spacer(minLength: 0)
@@ -379,10 +379,10 @@ struct GitaView: View {
             }
             Text(ch.english).font(serif(22, .semibold)).multilineTextAlignment(.center).lineLimit(2)
             Text("\(ch.name) · \(ch.sanskrit)").font(serif(13)).italic().foregroundStyle(theme.soft).lineLimit(1)
-            Rectangle().fill(theme.rule).frame(width: 36, height: 1).padding(.top, 6 * k)
+            Rectangle().fill(theme.rule).frame(width: 32, height: 1).padding(.top, HubLook.Space.s * k)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, HubLook.margin).padding(.top, 6).padding(.bottom, 8)
+        .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.s).padding(.bottom, HubLook.Space.s)
     }
 
     private func step(_ symbol: String, to n: Int) -> some View {
@@ -404,13 +404,13 @@ struct GitaView: View {
         let isPicked = picked == v.n
         return column(VStack(alignment: .leading, spacing: 8 * k) {
             HStack(alignment: .firstTextBaseline) {
-                Text(key).font(serif(12.5, .semibold)).monospacedDigit().kerning(0.4).foregroundStyle(theme.accent)
+                Text(key).font(serif(13, .semibold)).monospacedDigit().kerning(0.4).foregroundStyle(theme.accent)
                 Spacer(minLength: 0)
                 if isPicked, let url = URL(string: "https://www.holy-bhagavad-gita.org/chapter/\(ch.n)/verse/\(v.n)") {
                     // Another translation and a commentary, on the web.
                     Link("Online ↗", destination: url)
-                        .font(.system(size: 11.5 * k, weight: .semibold)).foregroundStyle(theme.accent)
-                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .font(.system(size: HubLook.Size.secondary * k, weight: .semibold)).foregroundStyle(theme.accent)
+                        .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
                         .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
                 if isPicked, editing != v.n {
@@ -420,16 +420,16 @@ struct GitaView: View {
                         noteFocused = true
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11.5 * k, weight: .semibold)).foregroundStyle(theme.accent)
-                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .font(.system(size: HubLook.Size.secondary * k, weight: .semibold)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
                     .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
                 if isPicked {
                     Button { close() } label: {
-                        Image(systemName: "chevron.up").font(.system(size: 10.5 * k, weight: .bold))
+                        Image(systemName: "chevron.up").font(.system(size: HubLook.Size.label * k, weight: .semibold))
                     }
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.Space.xs)
                     .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                     .help("Close this verse (Esc)")
                     // Esc closes the open verse; with none open it does what it does anywhere.
@@ -456,16 +456,16 @@ struct GitaView: View {
                     Text(note).font(serif(15)).italic().lineSpacing(lineGap * 0.8).foregroundStyle(theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 3)
+                .padding(.top, HubLook.Space.xs)
             }
         }
         .textSelection(.enabled)
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(HubLook.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isPicked ? theme.tint : .clear, in: RoundedRectangle(cornerRadius: HubLook.radius))
         .contentShape(Rectangle())
         .onTapGesture { toggle(ch, v) }
-        .padding(.horizontal, width.margin - 14))
+        .padding(.horizontal, width.margin - HubLook.Space.m))
     }
 
     /// A click on a verse: opens it, or closes it if it is the open one.
@@ -504,7 +504,7 @@ struct GitaView: View {
     }
 
     @ViewBuilder private func commentaryBlock(_ ch: Gita.Chapter, _ v: Gita.Verse, _ key: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: HubLook.Space.s) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Commentary" + (Gita.teacher.map { ", in the way of \($0)" } ?? "")).kerning(1.0)
                     .font(serif(13).lowercaseSmallCaps()).foregroundStyle(theme.accent)
@@ -516,7 +516,7 @@ struct GitaView: View {
                         commentary[key] = nil
                         write(ch, v)
                     }
-                    .buttonStyle(.plain).font(.system(size: 11.5 * k, weight: .semibold)).foregroundStyle(theme.soft)
+                    .buttonStyle(.plain).font(.system(size: HubLook.Size.secondary * k, weight: .semibold)).foregroundStyle(theme.soft)
                 }
             }
             if let text = commentary[key] {
@@ -545,7 +545,7 @@ struct GitaView: View {
     }
 
     private func noteEditor(_ key: String) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: HubLook.Space.s) {
             TextField("Your note on \(key)", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(serif(17))
@@ -564,12 +564,12 @@ struct GitaView: View {
                     editing = nil
                 }
                 .buttonStyle(.plain).fontWeight(.semibold)
-                .padding(.horizontal, 10).padding(.vertical, 3)
+                .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.xs)
                 .background(theme.tint, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Save the note (\u{2318}\u{21A9})")
             }
-            .font(.system(size: 11.5 * k))
+            .font(.system(size: HubLook.Size.secondary * k))
         }
         .padding(.top, 4)
     }

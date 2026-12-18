@@ -184,21 +184,21 @@ struct FeedbackView: View {
     }
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Send feedback").font(.system(size: 26, weight: .heavy)).tracking(-0.5)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Send feedback").font(.system(size: HubLook.Size.display, weight: .semibold))
                 Text("What's broken, missing, or annoying? Hold \(TriggerKey.current.name) to say it.")
-                    .font(.system(size: 15)).foregroundStyle(FB.muted)
+                    .font(.system(size: HubLook.Size.body)).foregroundStyle(FB.muted)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Your message").font(.system(size: 13)).foregroundStyle(FB.muted)
+                Text("Your message").font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.muted)
                 TextEditor(text: $model.message)
-                    .font(.system(size: 16))
+                    .font(.system(size: HubLook.Size.body))
                     .scrollContentBackground(.hidden)
                     .focused($messageFocused)
                     .padding(.init(top: 12, leading: 12, bottom: 12, trailing: 12))
                     .frame(maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(FB.panel))
+                    .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(FB.panel))
             }
             .frame(maxHeight: .infinity)
 
@@ -207,90 +207,90 @@ struct FeedbackView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Email, if you'd like a reply (optional)").font(.system(size: 13)).foregroundStyle(FB.muted)
+                Text("Email, if you'd like a reply (optional)").font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.muted)
                 TextField("you@example.com", text: $model.email)
-                    .textFieldStyle(.plain).font(.system(size: 15))
+                    .textFieldStyle(.plain).font(.system(size: HubLook.Size.body))
                     .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(FB.panel))
+                    .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(FB.panel))
             }
 
             if case .failed(let why) = model.phase {
-                Text(why).font(.system(size: 13)).foregroundStyle(FB.red)
+                Text(why).font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 16) {
                 Text(model.attached ? "Sends this, plus the capture's app, time and timings. Never the audio."
                                     : "Sends your message, Point's version, your macOS version and trigger key.")
-                    .font(.system(size: 12.5)).foregroundStyle(FB.muted)
+                    .font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.muted)
                 Spacer()
                 Button(model.phase == .sending ? "Sending…" : "Send") { model.send() }
                     .buttonStyle(FBPrimary(enabled: model.canSend))
                     .disabled(!model.canSend)
             }
         }
-        .padding(.init(top: 44, leading: 40, bottom: 28, trailing: 40))
+        .padding(.init(top: 44, leading: 40, bottom: 32, trailing: 40))
         .onAppear { messageFocused = true }
     }
 
     private var attachButton: some View {
         Button { model.attached = true } label: {
             HStack(spacing: 12) {
-                Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
-                Text("Attach my last capture").font(.system(size: 15, weight: .medium))
+                Image(systemName: "plus").font(.system(size: HubLook.Size.body, weight: .semibold))
+                Text("Attach my last capture").font(.system(size: HubLook.Size.body, weight: .medium))
                 Spacer()
-                Text(model.lastAge).font(.system(size: 13)).foregroundStyle(FB.muted)
+                Text(model.lastAge).font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.muted)
             }
             .padding(.horizontal, 16).frame(minHeight: 52)
-            .background(RoundedRectangle(cornerRadius: 12).fill(FB.raised))
+            .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(FB.raised))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private var attachment: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Attached: your last capture").font(.system(size: 14, weight: .bold))
+                Text("Attached: your last capture").font(.system(size: HubLook.Size.body, weight: .semibold))
                 Spacer()
                 Button("Remove") { model.attached = false }
-                    .buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundStyle(FB.muted)
+                    .buttonStyle(.plain).font(.system(size: HubLook.Size.body, weight: .medium)).foregroundStyle(FB.muted)
                     .frame(minHeight: 30)
             }
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 if let shot = model.last?.screenshot, model.includeScreenshot, let img = NSImage(contentsOf: shot) {
                     Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: 132, height: 84).clipShape(RoundedRectangle(cornerRadius: 8))
+                        .frame(width: 132, height: 84).clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.large))
                 }
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     let heard = model.last?.transcript ?? ""
-                    Text(heard.isEmpty ? "(no words)" : "\"\(heard)\"").font(.system(size: 13.5)).lineLimit(3)
+                    Text(heard.isEmpty ? "(no words)" : "\"\(heard)\"").font(.system(size: HubLook.Size.secondary)).lineLimit(3)
                     Text([model.last?.app.isEmpty == false ? "In \(model.last!.app)" : "", model.lastAge]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 13)).foregroundStyle(FB.muted)
+                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.muted)
                     if !model.timingLine.isEmpty {
-                        Text(model.timingLine).font(.system(size: 13)).foregroundStyle(FB.muted)
+                        Text(model.timingLine).font(.system(size: HubLook.Size.secondary)).foregroundStyle(FB.muted)
                     }
                 }
             }
             if model.last?.screenshot != nil {
                 Toggle(isOn: $model.includeScreenshot) {
                     (Text("Include the screenshot ") + Text("(your whole screen)").foregroundColor(FB.muted))
-                        .font(.system(size: 14))
+                        .font(.system(size: HubLook.Size.body))
                 }
                 .toggleStyle(.checkbox)
             }
         }
         .padding(.init(top: 12, leading: 16, bottom: 12, trailing: 16))
-        .background(RoundedRectangle(cornerRadius: 14).fill(FB.panel))
+        .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(FB.panel))
     }
 
     private var sent: some View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 52)).foregroundStyle(FB.green)
-            Text("Sent. Thank you.").font(.system(size: 26, weight: .heavy)).tracking(-0.5)
+            Text("Sent. Thank you.").font(.system(size: HubLook.Size.display, weight: .semibold))
             Text("A person reads every one of these. If you left an email, you'll hear back.")
-                .font(.system(size: 15)).foregroundStyle(FB.muted)
+                .font(.system(size: HubLook.Size.body)).foregroundStyle(FB.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 320)
             Button("Close") { model.onClose() }.buttonStyle(FBQuiet()).padding(.top, 8)
         }
@@ -302,9 +302,9 @@ private struct FBPrimary: ButtonStyle {
     var enabled = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: HubLook.Size.body, weight: .semibold))
             .foregroundStyle(enabled ? Color.white : FB.muted)
-            .padding(.horizontal, 26).frame(minHeight: 44)
+            .padding(.horizontal, 24).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(enabled ? FB.red : FB.raised))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
@@ -313,8 +313,8 @@ private struct FBPrimary: ButtonStyle {
 private struct FBQuiet: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .bold)).foregroundStyle(FB.ink)
-            .padding(.horizontal, 26).frame(minHeight: 44)
+            .font(.system(size: HubLook.Size.body, weight: .semibold)).foregroundStyle(FB.ink)
+            .padding(.horizontal, 24).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(FB.raised))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }

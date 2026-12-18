@@ -9,7 +9,7 @@ enum PanelPreview {
         _ = NSApplication.shared
         // Run outside the app bundle, the settings live under the app's name: borrow the look.
         if Bundle.main.bundleIdentifier != "com.sksareen.point", let real = UserDefaults(suiteName: "com.sksareen.point") {
-            for key in ["hubTint", Ask.textScaleKey] {
+            for key in ["hubTint", Ask.textScaleKey, "hubFont"] {
                 if let value = real.object(forKey: key) { UserDefaults.standard.set(value, forKey: key) }
             }
         }
@@ -24,6 +24,34 @@ enum PanelPreview {
                 shot("week-\(name)", WeekView(data: data).frame(height: 1100), width: width, in: dir)
             }
             chat(in: dir, width: width)
+            if UserDefaults.standard.object(forKey: "previewWindow") as? Bool ?? true { window(in: dir) }
+        }
+    }
+
+    /// The whole window as it is built for real (header, box, each tab, the chat sheet), and the
+    /// Captures and Settings window, at a typical and a wide size. Point's real list and notes show.
+    @MainActor
+    private static func window(in dir: URL) {
+        let hub = StickyNoteController.shared
+        let sizes: [(String, NSSize)] = [("narrow", NSSize(width: 440, height: 700)), ("wide", NSSize(width: 760, height: 820))]
+        var tabs: [(String, StickyNoteController.Tab)] = [("today", .list), ("week", .week), ("notes", .note)]
+        if Journal.on { tabs.append(("journal", .journal)) }
+        if Gita.on { tabs.append(("geeta", .gita)) }
+        tabs.append(("chats", .status))
+        for (sizeName, size) in sizes {
+            for (name, t) in tabs {
+                let path = dir.appendingPathComponent("window-\(name)-\(sizeName).png").path
+                print("window-\(name)-\(sizeName): \(hub.renderOffscreen(t, size: size, to: path) ? "ok" : "failed")")
+            }
+            let path = dir.appendingPathComponent("window-chat-\(sizeName).png").path
+            print("window-chat-\(sizeName): \(hub.renderOffscreen(.chat, size: size, chat: AnyView(AskView(session: sampleSession(), close: {})), to: path) ? "ok" : "failed")")
+            let empty = dir.appendingPathComponent("window-chat-empty-\(sizeName).png").path
+            print("window-chat-empty-\(sizeName): \(hub.renderOffscreen(.chat, size: size, chat: AnyView(AskStartView()), to: empty) ? "ok" : "failed")")
+        }
+        for (name, tab) in [("captures", PointTab.captures), ("settings", PointTab.settings)] {
+            let model = WindowModel()
+            model.tab = tab
+            snap("window-\(name)", AnyView(PointRootView().environmentObject(model).environmentObject({ CaptureStore.shared.reload(); return CaptureStore.shared }())), size: NSSize(width: 860, height: 640), in: dir)
         }
     }
 
@@ -31,6 +59,12 @@ enum PanelPreview {
     /// (a scroll view and a text field don't draw in a plain picture).
     @MainActor
     private static func chat(in dir: URL, width: CGFloat) {
+        snap("chat", AnyView(AskView(session: sampleSession(), close: {})), size: NSSize(width: width, height: 1000), in: dir)
+        snap("chat-empty", AnyView(AskStartView()), size: NSSize(width: width, height: 620), in: dir)
+    }
+
+    @MainActor
+    private static func sampleSession() -> AskSession {
         let s = AskSession(app: nil)
         var one = Ask.Turn(question: "How should I plan tomorrow so the long run and the deck both get done?")
         one.answer = """
@@ -65,8 +99,7 @@ enum PanelPreview {
         var two = Ask.Turn(question: "And if it rains?")
         two.status = "Looking at the forecast…"
         s.turns = [one, two]
-        snap("chat", AnyView(AskView(session: s, close: {})), size: NSSize(width: width, height: 1000), in: dir)
-        snap("chat-empty", AnyView(AskStartView()), size: NSSize(width: width, height: 620), in: dir)
+        return s
     }
 
     @MainActor

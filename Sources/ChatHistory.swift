@@ -150,9 +150,9 @@ struct ChatHistoryList: View {
         let sections = self.sections
         let flat = sections.flatMap(\.items)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 11 * scale))
+            HStack(spacing: HubLook.Space.s) {
+                HStack(spacing: HubLook.Space.s) {
+                    Image(systemName: "magnifyingglass").font(.system(size: HubLook.Size.secondary * scale))
                     TextField("", text: $query, prompt: Text("Search chats").foregroundStyle(look.soft))
                         .textFieldStyle(.plain).font(.system(size: HubLook.Size.button * scale))
                         .focused($searchFocused)
@@ -161,52 +161,53 @@ struct ChatHistoryList: View {
                         .onSubmit { if let s = flat.first(where: { $0.id == selected }) ?? flat.first { open(s) } }
                 }
                 .foregroundStyle(look.soft)
-                .padding(.horizontal, 9).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(look.fill.opacity(0.7)))
+                .padding(.horizontal, HubLook.Space.m).frame(minHeight: HubLook.field)
+                .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.fill))
                 Menu {
                     Button("All projects") { project = nil }
                     Divider()
                     ForEach(projects, id: \.self) { p in Button(p) { project = p } }
                 } label: {
-                    Text(project ?? "All projects").font(.system(size: HubLook.Size.label * scale)).lineLimit(1)
+                    Text(project ?? "All projects").font(.system(size: HubLook.Size.secondary * scale)).lineLimit(1)
                 }
                 .menuStyle(.borderlessButton).fixedSize().foregroundStyle(look.soft)
                 .help("Show one project's chats")
                 Button { AskController.shared.startFresh() } label: {
-                    Image(systemName: "square.and.pencil").font(.system(size: 12 * scale))
+                    Image(systemName: "square.and.pencil").font(.system(size: HubLook.icon * scale))
+                        .frame(width: HubLook.control, height: HubLook.control)
                 }.buttonStyle(.hubCapsule).foregroundStyle(look.soft).help("New chat (⌘N)")
             }
-            .padding(.horizontal, pad).padding(.top, pad - 4).padding(.bottom, 4)
+            .padding(.horizontal, pad).padding(.top, HubLook.Space.s).padding(.bottom, HubLook.Space.xs)
             ScrollViewReader { scroller in
                 ScrollView(showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if loaded, flat.isEmpty {
                             Text(showArchived ? "Nothing archived." : query.isEmpty ? "No chats yet." : "No chats match.")
-                                .font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.soft).padding(.top, 8)
+                                .font(.system(size: HubLook.Size.body * scale)).foregroundStyle(look.soft).padding(.top, HubLook.Space.s)
                         }
                         ForEach(sections) { sec in
-                            Text(sec.id).font(.system(size: HubLook.Size.label * scale, weight: .semibold)).foregroundStyle(look.soft)
-                                .padding(.top, 12).padding(.bottom, 2)
+                            HubLabel(sec.id, scale: scale)
+                                .padding(.horizontal, HubLook.Space.s).padding(.top, HubLook.sectionGap).padding(.bottom, HubLook.Space.s)
                             ForEach(sec.items) { item in row(item).id(item.id) }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, pad - 6).padding(.bottom, 8)
+                    .padding(.horizontal, pad - HubLook.Space.s).padding(.bottom, HubLook.Space.s)
                 }
                 .onChange(of: selected) { _, id in if let id { withAnimation(.easeOut(duration: 0.12)) { scroller.scrollTo(id) } } }
             }
             Button { showArchived.toggle(); selected = nil } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: showArchived ? "chevron.left" : "archivebox").font(.system(size: 11 * scale))
+                HStack(spacing: HubLook.Space.s) {
+                    Image(systemName: showArchived ? "chevron.left" : "archivebox").font(.system(size: HubLook.Size.secondary * scale))
                     Text(showArchived ? "Back to chats" : "Archived").font(.system(size: HubLook.Size.button * scale))
                     Spacer(minLength: 0)
-                    if !showArchived { Text("\(archivedCount)").font(.system(size: HubLook.Size.label * scale)).monospacedDigit() }
+                    if !showArchived { Text("\(archivedCount)").font(.system(size: HubLook.Size.secondary * scale)).monospacedDigit() }
                 }
                 .foregroundStyle(look.soft).contentShape(Rectangle())
             }
             .buttonStyle(.hubCapsule)
-            .padding(.horizontal, pad).padding(.vertical, 9)
-            .overlay(alignment: .top) { Rectangle().fill(look.fill).frame(height: 1).padding(.horizontal, pad - 6) }
+            .padding(.horizontal, pad).padding(.vertical, HubLook.Space.s)
+            .overlay(alignment: .top) { Rectangle().fill(look.line).frame(height: 1).padding(.horizontal, pad - HubLook.Space.s) }
         }
         .onAppear { load(); searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: ChatMarks.focusSearch)) { _ in searchFocused = true }
@@ -268,8 +269,8 @@ struct ChatHistoryList: View {
         let isPinned: Bool = { _ = marks; return ChatMarks.pinned.contains(item.id) }()
         let isArchived: Bool = { _ = marks; return ChatMarks.archived.contains(item.id) }()
         let lit = selected == item.id || hovered == item.id
-        return HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
+        return HStack(alignment: .center, spacing: HubLook.Space.s) {
+            VStack(alignment: .leading, spacing: 2) {
                 if renaming == item.id {
                     TextField("", text: $renameText).textFieldStyle(.plain).font(.system(size: HubLook.Size.body * scale))
                         .focused($renameFocused)
@@ -278,27 +279,29 @@ struct ChatHistoryList: View {
                 } else {
                     Text(title(item)).font(.system(size: HubLook.Size.body * scale)).lineLimit(1)
                 }
-                HStack(spacing: 4) {
+                HStack(spacing: HubLook.Space.xs) {
                     Text(item.detail).lineLimit(1)
                     if case .code(let s) = item, held.contains(s.id) { Text("· open in Claude").lineLimit(1) }
                 }
-                .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+                .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
             }
             Spacer(minLength: 0)
             if hovered == item.id, renaming != item.id {
                 Button { ChatMarks.setPinned(item.id, !isPinned); marks += 1 } label: {
-                    Image(systemName: isPinned ? "pin.slash" : "pin").font(.system(size: 11 * scale))
+                    Image(systemName: isPinned ? "pin.slash" : "pin").font(.system(size: HubLook.icon * scale))
+                        .frame(width: HubLook.control, height: HubLook.control)
                 }.buttonStyle(.hubCapsule).help(isPinned ? "Unpin" : "Pin")
                 Button { ChatMarks.setArchived(item.id, !isArchived); marks += 1 } label: {
-                    Image(systemName: isArchived ? "tray.and.arrow.up" : "archivebox").font(.system(size: 11 * scale))
+                    Image(systemName: isArchived ? "tray.and.arrow.up" : "archivebox").font(.system(size: HubLook.icon * scale))
+                        .frame(width: HubLook.control, height: HubLook.control)
                 }.buttonStyle(.hubCapsule).help(isArchived ? "Unarchive" : "Archive")
             } else {
-                Text(Self.ago(item.when)).font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft).fixedSize()
+                Text(Self.ago(item.when)).font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).fixedSize()
             }
         }
         .foregroundStyle(look.ink)
-        .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(lit ? look.fill.opacity(selected == item.id ? 0.9 : 0.5) : .clear))
+        .padding(.horizontal, HubLook.Space.s).padding(.vertical, HubLook.rowPad)
+        .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(lit ? look.fill.opacity(selected == item.id ? 1 : 0.5) : .clear))
         .contentShape(Rectangle())
         .onHover { hovered = $0 ? item.id : (hovered == item.id ? nil : hovered) }
         .onTapGesture { if renaming != item.id { open(item) } }

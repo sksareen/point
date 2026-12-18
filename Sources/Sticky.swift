@@ -23,7 +23,7 @@ let NOTE_MAX_CHARS = 1440
 
 // Frosted glass that follows light/dark; one amber dot keeps the "sticky" cue.
 private let NOTE_ACCENT = NSColor(calibratedRed: 1.0, green: 0.72, blue: 0.18, alpha: 1.0)
-private let NOTE_RADIUS: CGFloat = 10
+private let NOTE_RADIUS: CGFloat = HubLook.Corner.window
 
 final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
     static let shared = StickyNoteController()
@@ -330,6 +330,20 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         return (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
     }
 
+    /// For `--render-panels` only (PanelPreview): the real window on `t`, at `size`, far off any
+    /// screen, drawn to `path`. `chat` replaces the conversation sheet's content first.
+    func renderOffscreen(_ t: Tab, size: NSSize, chat: AnyView? = nil, to path: String) -> Bool {
+        if panel == nil { build() }
+        let away = NSRect(x: -20000, y: -20000, width: size.width, height: size.height)
+        panel?.setFrame(away, display: false)
+        show(t, activate: false)
+        if let chat { chatHost.rootView = chat }
+        panel?.setFrame(away, display: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        panel?.contentView?.layoutSubtreeIfNeeded()
+        return snapshot(to: path)
+    }
+
     private func focusTab() {
         switch tab {
         case .note:
@@ -547,8 +561,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
         // The box sits at the top, right under the header row, as tall as the text size asks, on
         // the margin like the cards, its words starting where theirs do (the field's own cell adds 2).
-        let boxHeight = ceil(13 * z + 18)
-        box.frame = NSRect(x: m, y: hostTop - 4 - boxHeight, width: w - 2 * m, height: boxHeight)
+        // A field: 32 tall at the plain text size, its 15-point words inset like a card's.
+        let boxHeight = max(HubLook.field, ceil(HubLook.Size.body * z * 1.2 + 14))
+        box.frame = NSRect(x: m, y: hostTop - HubLook.Space.s - boxHeight, width: w - 2 * m, height: boxHeight)
         if let add = addField, let font = add.font {
             let line = ceil(font.ascender - font.descender) + 4
             let pad = Self.cardPad(Ask.textScale) - 2
@@ -556,17 +571,17 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         // The line that says what the box just did sits just under it, the button right after the
         // words, and takes room only while it shows. Everything else on the tab starts below.
-        var contentTop = base == .journal ? hostTop : box.frame.minY - 8
+        var contentTop = base == .journal ? hostTop : box.frame.minY - HubLook.Space.l
         if boxNoteShowing, let row = boxRow, let note = boxNote, let button = boxButton {
-            let small = Self.font(11 * z, .medium)
+            let small = Self.font(HubLook.Size.secondary * z)
             let lineHeight = ceil(small.ascender - small.descender)
             row.frame = NSRect(x: 20, y: box.frame.minY - 4 - (lineHeight + 8), width: w - 40, height: lineHeight + 8)
-            let pill = boxPress == nil ? 0 : ceil(button.attributedTitle.size().width + 2 * (6 + 3 * z))
+            let pill = boxPress == nil ? 0 : ceil(button.attributedTitle.size().width + 2 * HubLook.Space.m)
             let words = min(ceil(note.words.size().width) + 2, row.frame.width - (pill > 0 ? pill + 8 : 0))
             note.frame = NSRect(x: 0, y: floor((row.frame.height - lineHeight) / 2), width: max(0, words), height: lineHeight)
             button.frame = NSRect(x: note.frame.maxX + 8, y: 0, width: pill, height: row.frame.height)
             button.layer?.cornerRadius = min(row.frame.height / 2, HubLook.pill)
-            contentTop = row.frame.minY - 6
+            contentTop = row.frame.minY - HubLook.Space.m
         }
         // The foot of the window: with the box gone to the top, the tabs run down to here.
         let shelf: CGFloat = 4
@@ -587,7 +602,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         var top = topHeight > 1 ? topHeight : 0
         var bottom = bottomHeight > 1 ? bottomHeight : 0
-        let line = ceil(14 * z * 1.5)
+        let line = ceil(HubLook.Size.body * z * 1.5)
         if contentTop - top - (shelf + 2 + bottom) < 3 * line { bottom = 0 }
         if contentTop - top - (shelf + 6) < line { top = 0 }
         var listBottom = bottom > 0 ? shelf + 2 + bottom : shelf + 6
@@ -637,7 +652,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// Inside a card: as TodayTop pads its cards, so text on a card, in the box and on a sheet
     /// starts on one line.
-    static func cardPad(_ scale: Double) -> CGFloat { 9 * (1 + CGFloat(scale)) / 2 }
+    static func cardPad(_ scale: Double) -> CGFloat { HubLook.Space.m }
 
     /// How tall the list's lines are at its width, with the text view's own inset.
     private func listHeight() -> CGFloat {
@@ -746,7 +761,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private func styleHeader() {
         guard let tabs else { return }
         let z = CGFloat(Ask.textScale)
-        let font = NSFont.systemFont(ofSize: 11 * min(z, 1.4))
+        let font = NSFont.systemFont(ofSize: HubLook.Size.secondary * min(z, 1.2))
         let size: NSControl.ControlSize = z > 1.3 ? .regular : .small
         for c in [tabs, planButton, viewButton, newButton, earlierButton, closeButton, chatButton, recordButton] as [NSControl?] {
             guard let c else { continue }
@@ -1153,14 +1168,18 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         let today = ListPlan.heading(for: Date())
         var section = ""
         let z = CGFloat(Ask.textScale)
-        let body = font(14 * z, .medium)
-        let head = font(11.5 * z, .bold)
-        let small = font(10 * z, .semibold)
-        let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 2
-        let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = 8; headPara.paragraphSpacing = 2
+        // The type scale: rows in body, labels 11 semibold spaced 0.06 em in soft ink. A row's
+        // lines sit about 1.45 apart and rows 8 apart; a label is 24 under what came before and
+        // 8 over what it names.
+        let body = font(HubLook.Size.body * z)
+        let head = font(HubLook.Size.label * z, .semibold)
+        let headKern = HubLook.Size.label * z * 0.06
+        let small = font(HubLook.Size.secondary * z)
+        let para = NSMutableParagraphStyle(); para.lineSpacing = HubLook.leading(HubLook.Size.body * z); para.paragraphSpacing = HubLook.Space.s * z
+        let headPara = NSMutableParagraphStyle(); headPara.paragraphSpacingBefore = HubLook.Space.xl; headPara.paragraphSpacing = HubLook.Space.s
         let heading = { (name: String) -> NSAttributedString in
             NSAttributedString(string: dayTitle(name).uppercased() + "\n", attributes: [
-                .font: head, .kern: 1.0, .foregroundColor: inkHead, .paragraphStyle: headPara,
+                .font: head, .kern: headKern, .foregroundColor: inkFaint, .paragraphStyle: headPara,
                 ListTextView.headKey: name, ListTextView.sectionKey: name])
         }
         let missions = Missions.all()
@@ -1189,11 +1208,11 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 }
                 if mark == "✓  " {
                     attrs[.foregroundColor] = inkDone
-                    attrs[.font] = font(14 * z)
+                    attrs[.font] = font(HubLook.Size.body * z)
                     struck = true
                 } else if mark == "–  " {
                     attrs[.foregroundColor] = inkDone.withAlphaComponent(0.45)
-                    attrs[.font] = font(14 * z)
+                    attrs[.font] = font(HubLook.Size.body * z)
                     struck = true
                 }
                 break
@@ -1210,7 +1229,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 drawn.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 3, length: words))
             }
             if let markColor {
-                drawn.addAttributes([.foregroundColor: markColor, .font: font(14 * z, .heavy)], range: NSRange(location: 0, length: 1))
+                drawn.addAttributes([.foregroundColor: markColor, .font: font(HubLook.Size.body * z, .semibold)], range: NSRange(location: 0, length: 1))
             }
             return drawn
         }
@@ -1221,9 +1240,9 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             guard !missions.isEmpty else { return nil }
             let waiting = Missions.counts(in: text, missions: missions).unsorted
             guard waiting > 0 else { return nil }
-            let notePara = NSMutableParagraphStyle(); notePara.paragraphSpacingBefore = 10
+            let notePara = NSMutableParagraphStyle(); notePara.paragraphSpacingBefore = HubLook.Space.m
             return NSAttributedString(string: "Sorting \(waiting) \(waiting == 1 ? "item" : "items")\u{2026}\n", attributes: [
-                .font: small, .foregroundColor: inkFaint.withAlphaComponent(0.4), .paragraphStyle: notePara])
+                .font: small, .foregroundColor: inkFaint, .paragraphStyle: notePara])
         }
 
         // ── By mission: each label a heading with its open count, and only what's still open
@@ -1235,7 +1254,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 let color = mission ?? inkHead
                 let items = group.items.filter(\.open)
                 if items.isEmpty, mission == nil, filter == nil { continue }   // only a mission is worth showing empty
-                let h = NSMutableAttributedString(string: name.uppercased(), attributes: [.font: head, .kern: 1.0, .foregroundColor: color])
+                let h = NSMutableAttributedString(string: name.uppercased(), attributes: [.font: head, .kern: headKern, .foregroundColor: mission == nil ? inkFaint : color])
                 h.append(NSAttributedString(string: "  \(items.count)", attributes: [.font: head, .foregroundColor: inkFaint]))
                 h.append(NSAttributedString(string: "\n"))
                 var keys: [NSAttributedString.Key: Any] = [.paragraphStyle: headPara, ListTextView.sectionKey: group.label ?? ""]
@@ -1244,7 +1263,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 out.append(h)
                 if items.isEmpty {
                     out.append(NSAttributedString(string: "Nothing open.\n", attributes: [
-                        .font: font(13 * z), .foregroundColor: inkFaint, .paragraphStyle: para, ListTextView.sectionKey: group.label ?? ""]))
+                        .font: small, .foregroundColor: inkFaint, .paragraphStyle: para, ListTextView.sectionKey: group.label ?? ""]))
                 }
                 for item in items { if let drawn = draw(item.line, group.label ?? "") { out.append(drawn) } }
             }
@@ -1266,7 +1285,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 if let o = offered, item.text == o { offered = nil; continue }
                 if !drewTop {
                     out.append(NSAttributedString(string: (card.shows ? "THEN" : "NEXT") + "\n", attributes: [
-                        .font: head, .kern: 1.0, .foregroundColor: inkHead, .paragraphStyle: headPara]))
+                        .font: head, .kern: headKern, .foregroundColor: inkFaint, .paragraphStyle: headPara]))
                     drewTop = true
                 }
                 out.append(drawn)
@@ -1275,10 +1294,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
                 let more = Missions.items(in: text).filter { $0.open && !onTop.contains($0.line) }.count
                 let rest = more > 0 || lines.indices.contains { !onTop.contains($0) && draw($0, "") != nil }
                 if rest {
-                    let foldPara = NSMutableParagraphStyle(); foldPara.paragraphSpacingBefore = 6; foldPara.paragraphSpacing = 4
+                    let foldPara = NSMutableParagraphStyle(); foldPara.paragraphSpacingBefore = HubLook.Space.xs; foldPara.paragraphSpacing = HubLook.Space.s
                     let words = (more > 0 ? "\(more) more" : "The rest") + (listFolded ? "  \u{25BE}" : "  \u{25B4}")
                     out.append(NSAttributedString(string: words + "\n", attributes: [
-                        .font: font(12 * z, .medium), .foregroundColor: inkFaint, .paragraphStyle: foldPara, ListTextView.foldKey: true]))
+                        .font: font(HubLook.Size.secondary * z, .medium), .foregroundColor: inkFaint, .paragraphStyle: foldPara, ListTextView.foldKey: true]))
                 }
                 if !rest || listFolded {
                     if let note = sorting() { out.append(note) }
@@ -1741,7 +1760,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         tv.isRichText = false
         tv.allowsUndo = true
         tv.drawsBackground = false
-        tv.font = Self.font(14 * CGFloat(Ask.textScale), .medium)
+        tv.font = Self.font(HubLook.Size.body * CGFloat(Ask.textScale))
         tv.textColor = Self.ink
         NotificationCenter.default.addObserver(forName: Ask.textScaleChanged, object: nil, queue: .main) { [weak self] _ in
             self?.rescaleText()
@@ -1816,7 +1835,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         // size of the list (styleBox sets the font and colours, layoutContent its place).
         let box = NSView(frame: NSRect(x: 12, y: 12, width: size.width - 24, height: 34))
         box.wantsLayer = true
-        box.layer?.cornerRadius = HubLook.radius
+        box.layer?.cornerRadius = HubLook.Corner.medium
         box.isHidden = true
         let add = BoxField(frame: box.bounds.insetBy(dx: 6, dy: 8))
         add.isBordered = false
@@ -1947,7 +1966,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// The note's lines breathe with the text size.
     private static var notePara: NSParagraphStyle {
         let p = NSMutableParagraphStyle()
-        p.lineSpacing = 3 * CGFloat(Ask.textScale)
+        p.lineSpacing = HubLook.leading(HubLook.Size.body * CGFloat(Ask.textScale))
         return p
     }
 
@@ -1955,7 +1974,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private func styleBox() {
         guard let box = addBox, let add = addField, let note = boxNote, let button = boxButton else { return }
         let z = CGFloat(Ask.textScale)
-        let font = Self.font(13 * z, .medium)
+        let font = Self.font(HubLook.Size.body * z)
         add.font = font
         // A line the judge is reading stays in the field, dimmed, until it has said what it is.
         let colour = boxWaiting == nil ? Self.ink : Self.inkFaint
@@ -1964,15 +1983,15 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             editor.textColor = colour
             editor.typingAttributes[.foregroundColor] = colour
         }
-        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow), then Return" : "Ask, or add a to-do, then Return", attributes: [.font: font, .foregroundColor: Self.ink.withAlphaComponent(0.7)])
+        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow), then Return" : "Ask, or add a to-do, then Return", attributes: [.font: font, .foregroundColor: Self.inkFaint])
         let fill = Self.ink.withAlphaComponent(0.12).cgColor
         box.layer?.backgroundColor = fill
         let cut = NSMutableParagraphStyle()
         cut.lineBreakMode = .byTruncatingTail
         note.words = NSAttributedString(string: boxSaid, attributes: [
-            .font: Self.font(11 * z, .medium), .foregroundColor: Self.inkFaint, .paragraphStyle: cut])
+            .font: Self.font(HubLook.Size.secondary * z), .foregroundColor: Self.inkFaint, .paragraphStyle: cut])
         button.attributedTitle = NSAttributedString(string: boxPress?.title ?? "", attributes: [
-            .font: Self.font(11 * z, .semibold), .foregroundColor: Self.inkHead])
+            .font: Self.font(HubLook.Size.secondary * z, .medium), .foregroundColor: Self.ink])
         button.layer?.backgroundColor = fill
         layoutContent()
     }
@@ -2068,7 +2087,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// ⌘+ / ⌘−: the note and the list follow the conversation's text size.
     private func rescaleText() {
         guard let tv = textView else { return }
-        tv.font = Self.font(14 * CGFloat(Ask.textScale), .medium)
+        tv.font = Self.font(HubLook.Size.body * CGFloat(Ask.textScale))
         tv.textColor = Self.ink
         tv.defaultParagraphStyle = Self.notePara
         tv.typingAttributes[.paragraphStyle] = Self.notePara
@@ -2105,7 +2124,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 /// panels' cards use, on the margin, 10 points under the strip. `below` is the room under it: the
 /// window's edge, or none when the sheet's own field follows.
 struct SheetCard<Content: View>: View {
-    var below: CGFloat = 12
+    var below: CGFloat = HubLook.Space.m
     /// Straight on the window's ground, edge to edge, as a chat is: no card behind it.
     var plain = false
     @ViewBuilder var content: Content
@@ -2115,13 +2134,13 @@ struct SheetCard<Content: View>: View {
         if plain {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 4).padding(.bottom, below)
+                .padding(.top, HubLook.Space.xs).padding(.bottom, below)
         } else {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
                 .clipShape(RoundedRectangle(cornerRadius: HubLook.radius))
-                .padding(.horizontal, HubLook.margin).padding(.top, 10).padding(.bottom, below)
+                .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.m).padding(.bottom, below)
         }
     }
 }

@@ -23,7 +23,7 @@ struct TodayTop: View {
                 nowCard
             }
             // The bottom space keeps the list below from touching the card.
-            .padding(.horizontal, HubLook.margin).padding(.top, 4).padding(.bottom, 12)
+            .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.xs).padding(.bottom, HubLook.Space.l)
             .fontDesign(HubLook.shared.design)
             .foregroundStyle(look.ink)
         }
@@ -35,13 +35,11 @@ struct TodayTop: View {
     /// narrow: they get less padding and smaller type so the number is never cut.
     private struct StripSize { var gap, pad, name, number, small: CGFloat }
     private var stripSize: StripSize {
-        // Spacing grows half as fast as the text, so a small window at the plain text size
-        // still has room for the names.
-        let room = (1 + scale) / 2
+        // On the type scale and the 4-point grid: three cards get the full card padding.
         switch data.missions.count {
-        case ...3: return StripSize(gap: 6 * room, pad: 9 * room, name: 12, number: 19, small: 11)
-        case 4: return StripSize(gap: 4.5 * room, pad: 6.5 * room, name: 11, number: 17, small: 10.5)
-        default: return StripSize(gap: 3.8 * room, pad: 5.2 * room, name: 10, number: 15, small: 10)
+        case ...3: return StripSize(gap: HubLook.Space.s, pad: HubLook.Space.m, name: HubLook.Size.secondary, number: HubLook.Size.title, small: HubLook.Size.secondary)
+        case 4: return StripSize(gap: HubLook.Space.s, pad: HubLook.Space.s, name: HubLook.Size.label, number: HubLook.Size.body, small: HubLook.Size.label)
+        default: return StripSize(gap: HubLook.Space.xs, pad: HubLook.Space.s, name: HubLook.Size.label, number: HubLook.Size.body, small: HubLook.Size.label)
         }
     }
 
@@ -65,14 +63,14 @@ struct TodayTop: View {
         let quiet = data.timeOn ? mission.today < 60 : mission.open == 0
         // Each row keeps its full height when its text had to shrink, so the cards stay level.
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4 + 1.5 * scale) {
+            HStack(spacing: HubLook.Space.xs * (1 + scale) / 2) {
                 MissionRing(color: color, size: size.name * 0.84 * scale)
                 Text(mission.name).font(.system(size: size.name * scale, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
             .frame(height: rowHeight(size.name))
             Text(data.timeOn ? HubData.clock(mission.today) : "\(mission.open)")
-                .font(.system(size: size.number * scale, weight: .medium)).monospacedDigit()
+                .font(.system(size: size.number * scale, weight: HubLook.Weight.title)).monospacedDigit()
                 .foregroundStyle(quiet ? look.softOnFill : look.ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .frame(height: rowHeight(size.number))
@@ -81,7 +79,7 @@ struct TodayTop: View {
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(height: rowHeight(size.small))
         }
-        .padding(.horizontal, size.pad).padding(.vertical, 5 + 3 * scale)
+        .padding(.horizontal, size.pad).padding(.vertical, size.pad)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(selected ? look.ink.opacity(0.2) : look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
         .overlay {
@@ -97,9 +95,9 @@ struct TodayTop: View {
     /// it serves no mission either.
     private var elsewhere: some View {
         Text("\(Missions.maintenance) \(HubData.clock(data.maintenanceToday)) \u{00B7} \(Missions.misc) \(HubData.clock(data.otherToday))")
-            .font(.system(size: HubLook.Size.label * scale)).monospacedDigit().foregroundStyle(look.soft)
+            .font(.system(size: HubLook.Size.secondary * scale)).monospacedDigit().foregroundStyle(look.soft)
             .lineLimit(1).minimumScaleFactor(0.7)
-            .padding(.top, 7)
+            .padding(.top, HubLook.Space.s)
     }
 
     // ─── The Now card ────────────────────────────────────────────────────────
@@ -112,7 +110,7 @@ struct TodayTop: View {
                 nextCard(next)
             }
         }
-        .padding(.top, showsStrip ? 14 : 0)
+        .padding(.top, showsStrip ? HubLook.Space.l : 0)
         if let stale = data.stale, data.now == nil { staleRow(stale) }
     }
 
@@ -128,10 +126,10 @@ struct TodayTop: View {
 
     /// The to-do that has sat longest, under the card: said plainly, with a way to shrink it or let it go.
     private func staleRow(_ stale: HubData.Stale) -> some View {
-        VStack(alignment: .leading, spacing: 3 * scale) {
-            Text("Sitting \(stale.days) days".uppercased()).kerning(1.0)
-                .font(.system(size: HubLook.Size.label * scale, weight: .bold)).foregroundStyle(look.head)
-            Text(stale.task).font(.system(size: HubLook.Size.body * scale, weight: .semibold))
+        VStack(alignment: .leading, spacing: HubLook.Space.xs) {
+            HubLabel("Sitting \(stale.days) days", scale: scale)
+                .padding(.bottom, HubLook.Space.xs)
+            Text(stale.task).font(.system(size: HubLook.Size.body * scale, weight: HubLook.Weight.control))
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             if let first = stale.first { firstMove(first) }
             HStack(spacing: 8) {
@@ -142,22 +140,21 @@ struct TodayTop: View {
                 Button("Drop") { HubActions.drop(stale.task) }.help("Cross it off without doing it")
             }
             .buttonStyle(pill)
-            .padding(.top, 2)
+            .padding(.top, HubLook.Space.s)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 9 * (1 + scale) / 2).padding(.top, 12)
+        // Its text starts where the card's text above does.
+        .padding(.horizontal, HubLook.Space.l).padding(.top, HubLook.Space.xl)
         .help(stale.note ?? "")
     }
 
     /// NOW or NEXT UP at the card's top left, the mission (ring and name, soft) at its top right.
     private func header(_ text: String, _ mission: String?, _ index: Int?) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(text.uppercased()).kerning(1.0)
-                .font(.system(size: HubLook.Size.label * scale, weight: .bold)).foregroundStyle(look.head)
-                .lineLimit(1)
+            HubLabel(text, scale: scale).lineLimit(1)
             Spacer(minLength: 0)
             if let mission {
-                HStack(spacing: 4 + 2 * scale) {
+                HStack(spacing: HubLook.Space.xs * (1 + scale) / 2 + 2) {
                     MissionRing(color: HubData.color(index) ?? look.faint, size: 10 * scale)
                     Text(mission).lineLimit(1)
                         .font(.system(size: HubLook.Size.button * scale)).foregroundStyle(look.softOnFill)
@@ -181,7 +178,7 @@ struct TodayTop: View {
                 }
                 .buttonStyle(pill)
             }
-            .padding(.top, 3)
+            .padding(.top, HubLook.Space.s)
         }
     }
 
@@ -200,7 +197,7 @@ struct TodayTop: View {
             .font(timeFont)
             // Stopping is all this card does, so it is the solid one.
             Button("Stop") { HubActions.stop() }.buttonStyle(strongPill).help("Stop the timer")
-                .padding(.top, 3)
+                .padding(.top, HubLook.Space.s)
         }
     }
 
@@ -212,8 +209,8 @@ struct TodayTop: View {
             if let first = next.first { firstMove(first) }
             HStack(spacing: 8) {
                 Button { HubActions.start(next.task) } label: {
-                    HStack(spacing: 4 + scale) {
-                        Image(systemName: "play.fill").font(.system(size: 8.5 * scale))
+                    HStack(spacing: HubLook.Space.xs + scale) {
+                        Image(systemName: "play.fill").font(.system(size: HubLook.Size.label * scale))
                         Text("Start 25 min")
                     }
                 }
@@ -225,7 +222,7 @@ struct TodayTop: View {
                         .help("Add its steps to today's list, so the first one comes up next")
                 }
             }
-            .padding(.top, 3)
+            .padding(.top, HubLook.Space.s)
         }
     }
 
@@ -236,18 +233,18 @@ struct TodayTop: View {
                   fill: look.ink, strong: true)
     }
     /// The time left or gone: its own line, the biggest type in the window, so it reads at a glance.
-    private var timeFont: Font { .system(size: HubLook.Size.display * scale, weight: .bold).monospacedDigit() }
+    private var timeFont: Font { .system(size: HubLook.Size.display * scale, weight: HubLook.Weight.title).monospacedDigit() }
 
     private func filled<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        // Padded like a mission card (three across), so the text in both starts on one line.
-        VStack(alignment: .leading, spacing: 4 * scale) { content() }
-            .padding(.horizontal, 9 * (1 + scale) / 2).padding(.vertical, 6 + 3.5 * scale)
+        // The main card: 16 all round, 8 between its lines.
+        VStack(alignment: .leading, spacing: HubLook.Space.s) { content() }
+            .padding(HubLook.Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
     }
 
     private func task(_ text: String) -> some View {
-        Text(text).font(.system(size: HubLook.Size.title * scale, weight: .bold))
+        Text(text).font(.system(size: HubLook.Size.title * scale, weight: HubLook.Weight.title))
             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -332,9 +329,11 @@ private struct PillStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: (strong ? 12 : 11) * scale, weight: strong ? .semibold : .medium))
+            // A text button: 13 medium, 12 each side, 28 tall (all times the text size).
+            .font(.system(size: HubLook.Size.secondary * scale, weight: HubLook.Weight.control))
             .foregroundStyle(ink).lineLimit(1)
-            .padding(.horizontal, (strong ? 7 : 5) + 4 * scale).padding(.vertical, (strong ? 2 : 1) + 2 * scale)
+            .padding(.horizontal, HubLook.Space.m * (1 + scale) / 2)
+            .frame(minHeight: HubLook.control * (1 + scale) / 2)
             .background(fill, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))

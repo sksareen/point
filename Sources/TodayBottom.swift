@@ -12,13 +12,13 @@ struct TodayBottom: View {
 
     var body: some View {
         if data.waiting > 0 || data.working > 0 || data.missionsOn {
-            VStack(alignment: .leading, spacing: 5 * scale) {
+            VStack(alignment: .leading, spacing: HubLook.Space.s) {
                 if data.waiting > 0 { waitingRow } else if data.working > 0 { workingRow }
                 if data.missionsOn { reps }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // The list scrolls under the top edge: room there, so a cut line doesn't sit on the card.
-            .padding(.horizontal, HubLook.margin).padding(.top, 10).padding(.bottom, 6)
+            .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.m).padding(.bottom, HubLook.Space.s)
             .fontDesign(HubLook.shared.design)
         }
     }
@@ -31,7 +31,7 @@ struct TodayBottom: View {
         let waiting = count(data.waiting, "chat") + " waiting for you"
         let working = Text("\u{00B7} \(data.working) working").fontWeight(.regular).foregroundStyle(look.softOnFill)
         return Button(action: HubActions.openChats) {
-            HStack(spacing: 9) {
+            HStack(spacing: HubLook.Space.s) {
                 Circle().fill(look.accent).frame(width: 8 * scale, height: 8 * scale)
                 // When the row is too narrow, the chats still working are the first words to go.
                 ViewThatFits(in: .horizontal) {
@@ -39,11 +39,12 @@ struct TodayBottom: View {
                     Text(waiting)
                     Text(count(data.waiting, "chat") + " waiting")
                 }
-                .font(.system(size: HubLook.Size.body * scale, weight: .medium)).foregroundStyle(look.ink).lineLimit(1)
+                .font(.system(size: HubLook.Size.body * scale, weight: HubLook.Weight.control)).foregroundStyle(look.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(look.softOnFill)
+                Image(systemName: "chevron.right").font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).foregroundStyle(look.softOnFill)
             }
-            .padding(.horizontal, 12).padding(.vertical, HubLook.rowPad * 0.6 * scale)
+            .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.s)
+            .frame(minHeight: HubLook.field)
             .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
             .contentShape(RoundedRectangle(cornerRadius: HubLook.radius))
         }
@@ -54,12 +55,12 @@ struct TodayBottom: View {
     /// Chats are working and none needs you: said quietly, no card.
     private var workingRow: some View {
         Button(action: HubActions.openChats) {
-            HStack(spacing: 9) {
+            HStack(spacing: HubLook.Space.s) {
                 Circle().fill(Color.green).frame(width: 8 * scale, height: 8 * scale)
                 Text(count(data.working, "chat") + " working").lineLimit(1)
-                Image(systemName: "chevron.right").font(.system(size: 8.5 * scale, weight: .semibold)).foregroundStyle(look.faint)
+                Image(systemName: "chevron.right").font(.system(size: HubLook.Size.label * scale, weight: HubLook.Weight.title)).foregroundStyle(look.soft)
             }
-            .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+            .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -77,7 +78,7 @@ struct TodayBottom: View {
             Text(short).lineLimit(1)
             Text(short).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+        .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft)
     }
 }
 
@@ -105,10 +106,10 @@ struct SheetStrip: View {
                 line(left: nil)
             }
         }
-        .font(.system(size: HubLook.Size.label * scale)).foregroundStyle(look.soft).lineLimit(1)
+        .font(.system(size: HubLook.Size.secondary * scale)).foregroundStyle(look.soft).lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
-        .padding(.horizontal, HubLook.margin).padding(.vertical, 4)
+        .padding(.horizontal, HubLook.margin).padding(.vertical, HubLook.Space.xs)
         .fontDesign(HubLook.shared.design)
     }
 

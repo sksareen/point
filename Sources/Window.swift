@@ -169,12 +169,12 @@ struct PointRootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 18) {
+            HStack(spacing: HubLook.Space.xl) {
                 tab("Captures", .captures)
                 tab("Settings", .settings)
                 Spacer()
             }
-            .padding(.horizontal, HubLook.margin).padding(.top, 6).padding(.bottom, 8)
+            .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.s).padding(.bottom, HubLook.Space.s)
             Group {
                 switch model.tab {
                 case .settings: SettingsView()
@@ -194,8 +194,8 @@ struct PointRootView: View {
     private func tab(_ title: String, _ which: PointTab) -> some View {
         let on = model.tab == which
         return Button { model.tab = which } label: {
-            VStack(spacing: 3) {
-                Text(title).font(.system(size: HubLook.Size.body, weight: on ? .semibold : .regular))
+            VStack(spacing: HubLook.Space.xs) {
+                Text(title).font(.system(size: HubLook.Size.body, weight: on ? HubLook.Weight.title : HubLook.Weight.body))
                     .foregroundStyle(on ? look.ink : look.soft)
                 Circle().fill(on ? look.accent : .clear).frame(width: 4, height: 4)
             }
@@ -255,22 +255,24 @@ struct CapturesView: View {
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
+                // Everything in this column lines up on the window's 20-point margin: 8 here and
+                // 12 inside each field and row.
+                VStack(alignment: .leading, spacing: HubLook.Space.s) {
+                    HStack(spacing: HubLook.Space.s) {
                         Image(systemName: "magnifyingglass").foregroundStyle(look.soft)
                         TextField("Search what you said, or an app", text: $query)
                             .textFieldStyle(.plain)
                     }
                     .font(.system(size: HubLook.Size.body))
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.radius))
-                    HStack(spacing: 6) {
+                    .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.field)
+                    .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
+                    HStack(spacing: HubLook.Space.xs) {
                         ForEach(KindFilter.allCases) { k in
                             let on = filter == k
                             Button { filter = k } label: {
-                                Text(k.rawValue).font(.system(size: HubLook.Size.button, weight: on ? .semibold : .regular))
+                                Text(k.rawValue).font(.system(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
                                     .foregroundStyle(on ? look.ink : look.soft)
-                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
                                     .background(on ? look.ink.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                                     .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                             }
@@ -279,30 +281,30 @@ struct CapturesView: View {
                         }
                     }
                 }
-                .padding(10)
+                .padding(HubLook.Space.s).padding(.top, HubLook.Space.xs)
 
                 // A plain scrolling column rather than a List, so the selected row is the quiet
                 // ink fill and not the system highlight. ↑ ↓ move the selection as before.
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(groups) { group in
                                 HubLabel(dayTitle(group.day))
-                                    .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
+                                    .padding(.horizontal, HubLook.Space.m).padding(.top, HubLook.Space.l).padding(.bottom, HubLook.Space.s)
                                 ForEach(group.items) { c in
                                     CaptureRow(capture: c)
-                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.rowPad)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .background(selection == c.id ? look.fill : .clear,
-                                                    in: RoundedRectangle(cornerRadius: HubLook.radius))
-                                        .contentShape(RoundedRectangle(cornerRadius: HubLook.radius))
+                                                    in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
+                                        .contentShape(RoundedRectangle(cornerRadius: HubLook.Corner.medium))
                                         .onTapGesture { listFocused = true; selection = c.id }
                                         .contextMenu { contextMenu(for: c) }
                                         .id(c.id)
                                 }
                             }
                         }
-                        .padding(.horizontal, 10).padding(.bottom, 10)
+                        .padding(.horizontal, HubLook.Space.s).padding(.bottom, HubLook.Space.s)
                     }
                     .focusable()
                     .focusEffectDisabled()
@@ -378,22 +380,21 @@ struct CaptureRow: View {
     let capture: Capture
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.m) {
             Image(systemName: capture.icon)
                 .foregroundStyle(capture.kind == "circle" ? HierarchicalShapeStyle.primary : .secondary)
-                .frame(width: 18)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
+                .frame(width: HubLook.Space.l)
+            VStack(alignment: .leading, spacing: HubLook.Space.xs) {
                 Text(capture.transcript.isEmpty ? "(no speech)" : capture.transcript)
                     .lineLimit(2)
                     .foregroundStyle(capture.transcript.isEmpty ? .secondary : .primary)
                 Text([capture.date.formatted(date: .omitted, time: .shortened), capture.app]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
+                    .font(.system(size: HubLook.Size.secondary))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 3)
+        .font(.system(size: HubLook.Size.body))
     }
 }
 
@@ -424,6 +425,7 @@ final class AudioPlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
 struct CaptureDetail: View {
     let capture: Capture
+    @ObservedObject private var look = HubLook.shared
     @StateObject private var audio = AudioPlayback()
     @State private var image: NSImage?
     /// Non-nil while editing the transcript.
@@ -431,10 +433,10 @@ struct CaptureDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: HubLook.Space.l) {
+                VStack(alignment: .leading, spacing: HubLook.Space.xs) {
                     Text(capture.date.formatted(date: .complete, time: .standard))
-                        .font(.title3.weight(.semibold))
+                        .font(.system(size: HubLook.Size.title, weight: HubLook.Weight.title))
                     if let app = capture.app {
                         Text("in \(app)").foregroundStyle(.secondary)
                     }
@@ -454,33 +456,37 @@ struct CaptureDetail: View {
                         .foregroundStyle(.orange)
                 }
 
-                GroupBox {
+                // The transcript on one card: 12 round it, body text at reading spacing.
+                Group {
                     if let text = Binding($draft) {
                         TextEditor(text: text)
-                            .font(.body)
+                            .font(.system(size: HubLook.Size.body))
+                            .scrollContentBackground(.hidden)
                             .frame(minHeight: 90)
                     } else {
                         Text(capture.transcript.isEmpty ? "(no speech recognized)" : capture.transcript)
-                            .font(.body)
+                            .font(.system(size: HubLook.Size.body))
+                            .lineSpacing(HubLook.leading(HubLook.Size.body))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(4)
                     }
                 }
+                .padding(HubLook.Space.m)
+                .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.Corner.large))
 
-                HStack(spacing: 10) {
+                HStack(spacing: HubLook.Space.s) {
                     if draft != nil {
                         Button("Save Correction") { saveCorrection() }
                         Button("Cancel") { draft = nil }
                     } else {
                         Button("Correct…") { draft = capture.transcript }
                         if capture.corrected {
-                            Text("Corrected · kept during clean-up").font(.caption).foregroundStyle(.secondary)
+                            Text("Corrected · kept during clean-up").font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                         }
                     }
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: HubLook.Space.s) {
                     if let url = capture.audio {
                         Button {
                             audio.toggle(url)
@@ -502,11 +508,11 @@ struct CaptureDetail: View {
 
                 if !timingSummary.isEmpty {
                     Text(timingSummary)
-                        .font(.caption.monospacedDigit())
+                        .font(.system(size: HubLook.Size.secondary).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(20)
+            .padding(HubLook.margin)
         }
         .task(id: capture.id) {
             audio.stop()
@@ -592,12 +598,12 @@ struct PhoneSettingsSection: View {
                 .onChange(of: on) { _, v in Phone.enabled = v; address = Phone.address }
             if on {
                 if let address {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: HubLook.Space.l) {
                         if let code = Self.code(address) {
                             Image(nsImage: code).interpolation(.none).resizable().frame(width: 120, height: 120)
                         }
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(address).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                            Text(address).font(.system(size: HubLook.Size.secondary, design: .monospaced)).textSelection(.enabled)
                             HStack {
                                 Button("Copy address") {
                                     NSPasteboard.general.clearContents()
@@ -619,7 +625,7 @@ struct PhoneSettingsSection: View {
             Text("Your list on your phone")
         } footer: {
             Text("With Tailscale on both, scan the code with your phone’s camera, then Share → Add to Home Screen. The phone reads and edits the same list. Only devices on your tailnet can reach it, with the key in the address. Your Mac has to be awake.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
         .onAppear { on = Phone.enabled; address = Phone.address }
     }
@@ -695,7 +701,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsGroupPicker(group: $group)
-                .padding(.horizontal, HubLook.margin).padding(.top, 4).padding(.bottom, 2)
+                .padding(.horizontal, HubLook.margin).padding(.top, HubLook.Space.xs).padding(.bottom, HubLook.Space.xs)
             settingsForm
         }
     }
@@ -737,7 +743,7 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .onChange(of: hubFont) { _, face in StickyNoteController.typeface = face }
                     LabeledContent("Opacity") {
-                        HStack(spacing: 10) {
+                        HStack(spacing: HubLook.Space.s) {
                             Slider(value: $hubOpacity, in: 0.4...1, step: 0.05).frame(width: 180)
                                 .onChange(of: hubOpacity) { _, v in StickyNoteController.opacity = v }
                             Text("\(Int(hubOpacity * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
@@ -747,7 +753,7 @@ struct SettingsView: View {
                     Text("Point’s window")
                 } footer: {
                     Text("Double-tap \(TriggerKey.current.symbol) to open it. ⇧⇥ moves between Today, Week and Notes; ⌘, opens these settings.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                 }
 
                 CompanionDotSettingsSection()
@@ -770,7 +776,7 @@ struct SettingsView: View {
                     }
                     .onChange(of: markStyle) { _, new in MarkStyle.current = new }
                     Text("Hold to talk · mark the screen while holding to add a screenshot · double-tap for Point’s window: today, the week and notes (⇧⇥ to switch).")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                 }
 
                 Section("General") {
@@ -799,21 +805,21 @@ struct SettingsView: View {
                         Text(Agents.claudeBinary == nil
                              ? "Needs Claude Code on this Mac."
                              : "With a PDF in front, say “explain this paper”. Anywhere, start with “Point,”. The answer opens in a small window. This sends the document's text (or a picture of the window) to Claude along with your question.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Remember my Claude Code chats", isOn: $askMemory)
                             .onChange(of: askMemory) { _, on in AskMemory.enabled = on }
                             .disabled(!askPoint || !voiceCommands || Agents.claudeBinary == nil)
                         Text("Ask Point “what did we decide about…” or “how did I fix…”. Point reads Claude Code's memory notes and chat history on this Mac, keeps a trimmed text copy in its cache, and sends Claude the memory index with a question that needs it, plus the past chats Claude looks up. Turning this off deletes the copy.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Let Ask Point search the web", isOn: $askWeb)
                             .onChange(of: askWeb) { _, on in Ask.webOn = on }
                             .disabled(!askPoint)
                         Text("For anything current, or that Claude doesn't know. The searches go through Claude Code, like the questions do.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     }
                     LabeledContent("Welcome walkthrough") {
                         Button("Show again") { OnboardingController.shared.show() }
@@ -831,7 +837,7 @@ struct SettingsView: View {
                         .frame(minHeight: 110)
                     HStack {
                         Text("One per line, as heard => right. Corrections in Captures add these.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                         Spacer()
                         Button(replacementsSaved ? "Saved" : "Save") { saveReplacements() }
                             .disabled(replacementsSaved)
@@ -863,7 +869,7 @@ struct SettingsView: View {
                     LabeledContent("Captures", value: "\(store.captures.count)")
                     LabeledContent("Captures folder") {
                         Text((capturesPath as NSString).abbreviatingWithTildeInPath)
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     }
                     HStack {
@@ -898,9 +904,9 @@ struct SettingsView: View {
                         else { keepCaptures = old }
                     }
                     Text("Older files move to the Trash when you choose a period; Point asks first. Corrected captures are kept.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                     Text("New captures are saved here. Captures already in the old folder stay there.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -960,13 +966,13 @@ struct SettingsGroupPicker: View {
     @ObservedObject private var look = HubLook.shared
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: HubLook.Space.xs) {
             ForEach(SettingsGroup.allCases) { g in
                 let on = group == g
                 Button { group = g } label: {
-                    Text(g.rawValue).font(.system(size: HubLook.Size.button, weight: on ? .semibold : .regular))
+                    Text(g.rawValue).font(.system(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
                         .foregroundStyle(on ? look.ink : look.soft)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
                         .background(on ? look.ink.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
                 }
@@ -1002,7 +1008,7 @@ struct PermissionRow: View {
                 .foregroundStyle(granted ? .green : .orange)
             VStack(alignment: .leading) {
                 Text(name)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
             }
             Spacer()
             if !granted {
@@ -1043,7 +1049,7 @@ struct CompanionDotSettingsSection: View {
     private func row(_ title: String, _ value: Binding<Double>, _ setting: DotSetting, step: Double,
                      label: String, onChange: (() -> Void)? = nil) -> some View {
         LabeledContent(title) {
-            HStack(spacing: 10) {
+            HStack(spacing: HubLook.Space.s) {
                 Slider(value: value, in: setting.range, step: step)
                     .frame(width: 180)
                     .onChange(of: value.wrappedValue) { _, new in setting.value = new; onChange?() }
@@ -1082,7 +1088,7 @@ struct CompanionDotSettingsSection: View {
             Text("Companion dot")
         } footer: {
             Text("It follows your cursor and pulses while Point is listening. It stays out of your screenshots.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
         .onReceive(NotificationCenter.default.publisher(for: CompanionDot.changed)) { _ in on = CompanionDot.enabled }
     }
@@ -1128,13 +1134,13 @@ struct TimerSettingsSection: View {
                 }
             }
             if let problem {
-                Text(problem).font(.caption).foregroundStyle(.red)
+                Text(problem).font(.system(size: HubLook.Size.secondary)).foregroundStyle(.red)
             }
         } header: {
             Text("Timer")
         } footer: {
             Text("Minutes, separated by commas. Press Return or Save. These show in the menu bar under Timer, with Custom… and the stopwatch.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
     }
 }
@@ -1179,7 +1185,7 @@ struct FocusSettingsSection: View {
             Text("Focus")
         } footer: {
             Text("Start a focus session from the menu bar (Focus), with Start on Today in Point’s window, or by right-clicking a list item there. The first app you type in becomes the task app. Away: the dot asks, then bounces, then flies to the app's window. Not typing: one quiet line. No input at all for 3 minutes: nothing, so it won't nudge an empty chair. Suggestions: when nothing is running, the dot offers \(Offers.tryMinutes) minutes on the next unticked list item. Hold the key and say “yes”, or “not now”. It stays quiet while you dictate or are on a call, and stops for the day after two go unanswered. Say “what should I do?” to ask it yourself.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
     }
 }
@@ -1203,7 +1209,7 @@ struct SeenSettingsSection: View {
                 Toggle("Also note window titles", isOn: $titles)
                     .onChange(of: titles) { _, new in StayLog.titlesOn = new }
                 Text("Each stay then keeps the title of the window in front (for the Claude app and terminals, the project of the Claude Code chat in use). The titles are stored on this Mac. To sort your time under your missions, Point sends the distinct titles to Claude, through Claude Code.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 LabeledContent("The log") {
                     HStack {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([StayLog.url]) }
@@ -1215,7 +1221,7 @@ struct SeenSettingsSection: View {
             Text("What Point sees")
         } footer: {
             Text("Off by default. When on, Point notes which app is in front and for how long: the app's name and two times, one line per stay, in stays.jsonl on this Mac. No keys, nothing from your screen, and no window titles unless you turn on the second switch. Time away from the keyboard isn't counted, and lines older than 90 days are removed. Menu bar: What do you see? also reads your last two weeks of captures through Claude Code, with or without this log.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
         .onAppear(perform: refresh)
         .confirmationDialog("Delete the activity log?", isPresented: $confirmDelete) {
@@ -1233,7 +1239,7 @@ struct AgentControlSection: View {
                 .onChange(of: on) { _, new in AgentControl.enabled = new }
         } footer: {
             Text("Connected agents can read Point's state, open its windows, change these settings, start timers, test a saved recording, and move the dot to point at things. They can't type into other apps or use the microphone. Every request is logged in agent-actions.log.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: HubLook.Size.secondary)).foregroundStyle(.secondary)
         }
     }
 }

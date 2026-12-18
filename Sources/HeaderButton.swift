@@ -14,7 +14,7 @@ final class HeaderButton: NSButton {
 
     private var textFont: NSFont { font ?? .systemFont(ofSize: 11) }
     private var lineHeight: CGFloat { ceil(textFont.ascender - textFont.descender) }
-    private var symbolHeight: CGFloat { round(textFont.pointSize * 1.2) }
+    private var symbolHeight: CGFloat { round(textFont.pointSize * 1.08) }   // 14 beside 13-point words
     private var hasTitle: Bool { !title.isEmpty }
 
     private var symbolSize: NSSize {
@@ -29,13 +29,14 @@ final class HeaderButton: NSButton {
 
     override func sizeToFit() {
         isBordered = false
-        let h = max(lineHeight, symbolHeight) + 8
+        // 28 tall at the plain text size, 12 each side of the words.
+        let h = max(lineHeight, symbolHeight) + 12
         let symbolOn = image != nil && (imagePosition != .noImage)
         if !hasTitle && symbolOn {
             setFrameSize(NSSize(width: h, height: h))
         } else {
             let gap: CGFloat = symbolOn && hasTitle ? 4 : 0
-            let w = ceil(titleSize.width) + (symbolOn ? symbolSize.width + gap : 0) + round(h * 0.9)
+            let w = ceil(titleSize.width) + (symbolOn ? symbolSize.width + gap : 0) + 2 * HubLook.Space.m
             setFrameSize(NSSize(width: w, height: h))
         }
         needsDisplay = true
