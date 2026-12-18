@@ -191,6 +191,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         OnboardingController.noteLaunch()   // before anything below creates Point's folder
         AgentControl.startServer()
         AskMemory.atLaunch()
+        WarmClaude.prepare()   // a Claude Code waiting, so the first spoken answer skips its start-up
         Judge.prewarm()   // the Mac's own model, loaded now so the first line into the box is quick
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.sweepNow() }
         StayLog.shared.apply()

@@ -442,6 +442,8 @@ final class AskSession: ObservableObject {
     private let app: NSRunningApplication?
     private let file: URL?
     private var process: Process?
+    /// The running Claude Code that holds this chat, while it is answering from the words alone.
+    private var warm: WarmClaude?
     private var stopped = false              // Stop was pressed during this question
     private var pending: [(question: String, picture: String?, look: Bool)] = []   // asked while the document was still being read
     private let work = DispatchQueue(label: "point.ask")
@@ -529,8 +531,10 @@ final class AskSession: ObservableObject {
     /// on disk so follow-ups can continue it; Point's promise is that nothing outlives the window.
     func end() {
         stop()
+        let w = warm
+        warm = nil
         let id = chatID
-        work.async { Ask.forgetSaved(chat: id) }   // after the run in flight has let go of the file
+        work.async { w?.stop(); w?.process.waitUntilExit(); Ask.forgetSaved(chat: id) }   // after the run in flight has let go of the file
     }
 
     private func run() {
@@ -668,6 +672,13 @@ final class AskSession: ObservableObject {
                         model: String = "sonnet", step: @escaping (String) -> Void = { _ in },
                         piece: @escaping (String) -> Void, again: @escaping () -> Void, final: @escaping (String) -> Void) -> String? {
         guard let bin = Agents.claudeBinary else { return "Claude Code isn't installed." }
+        if model == "haiku" {
+            return quickStream(prompt, memory: memory, resuming: resuming, step: step, piece: piece, again: again, final: final)
+        }
+        // The full model is answering: the quick process's copy of the chat would fall behind.
+        if let w = DispatchQueue.main.sync(execute: { () -> WarmClaude? in let w = warm; warm = nil; return w }) {
+            w.stop(); w.process.waitUntilExit()
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
         let sessionFlag = resuming ? ["--resume", chatID] : ["--session-id", chatID]
@@ -695,11 +706,8 @@ final class AskSession: ObservableObject {
         }
         try? stdin.fileHandleForWriting.close()
 
+        let reader = StreamReader(resuming: resuming, step: step, piece: piece, again: again, final: final)
         var buffer = Data()
-        var error: String?
-        var gotResult = false
-        var spoke = false
-        var stepped = false
         let handle = stdout.fileHandleForReading
         while true {
             let chunk = handle.availableData
@@ -709,6 +717,71 @@ final class AskSession: ObservableObject {
                 let line = buffer.subdata(in: buffer.startIndex..<nl)
                 buffer.removeSubrange(buffer.startIndex...nl)
                 guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                reader.handle(obj)
+            }
+        }
+        p.waitUntilExit()
+        if let error = reader.error { return Self.explain(error) }
+        if !reader.gotResult { return p.terminationStatus == 15 ? "Stopped." : "No answer (Claude Code exited \(p.terminationStatus))." }
+        return nil
+    }
+
+    /// A words-only answer on the quick model, through a Claude Code that is already running: this
+    /// chat's own, the spare (for a new chat), or one started now and kept for the follow-ups.
+    private func quickStream(_ prompt: String, memory: Bool, resuming: Bool, step: @escaping (String) -> Void,
+                             piece: @escaping (String) -> Void, again: @escaping () -> Void,
+                             final: @escaping (String) -> Void) -> String? {
+        let args = WarmClaude.quickArguments(memory: memory)
+        var w = DispatchQueue.main.sync { () -> WarmClaude? in
+            if let w = warm, w.alive, w.arguments == args { return w }
+            warm?.stop()
+            warm = nil
+            return nil
+        }
+        if w == nil, !resuming, let spare = WarmClaude.take(args) {
+            // A new chat: it takes the spare's chat id, so follow-ups resume the right one.
+            DispatchQueue.main.sync { chatID = spare.sessionID }
+            w = spare
+        }
+        if w == nil { w = WarmClaude(arguments: args, sessionID: chatID, resume: resuming) }
+        guard let w else { return "Couldn't start Claude Code." }
+        let alreadyStopped = DispatchQueue.main.sync { () -> Bool in
+            warm = w
+            process = w.process
+            return stopped
+        }
+        if alreadyStopped || !w.send(prompt) {
+            w.stop()
+            DispatchQueue.main.sync { if warm === w { warm = nil } }
+            return "Stopped."
+        }
+        let reader = StreamReader(resuming: resuming, step: step, piece: piece, again: again, final: final)
+        w.read { reader.handle($0) }
+        if !w.alive || reader.error != nil {
+            w.stop()
+            DispatchQueue.main.sync { if warm === w { warm = nil } }
+        }
+        if let error = reader.error { return Self.explain(error) }
+        if !reader.gotResult { return DispatchQueue.main.sync { stopped } ? "Stopped." : "No answer (Claude Code stopped)." }
+        return nil
+    }
+}
+
+/// Reads one answer's stream-json lines: the words as they come, what Claude is doing, and the end.
+private final class StreamReader {
+    var error: String?
+    var gotResult = false
+    private var spoke = false
+    private var stepped = false
+    private let resuming: Bool
+    private let step: (String) -> Void, piece: (String) -> Void, again: () -> Void, final: (String) -> Void
+
+    init(resuming: Bool, step: @escaping (String) -> Void, piece: @escaping (String) -> Void,
+         again: @escaping () -> Void, final: @escaping (String) -> Void) {
+        self.resuming = resuming; self.step = step; self.piece = piece; self.again = again; self.final = final
+    }
+
+    func handle(_ obj: [String: Any]) {
                 switch obj["type"] as? String {
                 case "stream_event":
                     let event = obj["event"] as? [String: Any]
@@ -737,16 +810,10 @@ final class AskSession: ObservableObject {
                     let text = obj["result"] as? String ?? ""
                     if obj["is_error"] as? Bool == true {
                         // A chat that can't be found ends with an empty error; say which it was.
-                        error = text.isEmpty && obj["num_turns"] as? Int == 0 && resuming ? Self.lostChat : String(text.prefix(300))
+                        error = text.isEmpty && obj["num_turns"] as? Int == 0 && resuming ? AskSession.lostChat : String(text.prefix(300))
                     } else { final(text) }
                 default: break
                 }
-            }
-        }
-        p.waitUntilExit()
-        if let error { return Self.explain(error) }
-        if !gotResult { return p.terminationStatus == 15 ? "Stopped." : "No answer (Claude Code exited \(p.terminationStatus))." }
-        return nil
     }
 }
 

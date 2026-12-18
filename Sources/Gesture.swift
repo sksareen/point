@@ -287,6 +287,7 @@ final class CircleSession {
     func talkToPoint() {
         guard !askingPoint else { return }
         askingPoint = true
+        WarmClaude.prepare()   // ready by the time you finish speaking
         redraw()
     }
 
