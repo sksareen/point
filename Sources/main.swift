@@ -231,6 +231,7 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         requireAccessibility(prompt: !onboarding)
         if onboarding { OnboardingController.shared.show() }
         if CommandLine.arguments.contains("--feedback") { FeedbackController.shared.show() }
+        SelfEdit.atLaunch()   // after Point changed itself: what changed, and how to put it back
         NSLog("Point %@ launched from %@", APP_VERSION, Bundle.main.bundlePath)
     }
 
@@ -290,6 +291,10 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
+        // After Point changed itself from Chat (SelfEdit.swift): put the earlier build back.
+        if SelfEdit.last != nil {
+            add("Undo last change to Point…", #selector(undoSelfEdit))
+        }
         add("Settings…", #selector(openSettings), key: ",")
         refreshTriggerLabels()
         menu.addItem(.separator())
@@ -298,6 +303,8 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private let statusLine = StatusLineMenu()
+
+    @objc private func undoSelfEdit() { SelfEdit.undoFromMenu() }
 
     @objc func toggleSticky() { StickyNoteController.shared.toggle() }
     @objc func showSticky() { StickyNoteController.shared.show() }

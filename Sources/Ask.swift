@@ -291,7 +291,7 @@ extension Ask {
                 + items.prefix(30).map { "- \($0)" + (Missions.label(for: $0, names: names).map { " [\($0)]" } ?? "") }.joined(separator: "\n") + "\n"
         }
         DispatchQueue.main.async { Missions.catchUp(); Reps.look() }   // new items get their label for next time
-        return p + Missions.promptSection() + MissionTime.promptSection() + Reps.promptSection() + LookSettings.promptSection() + Gita.promptSection() + "\n"
+        return p + Missions.promptSection() + MissionTime.promptSection() + Reps.promptSection() + LookSettings.promptSection() + SelfEdit.promptSection() + Gita.promptSection() + "\n"
     }
 
     /// ⟦remember: …⟧ and ⟦forget: …⟧ lines in an answer.
@@ -962,6 +962,14 @@ final class AskController: NSObject, NSWindowDelegate {
         let notSeen = MissionTime.apply(MissionTime.directives(turn.answer))   // where an app or a window's time belongs
         if !notSeen.isEmpty { note += "\n\nCouldn\u{2019}t find \(quoted(notSeen)) in what you\u{2019}ve had open, so I left it alone." }
         if !note.isEmpty { s.setAnswer(turn.id, clean + note) }
+        // A change to Point itself: the plan goes on a card under the answer, in the window.
+        if let plan = SelfEdit.proposal(in: turn.answer) {
+            SelfEdit.shared.propose(plan, turn: turn.id)
+            if byDot { byDot = false; CompanionDot.shared.unsay(); show(s) }
+        }
+        if SelfEdit.asksUndo(turn.answer), let why = SelfEdit.undo() {
+            s.setAnswer(turn.id, clean + note + "\n\n" + why)
+        }
         if let focus {
             FocusSession.shared.start(label: focus.task, minutes: focus.minutes, fromList: Offers.openItems().contains(focus.task))
         }
@@ -1265,6 +1273,7 @@ struct AskTurnView: View {
     @State private var hovered = false
     @State private var copied = false
     @ObservedObject private var look = HubLook.shared
+    @ObservedObject private var selfEdit = SelfEdit.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: HubLook.Space.l * scale) {
@@ -1288,6 +1297,9 @@ struct AskTurnView: View {
             } else if !turn.answer.isEmpty {
                 AskMarkdown(text: turn.answer, scale: scale)
                 if !turn.done { PulseDot(size: max(8, 6 * scale)).padding(.top, HubLook.Space.xs) }
+            }
+            if selfEdit.proposal?.turn == turn.id {
+                SelfEditCard(scale: scale)
             }
             if let failed = turn.failed {
                 HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {

@@ -100,6 +100,9 @@ enum LookSettings {
                         : s.contains("plain") || s.contains("system") || s.contains("sans") ? .plain : s.contains("default") ? .pair : nil
                     guard let pick else { return false }
                     StickyNoteController.typeface = pick; return true }),
+        Setting(name: "tab_order", help: "the order of the tab words in Point's window, names separated by commas (any left out keep their order after them)",
+                get: { StickyNoteController.jumpOrder.map(\.name).joined(separator: ", ") },
+                set: { v in StickyNoteController.setTabOrder(v.components(separatedBy: ",")) }),
         Setting(name: "window_opacity", help: "how solid Point's window is (0.4…1)",
                 get: { String(format: "%g", StickyNoteController.opacity) },
                 set: { v in guard var n = number(v) else { return false }; if n > 1 { n /= 100 }

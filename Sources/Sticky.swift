@@ -451,6 +451,21 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         return order.map { ($0, tabName($0)) }
     }
+    /// The tab words in this order, by name (from Chat's ⟦set: tab_order = …⟧). Tabs left out
+    /// keep their order after the ones named. False if a name isn't a tab that shows.
+    static func setTabOrder(_ names: [String]) -> Bool {
+        let showing = jumpOrder
+        var picked: [Tab] = []
+        for n in names.map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }) where !n.isEmpty {
+            guard let t = showing.first(where: { $0.name.lowercased() == n })?.tab else { return false }
+            if !picked.contains(t) { picked.append(t) }
+        }
+        guard !picked.isEmpty else { return false }
+        let order = picked + showing.map(\.tab).filter { !picked.contains($0) }
+        savedOrder = order + savedOrder.filter { !order.contains($0) }
+        shared.refreshTabs()
+        return true
+    }
     /// What the tab words' tooltip says: each tab and its key.
     static var keyHint: String {
         jumpOrder.enumerated().map { "\($1.name) \u{2318}\($0 + 1)" }.joined(separator: " \u{00B7} ")

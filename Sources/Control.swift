@@ -210,6 +210,19 @@ enum AgentControl {
                                                         "route_seconds": $0.routeSeconds.map { ($0 * 100).rounded() / 100 as Any } ?? NSNull()] as [String: Any] }]
             }
 
+        case "self_edit":
+            // Point changing its own window (SelfEdit.swift). {"make": true} presses Make it on the
+            // card showing; {"no": true} presses No; {"undo": true} undoes the last change. Reports
+            // the card and the last change.
+            if a["make"] as? Bool == true { onMain { SelfEdit.shared.make() } }
+            if a["no"] as? Bool == true { onMain { SelfEdit.shared.decline() } }
+            if a["undo"] as? Bool == true, let why = onMain({ SelfEdit.undo() }) { throw Failure(description: why) }
+            return onMain {
+                let p = SelfEdit.shared.proposal
+                return ["ok": true, "available": SelfEdit.available, "plan": p?.plan ?? NSNull(),
+                        "phase": p.map { "\($0.phase)" } ?? NSNull(), "last": SelfEdit.last?.said ?? NSNull()]
+            }
+
         case "ask_memory":
             // Ask Point's memory of Claude Code chats. `on`: flip the switch (off deletes the copy);
             // `refresh`: bring the copy up to date now and wait for it. Reports what the copy holds.
