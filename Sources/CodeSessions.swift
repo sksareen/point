@@ -177,7 +177,9 @@ enum CodeSessions {
     static func held() -> Set<String> {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")
-        p.arguments = ["-axww", "-o", "command="]
+        // -E adds each process's environment: the Claude app now starts Claude Code with
+        // --args-from-env, so the chat's id is in CLAUDE_CODE_ARGS_FROM_ENV, not the command line.
+        p.arguments = ["-axwwE", "-o", "command="]
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
@@ -185,9 +187,9 @@ enum CodeSessions {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         let text = String(decoding: data, as: UTF8.self)
-        let re = try! NSRegularExpression(pattern: #"--resume[= ]([0-9a-f-]{36})"#)
+        let re = try! NSRegularExpression(pattern: #"--(?:resume|session-id)[=\s",]+([0-9a-f-]{36})"#)
         var ids: Set<String> = []
-        for line in text.split(separator: "\n") where line.contains("claude") && !line.contains(" -p ") && !line.contains(" --print ") {
+        for line in text.split(separator: "\n") where line.contains("claude") && !line.contains(" -p ") && !line.contains(" --print ") && !line.contains("\"-p\"") {
             let s = String(line)
             for m in re.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
                 if let r = Range(m.range(at: 1), in: s) { ids.insert(String(s[r])) }

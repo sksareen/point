@@ -59,13 +59,14 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     /// Point's one window has three tabs: Today (`list`: the to-do list between its two panels),
     /// Week and Notes. ⇧⇥ goes to the next one. The conversation (`chat`) and the Claude Code
     /// chats (`status`) are sheets that slide up over whichever tab is in front.
-    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita, journal, meetings }
+    enum Tab: Int, CaseIterable { case chat, list, note, status, week, gita, journal, meetings, projects }
     /// The tabs, in the order the control shows them. Geeta only with its notes file.
     /// Week lives inside Today and Meetings inside Journal: each is a button in the header there.
     /// Notes went when Journal came; without a journal file, Notes and Meetings are tabs again.
     private static var bases: [Tab] {
         let meetings = MeetingsModel.shared.recording || MeetingsModel.any
-        return [.list] + (Journal.on ? [.journal] : [.note] + (meetings ? [.meetings] : [])) + (Gita.on ? [.gita] : [])
+        return [.list] + (Journal.on ? [.journal] : [.note] + (meetings ? [.meetings] : []))
+            + (ProjectsModel.attic != nil ? [.projects] : []) + (Gita.on ? [.gita] : [])
     }
     /// The tab a view is under: Week under Today, Meetings (and the old Notes) under Journal.
     private static func home(_ t: Tab) -> Tab {
@@ -84,6 +85,8 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     private var gitaHost: NSHostingView<AnyView>!
     private var journalHost: NSHostingView<AnyView>!
     private var meetingsHost: NSHostingView<AnyView>!
+    /// Projects: what you and your agents are working on (ProjectsView.swift, from attic).
+    private var projectsHost: NSHostingView<AnyView>!
     private var stripHost: NSHostingView<AnyView>!
     private var sheetView: NSView!
     /// The tab in front, kept between openings and launches. A saved Chat or Status, from when
@@ -406,7 +409,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             }
             if !put() { DispatchQueue.main.async { _ = put() } }
         case .chat: panel?.makeFirstResponder(chatHost)   // the view puts the cursor in its field
-        case .status, .meetings: panel?.makeFirstResponder(nil)
+        case .status, .meetings, .projects: panel?.makeFirstResponder(nil)
         }
     }
 
@@ -416,7 +419,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// ⌘1, ⌘2, …: straight to a tab, in the order Shift-Tab goes (Today, Week, Notes, Geeta, Chat).
     static var jumpOrder: [(tab: Tab, name: String)] {
-        bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : $0 == .meetings ? "Meetings" : "Geeta") } + [(.chat, "Chat")]
+        bases.map { ($0, $0 == .list ? "Today" : $0 == .journal ? "Journal" : $0 == .week ? "Week" : $0 == .note ? "Notes" : $0 == .meetings ? "Meetings" : $0 == .projects ? "Projects" : "Geeta") } + [(.chat, "Chat")]
     }
     func jump(to number: Int) -> Bool {
         let order = Self.jumpOrder
@@ -515,7 +518,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
 
     /// What a tab shows with no sheet over it.
     private var baseViews: [NSView] {
-        ([topHost, listScroll, bottomHost, weekHost, gitaHost, journalHost, meetingsHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
+        ([topHost, listScroll, bottomHost, weekHost, gitaHost, journalHost, meetingsHost, projectsHost, noteScroll, counter, addBox, boxRow] as [NSView?]).compactMap { $0 }
     }
 
     /// Shows and hides the views for the tab and sheet as they are now.
@@ -530,9 +533,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         Gita.inView = base == .gita
         journalHost.isHidden = base != .journal || open
         meetingsHost.isHidden = base != .meetings || open
+        projectsHost.isHidden = base != .projects || open
         noteScroll.isHidden = base != .note || open
         // The journal has its own Save: no box under it.
-        addBox.isHidden = open || base == .journal || base == .meetings
+        addBox.isHidden = open || base == .journal || base == .meetings || base == .projects
         placeBoxNote()
         updateCounter()   // the counter, then the two panels and where everything sits
     }
@@ -634,7 +638,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         }
         // The line that says what the box just did sits just under it, the button right after the
         // words, and takes room only while it shows. Everything else on the tab starts below.
-        var contentTop = base == .journal || base == .meetings ? hostTop : box.frame.minY - HubLook.Space.l
+        var contentTop = base == .journal || base == .meetings || base == .projects ? hostTop : box.frame.minY - HubLook.Space.l
         if boxNoteShowing, let row = boxRow, let note = boxNote, let button = boxButton {
             let small = Self.font(HubLook.Size.secondary * z)
             let lineHeight = ceil(small.ascender - small.descender)
@@ -700,6 +704,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         // The journal runs to the bottom: it has no box.
         journalHost.frame = NSRect(x: 0, y: 10, width: w, height: max(0, hostTop - 10))
         meetingsHost.frame = journalHost.frame
+        projectsHost.frame = journalHost.frame
 
         // The note ends above the box, and makes room for its count when that shows.
         counter.frame = NSRect(x: w - 108, y: shelf + 6, width: 90, height: 13)
@@ -1903,7 +1908,10 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         meetingsHost = NSHostingView(rootView: AnyView(MeetingsView()))
         meetingsHost.sizingOptions = []
         meetingsHost.isHidden = true
-        for host in [topHost, bottomHost, weekHost, gitaHost, journalHost, meetingsHost] { bg.addSubview(host!) }
+        projectsHost = NSHostingView(rootView: AnyView(ProjectsView()))
+        projectsHost.sizingOptions = []
+        projectsHost.isHidden = true
+        for host in [topHost, bottomHost, weekHost, gitaHost, journalHost, meetingsHost, projectsHost] { bg.addSubview(host!) }
 
         // The box at the bottom of every tab: type, Return, and the line is added to today's list
         // or asked ("The box", above). Drawn like Chat's field: a soft fill, no bezel, the text

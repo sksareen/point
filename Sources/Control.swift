@@ -273,7 +273,7 @@ enum AgentControl {
             let hub = StickyNoteController.shared
             onMain {
                 let tabs: [String: StickyNoteController.Tab] = [
-                    "today": .list, "journal": .journal, "week": .week, "notes": .note, "meetings": .meetings, "geeta": .gita, "chat": .chat, "chats": .status,
+                    "today": .list, "journal": .journal, "week": .week, "notes": .note, "meetings": .meetings, "projects": .projects, "geeta": .gita, "chat": .chat, "chats": .status,
                     "list": .list, "note": .note, "status": .status]
                 if let t = (a["tab"] as? String).flatMap({ tabs[$0] }) { hub.show(t, activate: a["quiet"] as? Bool != true) }
                 if a["sheet"] as? String == "close" { hub.closeSheet() }
@@ -304,7 +304,7 @@ enum AgentControl {
             return onMain { () -> [String: Any] in
                 let saved = (a["snapshot"] as? String).map { hub.snapshot(to: $0) }
                 if a["hide"] as? Bool == true { hub.hide() }
-                let tab = hub.base == .week ? "week" : hub.base == .note ? "notes" : hub.base == .gita ? "geeta" : hub.base == .journal ? "journal" : hub.base == .meetings ? "meetings" : "today"
+                let tab = hub.base == .week ? "week" : hub.base == .note ? "notes" : hub.base == .gita ? "geeta" : hub.base == .journal ? "journal" : hub.base == .meetings ? "meetings" : hub.base == .projects ? "projects" : "today"
                 let sheet = hub.sheet == .chat ? "chat" : hub.sheet == .status ? "chats" : "none"
                 var out: [String: Any] = ["ok": true, "open": hub.isVisible, "tab": tab, "sheet": sheet,
                                           "folded": StickyNoteController.listFolded, "box_cursor": hub.boxHasCursor,
