@@ -89,6 +89,7 @@ enum Ask {
         var routeSeconds: Double?      // how long the router took, when it ran
         var status = "" { didSet { if status != oldValue, !status.isEmpty { steps.append(status) } } }
         var steps: [String] = []       // every status shown, in order (for checking)
+        var picture: String?           // what they circled while asking (Right Option + Right Command)
     }
 
     /// The prompt for the latest question: what Point is, the material, and (on turn 1) the
@@ -101,6 +102,7 @@ enum Ask {
             // Sent again every turn, so a rule or to-do added mid-conversation counts at once.
             var p = standingSection()
             p += "Follow-up question (dictated, so a word may be misheard): \(question)\n"
+            if let shot = turns.last?.picture { p += "\n" + circled(shot) + "\n" }
             if let s = c.selection, !s.isEmpty {
                 p += "\nCurrently selected text:\n<selection>\n\(s)\n</selection>\n"
             }
@@ -158,7 +160,9 @@ enum Ask {
             if let t = c.text {
                 p += "\n\nThe document (\(c.pages ?? 0) pages\(c.truncated ? "; only the first part fits, say so if it matters" : "")):\n<document>\(t)\n</document>"
             }
-            if let shot = c.screenshot {
+            if let shot = turns.last?.picture {
+                p += "\n\n" + circled(shot)
+            } else if let shot = c.screenshot {
                 p += "\n\nA picture of the window is at \(shot). Read it before answering."
             }
             if !c.hasMaterial, memory == nil {
@@ -175,6 +179,12 @@ enum Ask {
         }
         p += "\n\nQuestion: \(turns.last?.question ?? "")\n"
         return p
+    }
+
+    /// They pointed while asking: the screenshot with their mark on it.
+    static func circled(_ path: String) -> String {
+        "While asking, they marked what they mean on screen. The picture at \(path) shows it, with a red loop "
+            + "or box around the part they mean (\"this\", \"here\"). Read it before answering."
     }
 }
 
@@ -382,7 +392,7 @@ final class AskSession: ObservableObject {
     private let file: URL?
     private var process: Process?
     private var stopped = false              // Stop was pressed during this question
-    private var pending: [String] = []       // asked while the document was still being read
+    private var pending: [(question: String, picture: String?)] = []   // asked while the document was still being read
     private let work = DispatchQueue(label: "point.ask")
 
     /// `app`: whose front window the questions are about. `file`: a PDF given directly instead.
@@ -427,10 +437,10 @@ final class AskSession: ObservableObject {
         turns.append(t)
     }
 
-    func ask(_ question: String) {
+    func ask(_ question: String, picture: String? = nil) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        pending.append(q)
+        pending.append((q, picture))
         if context != nil, !busy { run() }
     }
 
@@ -459,8 +469,14 @@ final class AskSession: ObservableObject {
     }
 
     private func run() {
-        guard let context, !busy, !pending.isEmpty else { return }
-        turns.append(Ask.Turn(question: pending.removeFirst()))
+        guard self.context != nil, !busy, !pending.isEmpty else { return }
+        let next = pending.removeFirst()
+        // What they circled is what this question is about, in place of a picture of the window.
+        if let picture = next.picture { self.context?.screenshot = picture }
+        guard let context else { return }
+        var turn = Ask.Turn(question: next.question)
+        turn.picture = next.picture
+        turns.append(turn)
         busy = true
         stopped = false
         let id = turns[turns.count - 1].id
@@ -801,7 +817,8 @@ final class AskController: NSObject, NSWindowDelegate {
 
     /// Ask about `app`'s front window. A question about the app the open conversation is already
     /// about (or asked from the answer window itself) continues it; anything else starts over.
-    func ask(_ question: String, about app: NSRunningApplication?, file: URL? = nil, typed: Bool = false) {
+    func ask(_ question: String, about app: NSRunningApplication?, file: URL? = nil, typed: Bool = false,
+             picture: String? = nil) {
         let fromPoint = app?.bundleIdentifier == Bundle.main.bundleIdentifier
         // Said while one of your Claude Code chats is open in the sheet: it goes to that chat.
         if let code, onChat, file == nil, code.session.canReply, !code.heldElsewhere, !code.busy {
@@ -815,18 +832,18 @@ final class AskController: NSObject, NSWindowDelegate {
             // An answer to the line Point started with: it continues that conversation, wherever it was said.
             replyHandled()
             Reachout.shared.replied()
-            session.ask(question)
+            session.ask(question, picture: picture)
         } else if let session, isLive, file == nil, !moved, fromPoint || app?.bundleIdentifier == session.bundleID {
-            session.ask(question)
+            session.ask(question, picture: picture)
         } else if let session, typed, file == nil, session.recent {
             // Typed into Point's window: it carries on the conversation you were just having.
-            session.ask(question)
+            session.ask(question, picture: picture)
         } else {
             session?.end()
             let s = AskSession(app: fromPoint ? nil : app, file: file)
             session = s
             watch(s)
-            s.ask(question)
+            s.ask(question, picture: picture)
         }
         presented()
     }
@@ -847,6 +864,8 @@ final class AskController: NSObject, NSWindowDelegate {
             lastDotText = nil
             dotStatus = "Thinking…"
             CompanionDot.shared.say("Thinking…", seconds: 180)
+            // The Chat tab holds the same conversation the dot is answering.
+            hub.setChat(chatView())
         }
     }
 
@@ -887,6 +906,9 @@ final class AskController: NSObject, NSWindowDelegate {
         showingEarlier = false
         if session == nil, code == nil { hub.setChat(chatView()); return }
         if code != nil { startFresh(); return }
+        // A conversation from the last half hour (asked by voice and answered by the dot, say) is
+        // still the one you're in: Chat shows it. The header's + starts a fresh one.
+        if let session, session.recent { hub.setChat(chatView()); return }
         if ChatHistory.on, let session, !session.busy { startFresh() }
     }
 

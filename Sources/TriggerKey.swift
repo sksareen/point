@@ -36,6 +36,11 @@ enum TriggerKey: String, CaseIterable {
         return (v as? Int) != 0
     }
 
+    /// Held together with the trigger, this key turns the hold into a question for Point:
+    /// Right ⌘, or Right ⌥ when Right ⌘ is the trigger. Right-hand keys only, so Left ⌘⌥ window
+    /// shortcuts (Raycast and the like) never set it off.
+    var askPartner: TriggerKey { self == .rightCommand ? .rightOption : .rightCommand }
+
     /// Virtual key code reported in .flagsChanged events for this physical key.
     var keyCode: UInt16 {
         switch self {

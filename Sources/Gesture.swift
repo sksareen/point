@@ -93,6 +93,14 @@ final class CircleTalkController {
         switch event.type {
         case .flagsChanged:
             let key = TriggerKey.current
+            // The partner key while holding: this one is a question for Point, not dictation.
+            if event.keyCode == key.askPartner.keyCode {
+                if held, key.askPartner.isDown(event.modifierFlags), let session, !session.isEnded {
+                    otherKeyDuringHold = true   // not a tap
+                    session.talkToPoint()
+                }
+                return
+            }
             guard event.keyCode == key.keyCode else { return }
             let down = key.isDown(event.modifierFlags)
             if down && !held {
@@ -106,6 +114,11 @@ final class CircleTalkController {
                 downAt = Date()
                 otherKeyDuringHold = false
                 begin()
+                // Partner key already down (pressed first): ask Point.
+                if key.askPartner.isDown(event.modifierFlags), let session, !session.isEnded {
+                    otherKeyDuringHold = true
+                    session.talkToPoint()
+                }
             } else if !down {
                 if ignoreNextTriggerUp { ignoreNextTriggerUp = false; return }
                 guard held else { return }
@@ -267,6 +280,15 @@ final class CircleSession {
     /// Hands-free: still listening after the key was released. The overlay goes click-through
     /// (and stops dimming) so the Mac stays usable while you talk.
     private(set) var locked = false
+    /// Right ⌥ + Right ⌘: what's said (and circled) goes to Point as a question, answered by the
+    /// dot and kept in the Chat tab. Nothing is pasted. Once set, it stays set for the hold.
+    private(set) var askingPoint = false
+
+    func talkToPoint() {
+        guard !askingPoint else { return }
+        askingPoint = true
+        redraw()
+    }
 
     func lock() {
         locked = true
@@ -368,6 +390,11 @@ final class CircleSession {
             let transcript = Replacements.apply(heard)
             await MainActor.run { if heard != transcript { self.heard = heard } }
             await MainActor.run { self.mark("transcript_ready") }
+            let asking = await MainActor.run { self.askingPoint }
+            if asking && !drew {
+                await MainActor.run { self.sendToPoint(transcript, picture: nil, target: target) }
+                return
+            }
             if !drew {
                 // No loop drawn = plain dictation: transcript → clipboard → paste at the caret.
                 await MainActor.run {
@@ -418,6 +445,10 @@ final class CircleSession {
                     self.onDone?()
                     return
                 }
+                if asking {
+                    self.sendToPoint(transcript, picture: path, target: target)
+                    return
+                }
                 deliver(path: path, transcript: transcript, target: target) {
                     self.mark("pasted")
                     self.writeMetadata(transcript: transcript, screenshot: path, kind: "circle")
@@ -425,6 +456,33 @@ final class CircleSession {
                 }
             }
         }
+    }
+
+    /// A question for Point, with what was circled if anything: the dot answers, the Chat tab keeps it.
+    private func sendToPoint(_ transcript: String, picture: String?, target: NSRunningApplication?) {
+        let kind = picture == nil ? "ask" : "ask_circle"
+        defer { onDone?() }
+        guard !transcript.isEmpty || picture != nil else {
+            try? FileManager.default.removeItem(at: audioURL)
+            showToast(transcriber.unavailable ?? "Didn't catch anything")
+            return
+        }
+        writeMetadata(transcript: transcript, screenshot: picture, kind: kind)
+        guard Ask.available else {
+            showToast(Ask.enabled ? "Point can't answer: Claude Code isn't installed"
+                                  : "Point can't answer: turn on Ask Point in Settings → General", seconds: 3)
+            return
+        }
+        // Claude Code may read only the Ask pictures folder, so the screenshot goes there.
+        var shown: String?
+        if let picture {
+            try? FileManager.default.createDirectory(at: Ask.pictures, withIntermediateDirectories: true)
+            let copy = Ask.pictures.appendingPathComponent("circled-\(id).png")
+            try? FileManager.default.removeItem(at: copy)
+            if (try? FileManager.default.copyItem(at: URL(fileURLWithPath: picture), to: copy)) != nil { shown = copy.path }
+        }
+        let question = transcript.isEmpty ? "What is this?" : transcript
+        AskController.shared.ask(question, about: target, picture: shown)
     }
 
     /// One JSON per gesture. `reference` is left null — fill it in by hand to score accuracy.
@@ -732,16 +790,21 @@ final class OverlayView: NSView {
         // Only the screen under the cursor shows the transcript pill.
         guard NSMouseInRect(NSEvent.mouseLocation, screenFrame, false) else { return }
         let hasLoop = session.strokes.contains(where: isLoop)
-        let mode = session.locked
+        let asking = session.askingPoint
+        let mode = asking
+            ? (hasLoop ? "Asking Point + screenshot" : "Asking Point")
+            : session.locked
             ? (hasLoop ? "Hands-free + screenshot" : "Hands-free")
             : (hasLoop ? "Dictating + screenshot" : "Dictating")
+        let send = asking ? "ask" : "paste"
         let detail: String
         if session.locked {
-            let stop = "press \(TriggerKey.current.symbol) to paste · esc to cancel"
+            let stop = "press \(TriggerKey.current.symbol) to \(send) · esc to cancel"
             detail = session.liveText.isEmpty ? stop : tail(session.liveText, max: 60) + "  ·  " + stop
         } else {
             detail = !session.liveText.isEmpty
                 ? tail(session.liveText, max: 90)
+                : asking ? (hasLoop ? "keep talking, let go to ask" : "let go to ask · " + session.markStyle.hint)
                 : (hasLoop ? "keep talking, let go to paste" : "tap space for hands-free · " + session.markStyle.hint)
         }
         drawPill(mode: mode, detail: detail)
