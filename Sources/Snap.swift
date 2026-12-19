@@ -4,9 +4,9 @@
 //                            for a quarter, again to come back to half
 //   ⌥⌘Return                  maximize
 //   ⌃⌥⌘M                      center
-//   ⌃⌥← / ⌃⌥⌘← / ⌃⌥⌘→ / ⌃⌥→   first / second / third / last fourth (columns)
+//   ⌃⌥← / ⌃⇧⌥← / ⌃⇧⌥→ / ⌃⌥→   first / second / third / last fourth (columns)
 //   ⌃⌥↑ / ⌃⌥↓                 top / bottom fourth (rows)
-//   ⌃⇧⌥← / ⌃⇧⌥→               previous / next display
+//   ⌃⌥⌘← / → / ↑ / ↓          move to the display on that side, keeping relative size and place
 //
 // Off by default (menu bar → Window snapping), because Raycast holds the same keys until you clear
 // them there. Hotkeys are Carbon global hotkeys: no permission beyond the Accessibility Point
@@ -19,7 +19,7 @@ enum SnapLayout: String, CaseIterable {
     case leftHalf, rightHalf, topHalf, bottomHalf, maximize, center
     case firstFourth, secondFourth, thirdFourth, lastFourth
     case topFourth, bottomFourth
-    case previousDisplay, nextDisplay
+    case displayLeft, displayRight, displayUp, displayDown
 
     var title: String {
         switch self {
@@ -35,8 +35,10 @@ enum SnapLayout: String, CaseIterable {
         case .lastFourth: return "Last fourth"
         case .topFourth: return "Top fourth"
         case .bottomFourth: return "Bottom fourth"
-        case .previousDisplay: return "Previous display"
-        case .nextDisplay: return "Next display"
+        case .displayLeft: return "Display to the left"
+        case .displayRight: return "Display to the right"
+        case .displayUp: return "Display above"
+        case .displayDown: return "Display below"
         }
     }
 
@@ -53,12 +55,14 @@ enum SnapLayout: String, CaseIterable {
         case .center: return (kVK_ANSI_M, coc)
         case .firstFourth: return (kVK_LeftArrow, co)
         case .lastFourth: return (kVK_RightArrow, co)
-        case .secondFourth: return (kVK_LeftArrow, coc)
-        case .thirdFourth: return (kVK_RightArrow, coc)
+        case .secondFourth: return (kVK_LeftArrow, cso)
+        case .thirdFourth: return (kVK_RightArrow, cso)
         case .topFourth: return (kVK_UpArrow, co)
         case .bottomFourth: return (kVK_DownArrow, co)
-        case .previousDisplay: return (kVK_LeftArrow, cso)
-        case .nextDisplay: return (kVK_RightArrow, cso)
+        case .displayLeft: return (kVK_LeftArrow, coc)
+        case .displayRight: return (kVK_RightArrow, coc)
+        case .displayUp: return (kVK_UpArrow, coc)
+        case .displayDown: return (kVK_DownArrow, coc)
         }
     }
 
@@ -117,7 +121,7 @@ enum SnapLayout: String, CaseIterable {
         case .lastFourth: return CGRect(x: v.minX + 3 * w4, y: v.minY, width: v.width - 3 * w4, height: v.height)
         case .topFourth: return CGRect(x: v.minX, y: v.minY, width: v.width, height: h4)
         case .bottomFourth: return CGRect(x: v.minX, y: v.minY + 3 * h4, width: v.width, height: v.height - 3 * h4)
-        case .previousDisplay, .nextDisplay: return window
+        case .displayLeft, .displayRight, .displayUp, .displayDown: return window
         }
     }
 
@@ -211,9 +215,8 @@ final class WindowSnap {
         let target: CGRect
         var cycleStep: Int?
         switch layout {
-        case .previousDisplay, .nextDisplay:
-            guard screens.count > 1 else { return false }
-            let j = (i + (layout == .nextDisplay ? 1 : screens.count - 1)) % screens.count
+        case .displayLeft, .displayRight, .displayUp, .displayDown:
+            guard let j = WindowSnap.neighbor(of: i, in: screens, toward: layout) else { return false }
             target = SnapLayout.move(current, from: screens[i], to: screens[j])
         case _ where layout.cycles:
             // Pressing the same key again steps narrower: half, third, quarter, half. Count it as a
@@ -287,6 +290,29 @@ final class WindowSnap {
             .map { s in CGRect(x: s.visibleFrame.minX, y: top - s.visibleFrame.maxY,
                                width: s.visibleFrame.width, height: s.visibleFrame.height) }
             .sorted { $0.minX != $1.minX ? $0.minX < $1.minX : $0.minY < $1.minY }
+    }
+
+    /// The nearest screen on the given side of screens[i] (AX coordinates, y grows downward), or nil.
+    static func neighbor(of i: Int, in screens: [CGRect], toward layout: SnapLayout) -> Int? {
+        let c = CGPoint(x: screens[i].midX, y: screens[i].midY)
+        var best: Int?, bestDist = CGFloat.greatestFiniteMagnitude
+        for (j, s) in screens.enumerated() where j != i {
+            let dx = s.midX - c.x, dy = s.midY - c.y
+            let onSide: Bool
+            switch layout {
+            case .displayLeft: onSide = dx < -1
+            case .displayRight: onSide = dx > 1
+            case .displayUp: onSide = dy < -1
+            default: onSide = dy > 1
+            }
+            guard onSide else { continue }
+            // Favor the screen straight along the axis over one that is merely off to the side.
+            let along = (layout == .displayLeft || layout == .displayRight) ? abs(dx) : abs(dy)
+            let across = (layout == .displayLeft || layout == .displayRight) ? abs(dy) : abs(dx)
+            let d = along + 2 * across
+            if d < bestDist { best = j; bestDist = d }
+        }
+        return best
     }
 
     /// The screen holding most of the window, or the one under its center if none overlap.
