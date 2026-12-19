@@ -327,10 +327,12 @@ final class CircleSession {
         mark("overlay_shown")
         AudioMute.mute()  // here, not at key-down, so quick taps don't blip your audio
         NotificationCenter.default.post(name: RECORDING_CHANGED, object: true)
-        // Redraw ~15×/s so the recording dot pulses.
-        pulseTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
-            self?.redraw()
+        // ~60×/s: the bar's fade-in, its width easing to fit new words, and the dot's breath.
+        // After the first moment only the band around the bar is redrawn.
+        pulseTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            self?.overlays.forEach { ($0.contentView as? OverlayView)?.tick() }
         }
+        if let pulseTimer { RunLoop.main.add(pulseTimer, forMode: .common) }
     }
 
     func beginStroke(_ p: NSPoint) { strokes.append([p]); redraw() }
@@ -351,10 +353,13 @@ final class CircleSession {
     private func redraw() { overlays.forEach { $0.contentView?.needsDisplay = true } }
     private var pulseTimer: Timer?
 
-    private func hideOverlay() {
+    /// `fade`: the bar lingers and fades on its own small panel. Off when a screenshot follows,
+    /// so nothing of Point's lands in the picture.
+    private func hideOverlay(fade: Bool = true) {
         pulseTimer?.invalidate()
         pulseTimer = nil
         if !overlays.isEmpty { NotificationCenter.default.post(name: RECORDING_CHANGED, object: false) }
+        if fade { overlays.forEach { ($0.contentView as? OverlayView)?.fadeBarOut() } }
         overlays.forEach { $0.orderOut(nil) }
         overlays = []
     }
@@ -378,7 +383,7 @@ final class CircleSession {
             return
         }
         ended = true
-        hideOverlay()
+        hideOverlay(fade: !drew)
         AudioMute.restore()
 
         let screen = targetScreen()
@@ -793,7 +798,8 @@ final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let session else { return }
         if !session.locked {
-            NSColor.black.withAlphaComponent(0.12).setFill()
+            let e = 1 - pow(1 - intro, 2)
+            NSColor.black.withAlphaComponent(0.12 * e).setFill()
             bounds.fill()
         }
 
@@ -808,8 +814,14 @@ final class OverlayView: NSView {
             path.stroke()
         }
 
-        // Only the screen under the cursor shows the transcript pill.
+        // Only the screen under the cursor shows the bar.
         guard NSMouseInRect(NSEvent.mouseLocation, screenFrame, false) else { return }
+        let (mode, words, hint) = barText(session)
+        drawBar(mode: mode, words: words, hint: hint)
+    }
+
+    /// What the bar says: the mode, your live words, and a quieter hint.
+    private func barText(_ session: CircleSession) -> (String, String, String) {
         let hasLoop = session.strokes.contains(where: isLoop)
         let asking = session.askingPoint
         let mode = asking
@@ -818,53 +830,199 @@ final class OverlayView: NSView {
             ? (hasLoop ? "Hands-free + screenshot" : "Hands-free")
             : (hasLoop ? "Dictating + screenshot" : "Dictating")
         let send = asking ? "ask" : "paste"
-        let detail: String
+        let words = session.liveText.trimmingCharacters(in: .whitespacesAndNewlines)
         if session.locked {
-            let stop = "press \(TriggerKey.current.symbol) to \(send) · esc to cancel"
-            detail = session.liveText.isEmpty ? stop : tail(session.liveText, max: 60) + "  ·  " + stop
-        } else {
-            detail = !session.liveText.isEmpty
-                ? tail(session.liveText, max: 90)
-                : asking ? (hasLoop ? "keep talking, let go to ask" : "let go to ask · " + session.markStyle.hint)
-                : (hasLoop ? "keep talking, let go to paste" : "tap space for hands-free · " + session.markStyle.hint)
+            return (mode, words, "\(TriggerKey.current.symbol) to \(send) · esc to cancel")
         }
-        drawPill(mode: mode, detail: detail)
+        if !words.isEmpty { return (mode, words, "") }
+        let hint = asking ? (hasLoop ? "keep talking, let go to ask" : "let go to ask · " + session.markStyle.hint)
+            : (hasLoop ? "keep talking, let go to paste" : "tap space for hands-free · " + session.markStyle.hint)
+        return (mode, "", hint)
     }
+
+    // ─── The bar ───────────────────────────────────────────────────────────
+
+    private let shownAt = Date()
+    private var shownWidth: CGFloat?        // eases toward the width the words want
+    private var lastBar: NSRect = .zero     // in view coordinates, for the fade-out copy
+    private static let introSeconds = 0.42
+
+    /// Called ~60×/s. During the fade-in the whole screen redraws (the dim fades in too); after
+    /// that only the band the bar sits in.
+    func tick() {
+        if Date().timeIntervalSince(shownAt) < Self.introSeconds + 0.05 { needsDisplay = true; return }
+        setNeedsDisplay(NSRect(x: 0, y: 0, width: bounds.width, height: Self.barY + Self.barHeight + 40))
+    }
+
+    private var intro: CGFloat {
+        CGFloat(min(1, Date().timeIntervalSince(shownAt) / Self.introSeconds))
+    }
+
+    private static let barY: CGFloat = 64
+    private static let barHeight: CGFloat = 44
+    private static let maxWidth: CGFloat = 620
+    private static let minWidth: CGFloat = 260
+    private static let padX: CGFloat = 18
+    private static let dot: CGFloat = 8
+    private static let dotGap: CGFloat = 12
+    private static let modeGap: CGFloat = 14
+
+    private static func font(_ size: CGFloat, _ weight: CGFloat, _ fallback: NSFont.Weight) -> NSFont {
+        HubFonts.sans(size, weight) ?? .systemFont(ofSize: size, weight: fallback)
+    }
+
+    /// Navy bar with a hairline edge and a tangerine dot (Ice night tokens, whatever the Mac's
+    /// appearance, so it reads over any screen). Tight corners. At most 620 wide: longer speech
+    /// keeps its newest words and fades the oldest out at the left edge.
+    private func drawBar(mode: String, words: String, hint: String) {
+        let ice = Ice.night
+        let (modeStr, body) = Self.strings(mode: mode, words: words, hint: hint, ice: ice)
+        let modeW = ceil(modeStr.size().width)
+        let bodyW = ceil(body.size().width)
+        let fixed = Self.padX + Self.dot + Self.dotGap + modeW + Self.modeGap + Self.padX
+        let target = min(Self.maxWidth, max(Self.minWidth, fixed + bodyW))
+        // Ease the width so new words widen the bar smoothly instead of in jumps.
+        var w = shownWidth ?? target
+        w += (target - w) * 0.22
+        if abs(target - w) < 0.5 { w = target }
+        shownWidth = w
+
+        // Fade-in: rise 10pt, grow from 96%, alpha up, on an ease-out curve.
+        let p = intro
+        let e = 1 - pow(1 - p, 3)
+        let h = Self.barHeight
+        let bar = NSRect(x: ((bounds.width - w) / 2).rounded(), y: Self.barY - 10 * (1 - e), width: w.rounded(), height: h)
+        lastBar = NSRect(x: bar.minX, y: Self.barY, width: bar.width, height: h)
+
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        ctx.setAlpha(e)
+        let s = 0.96 + 0.04 * e
+        ctx.translateBy(x: bar.midX, y: bar.midY)
+        ctx.scaleBy(x: s, y: s)
+        ctx.translateBy(x: -bar.midX, y: -bar.midY)
+        Self.paint(bar: bar, modeStr: modeStr, body: body, modeW: modeW, bodyW: bodyW, ice: ice)
+        ctx.restoreGState()
+    }
+
+    /// The mode label (small, spaced capitals, soft) and the body: your words in full ink, the
+    /// hint after them in soft ink.
+    private static func strings(mode: String, words: String, hint: String, ice: Ice.Set) -> (NSAttributedString, NSAttributedString) {
+        let textFont = font(14.5, 400, .regular)
+        let modeStr = NSAttributedString(string: mode.uppercased(), attributes: [
+            .font: font(11.5, 600, .semibold), .foregroundColor: ice.soft, .kern: 0.9,
+        ])
+        let body = NSMutableAttributedString()
+        if !words.isEmpty {
+            body.append(NSAttributedString(string: words, attributes: [.font: textFont, .foregroundColor: ice.ink]))
+        }
+        if !hint.isEmpty {
+            body.append(NSAttributedString(string: (words.isEmpty ? "" : "   ") + hint, attributes: [
+                .font: textFont, .foregroundColor: ice.soft.withAlphaComponent(0.85),
+            ]))
+        }
+        return (modeStr, body)
+    }
+
+    /// Draws the bar into the current context. Shared by the live view and the fade-out copy.
+    private static func paint(bar: NSRect, modeStr: NSAttributedString, body: NSAttributedString,
+                              modeW: CGFloat, bodyW: CGFloat, ice: Ice.Set, breathe: Bool = true) {
+        let shape = NSBezierPath(roundedRect: bar, xRadius: 7, yRadius: 7)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+        shadow.shadowBlurRadius = 18
+        shadow.shadowOffset = NSSize(width: 0, height: -6)
+        shadow.set()
+        ice.ground.withAlphaComponent(0.96).setFill()
+        shape.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        ice.hairline.setStroke()
+        let edge = NSBezierPath(roundedRect: bar.insetBy(dx: 0.5, dy: 0.5), xRadius: 6.5, yRadius: 6.5)
+        edge.lineWidth = 1
+        edge.stroke()
+
+        // The dot breathes: size and glow rise and fall about once every 1.4 s.
+        let t = Date().timeIntervalSinceReferenceDate
+        let b = breathe ? CGFloat(0.5 + 0.5 * sin(t * 2 * .pi / 1.4)) : 1
+        let center = NSPoint(x: bar.minX + padX + dot / 2, y: bar.midY)
+        let glow = dot * (1.9 + 0.7 * b)
+        ice.spark.withAlphaComponent(0.10 + 0.14 * b).setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - glow / 2, y: center.y - glow / 2, width: glow, height: glow)).fill()
+        ice.spark.setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - dot / 2, y: center.y - dot / 2, width: dot, height: dot)).fill()
+
+        // Mode label, small caps style.
+        let modeX = center.x + dot / 2 + dotGap
+        let modeH = modeStr.size().height
+        modeStr.draw(at: NSPoint(x: modeX, y: (bar.midY - modeH / 2).rounded()))
+
+        // Live words, clipped to what's left; when they overflow, right-align so the newest
+        // words show and fade the oldest out at the left.
+        let textX = modeX + modeW + modeGap
+        let room = NSRect(x: textX, y: bar.minY, width: bar.maxX - padX - textX, height: bar.height)
+        guard room.width > 8, body.length > 0 else { return }
+        let bodyH = body.size().height
+        let overflow = bodyW > room.width
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: room).addClip()
+        let x = overflow ? room.maxX - bodyW : room.minX
+        body.draw(at: NSPoint(x: x, y: (bar.midY - bodyH / 2).rounded()))
+        NSGraphicsContext.restoreGraphicsState()
+        if overflow {
+            // Fade the cut edge into the bar's colour.
+            let fade = NSRect(x: room.minX, y: bar.minY + 1, width: 36, height: bar.height - 2)
+            NSGradient(starting: ice.ground.withAlphaComponent(0.96), ending: ice.ground.withAlphaComponent(0))?
+                .draw(in: fade, angle: 0)
+        }
+    }
+
+    /// The overlay is about to close: draw the bar as it stands onto a small panel of its own and
+    /// let that drift down and fade, so the bar leaves softly while the full-screen overlay is
+    /// gone at once.
+    func fadeBarOut() {
+        guard let window, let session, !lastBar.isEmpty,
+              NSMouseInRect(NSEvent.mouseLocation, screenFrame, false) else { return }
+        let (mode, words, hint) = barText(session)
+        let ice = Ice.night
+        let (modeStr, body) = Self.strings(mode: mode, words: words, hint: hint, ice: ice)
+        let margin: CGFloat = 30   // room for the shadow and the dot's glow
+        let size = NSSize(width: lastBar.width + margin * 2, height: lastBar.height + margin * 2)
+        let modeW = ceil(modeStr.size().width), bodyW = ceil(body.size().width)
+        let image = NSImage(size: size, flipped: false) { _ in
+            Self.paint(bar: NSRect(x: margin, y: margin, width: self.lastBar.width, height: self.lastBar.height),
+                       modeStr: modeStr, body: body, modeW: modeW, bodyW: bodyW, ice: ice, breathe: false)
+            return true
+        }
+        let origin = NSPoint(x: window.frame.minX + lastBar.minX - margin, y: window.frame.minY + lastBar.minY - margin)
+        let panel = NSPanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.level = .screenSaver
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let iv = NSImageView(frame: NSRect(origin: .zero, size: size))
+        iv.image = image
+        panel.contentView = iv
+        panel.orderFrontRegardless()
+        Self.fading.append(panel)
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.34
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.6, 1)
+            panel.animator().alphaValue = 0
+            panel.animator().setFrame(panel.frame.offsetBy(dx: 0, dy: -8), display: true)
+        }) {
+            panel.orderOut(nil)
+            Self.fading.removeAll { $0 === panel }
+        }
+    }
+    private static var fading: [NSPanel] = []
 
     private func local(_ p: NSPoint) -> NSPoint {
         NSPoint(x: p.x - screenFrame.minX, y: p.y - screenFrame.minY)
     }
 
-    private func tail(_ s: String, max: Int = 110) -> String {
-        s.count <= max ? s : "…" + s.suffix(max)
-    }
-
-    /// Recording pill: pulsing red dot, what's being captured (bold), then your live words.
-    private func drawPill(mode: String, detail: String) {
-        let str = NSMutableAttributedString(string: mode, attributes: [
-            .font: NSFont.systemFont(ofSize: 15, weight: .bold),
-            .foregroundColor: NSColor.white,
-        ])
-        str.append(NSAttributedString(string: "   " + detail, attributes: [
-            .font: NSFont.systemFont(ofSize: 15, weight: .regular),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.82),
-        ]))
-        let size = str.size()
-        let pad: CGFloat = 14
-        let dot: CGFloat = 10
-        let dotGap: CGFloat = 9
-        let width = pad + dot + dotGap + size.width + pad
-        let pill = NSRect(x: (bounds.width - width) / 2, y: 60, width: width, height: size.height + pad)
-        NSColor.black.withAlphaComponent(0.82).setFill()
-        NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
-
-        // Pulse between 45% and 100% opacity, about once a second.
-        let t = Date().timeIntervalSinceReferenceDate
-        let alpha = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi * 0.9))
-        LOOP_COLOR.withAlphaComponent(alpha).setFill()
-        let dotRect = NSRect(x: pill.minX + pad, y: pill.midY - dot / 2, width: dot, height: dot)
-        NSBezierPath(ovalIn: dotRect).fill()
-
-        str.draw(at: NSPoint(x: dotRect.maxX + dotGap, y: pill.minY + pad / 2))
-    }
 }
