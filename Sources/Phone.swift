@@ -610,10 +610,14 @@ enum PhonePage {
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body { margin: 0; background: var(--ground); color: var(--ink);
       font: 17px/1.45 var(--sans); }
-    main { padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 96px); max-width: 640px; margin: 0 auto; }
-    header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+    /* --nav: the tab bar's height above the home indicator, 0 while typing (the bar steps aside for the keyboard). */
+    :root { --nav: 56px; }
+    html.typing, html.notabs { --nav: 0px; }
+    main { padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + var(--nav) + 96px); max-width: 640px; margin: 0 auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     h1 { font-family: var(--title); font-size: 28px; font-weight: 300; line-height: 1.2; margin: 0; }
-    .toggle { background: var(--fill); color: var(--soft); border: 0; border-radius: 6px; padding: 4px 16px; min-height: 44px; font: inherit; font-size: 14px; font-weight: 500; }
+    .toggle { background: var(--fill); color: var(--soft); border: 0; border-radius: 6px; padding: 4px 10px; min-height: 36px; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; }
+    header .buttons { display: flex; gap: 6px; flex-wrap: nowrap; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--soft); margin-right: 8px; }
     h2 { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); margin: 24px 0 8px; }
     ul { list-style: none; margin: 0; padding: 0; }
@@ -637,9 +641,6 @@ enum PhonePage {
     .pill { background: var(--lift); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 16px; min-height: 44px; font: inherit; font-size: 17px; font-weight: 500; }
     .pill.strong { background: var(--primary); color: var(--on-primary); }
     .pill.small { padding: 8px 12px; font-size: 14px; }
-    #tabs { display: flex; gap: 4px; margin-bottom: 16px; }
-    #tabs button { flex: 1; min-height: 44px; background: none; color: var(--soft); border: 0; border-radius: 6px; padding: 8px 0; font: inherit; font-size: 17px; font-weight: 500; }
-    #tabs button.on { background: var(--fill); color: var(--ink); font-weight: 600; }
     .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
     .bar select { flex: 1; min-width: 0; font: inherit; font-weight: 500; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 8px 12px; min-height: 44px; -webkit-appearance: none; appearance: none; }
     .sub { color: var(--soft); font-size: 14px; margin-bottom: 8px; }
@@ -658,12 +659,12 @@ enum PhonePage {
     .chatrow { padding: 12px 0; border-bottom: 1px solid var(--line); }
     .chatrow b { font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .chatrow span { color: var(--soft); font-size: 14px; }
-    form.add { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px);
+    form.add { position: fixed; left: 0; right: 0; bottom: calc(var(--nav) + env(safe-area-inset-bottom)); padding: 12px 16px 12px; z-index: 9;
       background: var(--bar); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
     form.add input { width: 100%; max-width: 640px; display: block; margin: 0 auto; font: inherit; color: var(--ink); background: var(--fill);
       border: 0; border-radius: 6px; padding: 12px 16px; min-height: 44px; outline: none; }
     form.add input::placeholder { color: var(--soft); }
-    #note { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 74px); background: rgba(0,0,0,.75);
+    #note { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + var(--nav) + 74px); background: rgba(0,0,0,.75); z-index: 40;
       color: #fff; padding: 8px 16px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
     #note.on { opacity: 1; }
     /* A tap shows at once; the 24px tick circle answers to a 44px area. */
@@ -692,9 +693,7 @@ enum PhonePage {
     /* Journal: an Obsidian-like editor that saves into the vault's daily note. */
     /* Journal, laid out like Apple Notes: text straight on the page, a slim row on top, the
        formatting strip only while typing, sitting on the keyboard. */
-    html[data-tab="journal"] main { padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
-    html[data-tab="journal"] #tabs { margin-bottom: 2px; }
-    html[data-tab="journal"] #tabs button { min-height: 36px; padding: 4px 0; }
+    html[data-tab="journal"] main { padding-bottom: calc(env(safe-area-inset-bottom) + var(--nav) + 12px); }
     .jhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
     #jInfo { color: var(--soft); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .jbtns { display: flex; align-items: center; flex: none; margin-right: -8px; }
@@ -747,13 +746,22 @@ enum PhonePage {
     .md a { color: var(--accent); }
     .md .wl, .md .tag { color: var(--accent); background: var(--spark-wash); border-radius: 4px; padding: 0 8px; }
     .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
-    /* Tabs in the Mac's order, sliding sideways when they don't fit; a second row under Today
-       (Today, Week) and Journal (Journal, Meetings), as on the Mac. */
+    /* Tabs: a bar along the bottom, under the thumb, an icon over each word, in the Mac's order.
+       A tab's own views (Today and Week, Journal and Meetings) are a second row at the top. */
     #tabs[hidden], #subtabs[hidden] { display: none; }
-    #tabs { overflow-x: auto; scrollbar-width: none; margin-left: -20px; margin-right: -20px; padding: 0 20px; }
-    #tabs::-webkit-scrollbar { display: none; }
-    #tabs button { flex: 1 0 auto; padding: 8px 12px; font-size: 16px; }
-    #subtabs { display: flex; gap: 20px; margin: -8px 0 16px; }
+    #tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; gap: 0; margin: 0;
+      padding: 0 max(4px, env(safe-area-inset-left)) env(safe-area-inset-bottom); background: var(--bar);
+      -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); }
+    html.typing #tabs { display: none; }
+    #tabs button { flex: 1 1 0; max-width: 96px; min-width: 0; height: var(--nav); padding: 6px 0 4px; background: none; border: 0; border-radius: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      color: var(--soft); font: inherit; font-size: 11px; font-weight: 500; letter-spacing: .01em; }
+    #tabs button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    #tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #tabs button.on { background: none; color: var(--accent); font-weight: 600; }
+    #tabs button.on svg { stroke-width: 2; }
+    #tabs button:active { transform: none; }
+    #subtabs { display: flex; gap: 20px; margin: -4px 0 12px; }
     #subtabs button { background: none; border: 0; padding: 4px 0; min-height: 36px; font: inherit; font-size: 15px; font-weight: 500;
       color: var(--soft); border-bottom: 2px solid transparent; border-radius: 0; }
     #subtabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
@@ -837,7 +845,7 @@ enum PhonePage {
       <nav id="tabs" hidden></nav>
       <nav id="subtabs" hidden></nav>
       <section id="vToday">
-      <header><h1>Today</h1><span class="buttons"><button class="toggle" id="group" hidden></button> <button class="toggle" id="showDone">Show done</button> <button class="toggle" id="print">Print</button></span></header>
+      <header><h1>Today</h1><span class="buttons"><button class="toggle" id="group" hidden></button><button class="toggle" id="showDone">Show done</button><button class="toggle" id="print">Print</button></span></header>
       <div id="now" hidden></div>
       <div id="list"></div>
       </section>
@@ -883,6 +891,17 @@ enum PhonePage {
     // The Mac says which tabs show and in what order (dragged there). Week sits under Today and
     // Meetings under Journal, in a second row, as on the Mac.
     const NAMES = { today: "Today", chat: "Chat", journal: "Journal", gita: "Geeta", projects: "Projects", captures: "Captures", week: "Week", meetings: "Meetings" };
+    // Line icons, drawn on a 24-point grid like the phone's own.
+    const ICONS = {
+      today: '<circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.6 2.6 4.8-5.2"/>',
+      chat: '<path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5v-3.5h0a1 1 0 0 1-1-1z"/>',
+      journal: '<path d="M6.5 3.5h10a2 2 0 0 1 2 2v15h-10a2 2 0 0 1-2-2z"/><path d="M6.5 18.5a2 2 0 0 1 2-2h10M10 8h5"/>',
+      projects: '<rect x="3.5" y="4.5" width="7" height="15" rx="2"/><rect x="13.5" y="4.5" width="7" height="9" rx="2"/>',
+      captures: '<path d="M4 8.5v-3A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><circle cx="12" cy="12" r="3.2"/>',
+      gita: '<path d="M12 3.5c3.2 4 5 6.6 5 9.8a5 5 0 0 1-10 0c0-3.2 1.8-5.8 5-9.8z"/><path d="M12 13.5v4"/>',
+      meetings: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
+      week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+    };
     const VIEWS = { today: "vToday", chat: "vChat", journal: "vJournal", gita: "vGita", projects: "vProjects", captures: "vCaptures", week: "vWeek", meetings: "vMeetings" };
     let tabs = JSON.parse(localStorage.getItem("tabs") || "null") || ["today", "chat", "journal", "gita"];
     let meetingsOn = localStorage.getItem("meetingsOn") === "1", recording = false;
@@ -896,11 +915,16 @@ enum PhonePage {
       const nav = document.getElementById("tabs"), sub = document.getElementById("subtabs"), p = parentOf(tab);
       nav.innerHTML = "";
       for (const t of tabs) {
-        const b = el("button", t === p ? "on" : "", NAMES[t]); b.type = "button";
-        b.onclick = () => setTab(t);
+        const b = el("button", t === p ? "on" : ""); b.type = "button";
+        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[t] || "") + "</svg>";
+        b.appendChild(el("span", "", NAMES[t]));
+        if (t === p) b.setAttribute("aria-current", "page");
+        // A tap on the tab you are on takes you back to its top.
+        b.onclick = () => t === tab ? window.scrollTo({ top: 0, behavior: "smooth" }) : setTab(t);
         nav.appendChild(b);
       }
       nav.hidden = tabs.length < 2;
+      document.documentElement.classList.toggle("notabs", nav.hidden);
       const subs = subsOf(p);
       sub.innerHTML = ""; sub.hidden = !subs.length;
       for (const t of subs) {
@@ -908,8 +932,6 @@ enum PhonePage {
         b.onclick = () => setTab(t);
         sub.appendChild(b);
       }
-      const on = nav.querySelector(".on");
-      if (on && (on.offsetLeft < nav.scrollLeft || on.offsetLeft + on.offsetWidth > nav.scrollLeft + nav.clientWidth)) nav.scrollLeft = on.offsetLeft - 20;
       for (const t in VIEWS) document.getElementById(VIEWS[t]).hidden = tab !== t;
       document.getElementById("add").hidden = !["today", "chat", "gita"].includes(tab);
       document.documentElement.dataset.tab = tab;
@@ -917,6 +939,12 @@ enum PhonePage {
       if (tab === "journal") requestAnimationFrame(jGrow);
       document.getElementById("addText").placeholder = tab === "today" ? "Add to today" : tab === "gita" ? "Ask about this verse" : "Ask Point";
     }
+    // While the keyboard is up the bar steps aside, so the field sits right on the keyboard.
+    const typingIn = e => e.target.matches && e.target.matches("input:not([type=checkbox]), textarea, select");
+    document.addEventListener("focusin", e => { if (typingIn(e)) document.documentElement.classList.add("typing"); });
+    document.addEventListener("focusout", e => { if (typingIn(e)) setTimeout(() => {
+      if (!typingIn({ target: document.activeElement })) { document.documentElement.classList.remove("typing"); if (tab === "journal") jGrow(); }
+    }, 50); });
     function setTab(t) {
       tab = t; localStorage.setItem("tab", t); drawTabs(); loadTab(true);
       window.scrollTo(0, 0);
@@ -1418,7 +1446,8 @@ enum PhonePage {
       if (jFocused) { jFit(); return; }
       ta.style.overflowY = "hidden"; ta.style.paddingBottom = "0";
       const top = ta.getBoundingClientRect().top + window.scrollY;
-      ta.style.minHeight = Math.max(160, window.innerHeight - top - 16) + "px";
+      const bar = document.getElementById("tabs").offsetHeight || 0;
+      ta.style.minHeight = Math.max(160, window.innerHeight - top - bar - 16) + "px";
       ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px";
     }
     function jInfo(words) {
