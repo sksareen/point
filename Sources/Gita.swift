@@ -1,6 +1,6 @@
-// The Geeta tab: one verse at a time, chosen for the day, in English. Pointing at it shows the
+// The Geeta tab: the Gita one verse at a time, in English. Pointing at the verse shows the
 // Sanskrit and its transliteration; under it, a short commentary meant to make the reader think.
-// The book itself is for reading the whole thing; this tab is for sitting with one verse.
+// Step verse by verse through any chapter, or jump to the day's verse.
 // It shows only when `gita.md` is in Point's folder: that file is the reader's notes, and a
 // "Teacher:" line at its top says whose teaching the commentary should follow.
 //
@@ -46,6 +46,7 @@ enum Gita {
 
     /// The English without the speaker's opening ("The Blessed Lord said: …").
     static func english(_ v: Verse) -> String {
+        if v.en.isEmpty { return v.tr }
         guard let r = v.en.range(of: #"^[A-Z][^:.]{2,40} said: "#, options: .regularExpression) else { return v.en }
         return String(v.en[r.upperBound...])
     }
@@ -67,52 +68,55 @@ enum Gita {
         worthADay.filter { c, v in chapter(c)?.verses.contains { $0.n == v && !$0.en.isEmpty } == true }
     }
 
-    /// Today's pick, kept as "2026-12-18|2.47" so the Mac and the phone show the same verse and
-    /// "Another verse" holds until midnight.
-    static let todayKey = "gitaToday"
+    /// Where the reader is: a chapter and a verse, the same on the Mac and the phone.
     static let chapterKey = "gitaChapter"
     static let verseKey = "gitaVerse"
 
-    private static var dayStamp: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
-    }
-
-    /// The verse for today: the one picked today, else the day's own from the list.
+    /// The day's verse from the list: a stride that visits every verse in it before repeating one.
     static func today() -> (Chapter, Verse)? {
-        let saved = (UserDefaults.standard.string(forKey: todayKey) ?? "").split(separator: "|")
-        if saved.count == 2, saved[0] == dayStamp, let hit = lookup(String(saved[1])) { return hit }
         let list = pool
         guard !list.isEmpty else { return nil }
-        // A stride that visits every verse in the list before repeating one.
-        let day = Int(Date().timeIntervalSince1970 / 86_400)
+        let day = Int((Date().timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT())) / 86_400)
         let stride = [37, 41, 43, 47, 53, 59].first { gcd($0, list.count) == 1 } ?? 1
         let (c, v) = list[(day * stride) % list.count]
-        return set("\(c).\(v)")
+        return lookup("\(c).\(v)")
     }
 
-    /// Another verse from the list for the rest of today.
-    @discardableResult static func another() -> (Chapter, Verse)? {
-        let now = today().map { "\($0.0.n).\($0.1.n)" }
-        let others: [String] = pool.map { "\($0.0).\($0.1)" }.filter { $0 != now }
-        guard let key = others.randomElement() else { return today() }
-        return set(key)
-    }
-
-    @discardableResult private static func set(_ key: String) -> (Chapter, Verse)? {
-        guard let hit = lookup(key) else { return nil }
+    /// The verse open now: where they left off, else the day's verse.
+    static func current() -> (Chapter, Verse)? {
         let d = UserDefaults.standard
-        let stamp = dayStamp + "|" + key
-        if d.string(forKey: todayKey) != stamp { d.set(stamp, forKey: todayKey) }
-        // For Ask: the verse open in the tab.
-        if d.integer(forKey: chapterKey) != hit.0.n { d.set(hit.0.n, forKey: chapterKey) }
-        if d.integer(forKey: verseKey) != hit.1.n { d.set(hit.1.n, forKey: verseKey) }
-        return hit
+        if let hit = lookup("\(d.integer(forKey: chapterKey)).\(d.integer(forKey: verseKey))") { return hit }
+        guard let hit = today() else { return nil }
+        return go(hit.0.n, hit.1.n)
     }
 
-    private static func lookup(_ key: String) -> (Chapter, Verse)? {
+    /// Opens a verse. A verse number past either end of the chapter lands on its first or last.
+    @discardableResult static func go(_ c: Int, _ v: Int) -> (Chapter, Verse)? {
+        guard let ch = chapter(c), let first = ch.verses.first, let last = ch.verses.last else { return nil }
+        let verse = ch.verses.first { $0.n == v } ?? (v < first.n ? first : last)
+        let d = UserDefaults.standard
+        if d.integer(forKey: chapterKey) != ch.n { d.set(ch.n, forKey: chapterKey) }
+        if d.integer(forKey: verseKey) != verse.n { d.set(verse.n, forKey: verseKey) }
+        return (ch, verse)
+    }
+
+    /// The next or previous verse, running on into the next or previous chapter.
+    @discardableResult static func step(_ by: Int) -> (Chapter, Verse)? {
+        guard let (ch, v) = current(), let i = ch.verses.firstIndex(of: v) else { return nil }
+        let j = i + by
+        if ch.verses.indices.contains(j) { return go(ch.n, ch.verses[j].n) }
+        if by > 0, let next = chapter(ch.n + 1), let first = next.verses.first { return go(next.n, first.n) }
+        if by < 0, let prev = chapter(ch.n - 1), let last = prev.verses.last { return go(prev.n, last.n) }
+        return (ch, v)
+    }
+
+    /// The first verse of a chapter.
+    @discardableResult static func open(chapter n: Int) -> (Chapter, Verse)? {
+        guard let ch = chapter(n), let first = ch.verses.first else { return nil }
+        return go(n, first.n)
+    }
+
+    static func lookup(_ key: String) -> (Chapter, Verse)? {
         let p = key.split(separator: ".").compactMap { Int($0) }
         guard p.count == 2, let ch = chapter(p[0]), let v = ch.verses.first(where: { $0.n == p[1] }) else { return nil }
         return (ch, v)
@@ -284,9 +288,9 @@ enum Gita {
     /// While the Geeta tab is in front: the verse of the day, the chapter around it and their
     /// notes, so a question typed there is about this. Empty otherwise.
     static func promptSection() -> String {
-        guard inView || Date() < phoneAskUntil, let (ch, verse) = today() else { return "" }
+        guard inView || Date() < phoneAskUntil, let (ch, verse) = current() else { return "" }
         let teacher = teacher
-        var p = "\nThey are sitting with one verse of the Bhagavad Gita in Point's Geeta tab: \(ch.n).\(verse.n), "
+        var p = "\nThey are reading the Bhagavad Gita a verse at a time in Point's Geeta tab: \(ch.n).\(verse.n), "
             + "from chapter \(ch.n), \(ch.name) (\(ch.english)). A question typed there is about this verse unless it says otherwise. "
         if let teacher {
             p += "They follow \(teacher)'s teaching: explain the way \(teacher) taught it, as far as you know it, and say so plainly when you aren't sure what \(teacher) said on a point. "
@@ -312,27 +316,29 @@ enum Gita {
 
 struct GitaView: View {
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
-    /// Today's pick: a change here (or from the phone) redraws the tab.
-    @AppStorage(Gita.todayKey) private var todayRaw = ""
+    /// Where they are: a change here (or from the phone) redraws the tab.
+    @AppStorage(Gita.chapterKey) private var chapterN = 0
+    @AppStorage(Gita.verseKey) private var verseN = 0
     @ObservedObject private var look = HubLook.shared
-    /// The pointer is over the verse: the Sanskrit and transliteration show.
+    /// The pointer is over the verse, or a click pinned it open: the Sanskrit and transliteration show.
     @State private var hovering = false
+    @State private var pinned = false
     @State private var notes: [String: String] = Gita.notes()
     @State private var commentary: [String: String] = Gita.readCommentary()
     @State private var writing: Set<String> = []
     @State private var failed: Set<String> = []
     @State private var editing = false
     @State private var draft = ""
-    /// Bumped when the window comes forward, so a new day picks a new verse.
+    /// Bumped when the window comes forward, to pick up a move made on the phone.
     @State private var tick = 0
     @FocusState private var noteFocused: Bool
 
     private var k: CGFloat { CGFloat(scale) }
 
     var body: some View {
-        let _ = (todayRaw, tick)
+        let _ = (chapterN, verseN, tick)
         Group {
-            if let (ch, v) = Gita.today() {
+            if let (ch, v) = Gita.current() {
                 ScrollView(showsIndicators: false) {
                     page(ch, v)
                         .frame(maxWidth: 600 * k, alignment: .leading)
@@ -362,21 +368,39 @@ struct GitaView: View {
     @ViewBuilder private func page(_ ch: Gita.Chapter, _ v: Gita.Verse) -> some View {
         let key = "\(ch.n).\(v.n)"
         VStack(alignment: .leading, spacing: HubLook.Space.xl * k) {
-            // 2.47 · The Yoga of Knowledge            Another verse
-            HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
-                Text(key).font(.hub(size: HubLook.Size.secondary * k, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(look.accent)
-                Text(ch.english).font(.hub(size: HubLook.Size.secondary * k)).foregroundStyle(look.soft).lineLimit(1)
-                Spacer(minLength: HubLook.Space.s)
-                Button("Another verse") {
-                    editing = false
-                    hovering = false
-                    if let (c2, v2) = Gita.another() { write(c2, v2) }
+            // ‹ Chapter 2 · The Yoga of Knowledge ›                Verse of the day
+            HStack(alignment: .center, spacing: HubLook.Space.xs) {
+                arrow("chevron.left", "Previous chapter", enabled: Gita.chapter(ch.n - 1) != nil) { move { Gita.open(chapter: ch.n - 1) } }
+                Menu {
+                    ForEach(Gita.chapters, id: \.n) { c in
+                        Button("\(c.n). \(c.english)") { move { Gita.open(chapter: c.n) } }
+                    }
+                } label: {
+                    Text("Chapter \(ch.n) · \(ch.english)").font(.hub(size: HubLook.Size.secondary * k, weight: .medium))
+                        .foregroundStyle(look.soft).lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .font(.hub(size: HubLook.Size.secondary * k, weight: .medium)).foregroundStyle(look.soft)
-                .help("Pick a different verse for today")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Open another chapter")
+                arrow("chevron.right", "Next chapter", enabled: Gita.chapter(ch.n + 1) != nil) { move { Gita.open(chapter: ch.n + 1) } }
+                Spacer(minLength: HubLook.Space.s)
+                Button("Verse of the day") { move { Gita.today().flatMap { Gita.go($0.0.n, $0.1.n) } } }
+                    .buttonStyle(.plain)
+                    .font(.hub(size: HubLook.Size.secondary * k, weight: .medium)).foregroundStyle(look.faint)
+                    .help("Jump to the day's verse")
             }
+
+            // 2.47                                   ‹ 47 of 72 ›
+            HStack(alignment: .center, spacing: HubLook.Space.xs) {
+                Text(key).font(.hub(size: HubLook.Size.title * k, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(look.accent)
+                Spacer(minLength: HubLook.Space.s)
+                let i = (ch.verses.firstIndex(of: v) ?? 0) + 1
+                arrow("chevron.left", "Previous verse", enabled: !(ch.n == 1 && i == 1)) { move { Gita.step(-1) } }
+                Text("\(i) of \(ch.verses.count)").font(.hub(size: HubLook.Size.secondary * k)).monospacedDigit()
+                    .foregroundStyle(look.faint)
+                arrow("chevron.right", "Next verse", enabled: !(ch.n == 18 && i == ch.verses.count)) { move { Gita.step(1) } }
+            }
+            .padding(.bottom, -HubLook.Space.s * k)
 
             // The verse in English; pointing at it shows the Sanskrit and transliteration.
             VStack(alignment: .leading, spacing: HubLook.Space.l * k) {
@@ -384,7 +408,7 @@ struct GitaView: View {
                     .font(.hubTitle(size: 26 * k, weight: .regular))
                     .lineSpacing(6 * k)
                     .fixedSize(horizontal: false, vertical: true)
-                if hovering {
+                if hovering || pinned {
                     VStack(alignment: .leading, spacing: HubLook.Space.s * k) {
                         Text(v.sa).font(.system(size: 19 * k, design: .serif)).lineSpacing(4 * k)
                             .fixedSize(horizontal: false, vertical: true)
@@ -399,12 +423,36 @@ struct GitaView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onHover { inside in withAnimation(.easeOut(duration: 0.2)) { hovering = inside } }
-            .help(hovering ? "" : "Point here for the Sanskrit")
+            // A click keeps it open (and works where the pointer isn't tracked).
+            .simultaneousGesture(TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { pinned.toggle() } })
+            .help(hovering || pinned ? "" : "Point here, or click, for the Sanskrit")
 
             commentaryBlock(ch, v, key)
             noteBlock(key)
         }
         .textSelection(.enabled)
+    }
+
+    /// Moves to another verse: the note editor closes, the Sanskrit folds away, and the new
+    /// verse's commentary is written if it isn't yet.
+    private func move(_ go: () -> (Gita.Chapter, Gita.Verse)?) {
+        editing = false
+        pinned = false
+        if let (c, v) = go() { write(c, v) }
+    }
+
+    private func arrow(_ symbol: String, _ help: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12 * k, weight: .semibold))
+                .frame(width: 26 * k, height: 26 * k)
+                .background(look.fill, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(look.soft)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+        .help(help)
     }
 
     // ─── Commentary ──────────────────────────────────────────────────────────────

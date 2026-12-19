@@ -356,9 +356,15 @@ enum Phone {
         case "/api/chat/new":
             AskController.shared.endConversation()
             return json(200, chatState())
-        case "/api/gita" where body["do"] as? String == "another":
-            // Another verse for today, on the Mac too.
-            if let (ch, v) = Gita.another() { Gita.writeCommentary(ch, v) { _ in } }
+        case "/api/gita" where ["go", "step", "today"].contains(body["do"] as? String ?? ""):
+            // Moving to another verse, on the Mac too: a chapter and verse, a step, or the day's verse.
+            switch body["do"] as? String {
+            case "step": Gita.step((body["by"] as? NSNumber)?.intValue ?? 1)
+            case "today": if let (c, v) = Gita.today() { Gita.go(c.n, v.n) }
+            default:
+                guard let c = (body["chapter"] as? NSNumber)?.intValue else { return json(400, ["error": "no such verse"]) }
+                if let v = (body["verse"] as? NSNumber)?.intValue { Gita.go(c, v) } else { Gita.open(chapter: c) }
+            }
             return gitaToday()
         case "/api/gita":
             guard let c = (body["chapter"] as? NSNumber)?.intValue, let v = (body["verse"] as? NSNumber)?.intValue,
@@ -558,15 +564,16 @@ enum Phone {
                 "labels": d.labels]
     }
 
-    /// Today's verse, as the Mac's Geeta tab shows it, with its commentary and their note.
+    /// The verse open now, as the Mac's Geeta tab shows it, with its commentary and their note.
     private static func gitaToday() -> (Int, String, Data) {
-        guard Gita.on, let (ch, v) = Gita.today() else { return json(404, ["error": "The Geeta tab is off on your Mac"]) }
+        guard Gita.on, let (ch, v) = Gita.current() else { return json(404, ["error": "The Geeta tab is off on your Mac"]) }
         let key = "\(ch.n).\(v.n)"
         if Ask.available { Gita.writeCommentary(ch, v) { _ in } }   // one request at most; cached after
         return json(200, ["chapter": ch.n, "english": ch.english, "name": ch.name,
                           "verse": ["n": v.n, "sa": v.sa, "tr": v.tr, "en": Gita.english(v)] as [String: Any],
                           "commentary": Gita.readCommentary()[key] ?? NSNull(), "note": Gita.notes()[key] ?? NSNull(),
-                          "ask": Ask.available])
+                          "ask": Ask.available, "index": (ch.verses.firstIndex(of: v) ?? 0) + 1, "count": ch.verses.count,
+                          "chapters": Gita.chapters.map { ["n": $0.n, "english": $0.english] as [String: Any] }])
     }
 
     /// After a change: the list as it is now, so the page redraws from the file.

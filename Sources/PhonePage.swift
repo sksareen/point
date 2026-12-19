@@ -100,8 +100,8 @@ enum PhonePage {
     .box::before { content: ""; position: absolute; inset: -12px; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* The Geeta: one verse, English in the title face; the Sanskrit and transliteration on a tap. */
-    .gbar { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 24px; }
-    .gkey { color: var(--accent); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .gbar { display: flex; gap: 8px; align-items: center; margin: 4px 0 20px; }
+    .gkey { color: var(--accent); font-weight: 600; font-size: 20px; font-variant-numeric: tabular-nums; }
     .gch { flex: 1; min-width: 0; color: var(--soft); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gverse { cursor: pointer; }
     .gverse .gen { font-family: var(--title); font-size: 26px; font-weight: 300; line-height: 1.35; }
@@ -763,10 +763,20 @@ enum PhonePage {
       root.innerHTML = "";
       if (!g) return;
       const key = g.chapter + "." + g.verse.n;
+      const move = async (what, more) => { gShowMore = false; await gitaDo(what, more); window.scrollTo(0, 0); if (!g.commentary && g.ask) waitFor(0); };
+      // ‹ chapter picker ›, then the verse: 2.47 · 47 of 72 · ‹ ›
+      const top = el("div", "bar");
+      const chStep = (text, n) => { const b = el("button", "pill small", text); b.disabled = n < 1 || n > g.chapters.length; b.onclick = () => move("go", { chapter: n, verse: undefined }); return b; };
+      const pick = el("select");
+      for (const c of g.chapters) { const o = el("option", "", c.n + " · " + c.english); o.value = c.n; o.selected = c.n === g.chapter; pick.appendChild(o); }
+      pick.onchange = () => move("go", { chapter: +pick.value, verse: undefined });
+      top.append(chStep("‹", g.chapter - 1), pick, chStep("›", g.chapter + 1));
       const bar = el("div", "gbar");
-      const another = el("button", "pill small", "Another verse");
-      another.onclick = async () => { gShowMore = false; await gitaDo("another"); if (!g.commentary && g.ask) waitFor(0); };
-      bar.append(el("span", "gkey", key), el("span", "gch", g.english), another);
+      const vStep = (text, by) => { const b = el("button", "pill small", text); b.disabled = by < 0 ? g.chapter === 1 && g.index === 1 : g.chapter === 18 && g.index === g.count; b.onclick = () => move("step", { by }); return b; };
+      const day = el("button", "pill small", "Today");
+      day.onclick = () => move("today");
+      bar.append(el("span", "gkey", key), el("span", "gch", g.index + " of " + g.count), vStep("‹", -1), vStep("›", 1), day);
+      root.appendChild(top);
       const verse = el("div", "gverse" + (gShowMore ? " more" : ""));
       verse.append(el("div", "gen", g.verse.en), el("div", "sa", g.verse.sa), el("div", "tr", g.verse.tr));
       verse.onclick = () => { gShowMore = !gShowMore; verse.classList.toggle("more", gShowMore); };
