@@ -190,6 +190,12 @@ enum PhonePage {
     #tabDots i { width: 4px; height: 4px; border-radius: 2px; background: var(--line); }
     #tabDots i.on { background: var(--soft); }
     html.typing #tabs, html.typing #tabDots { display: none; }
+    /* Settings: the bar's tabs in their groups, each with up and down. */
+    .navrow { align-items: center; }
+    .navrow svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--soft); }
+    .navrow .text { flex: 1; min-width: 0; }
+    .navrow .pill.small { min-width: 44px; padding: 8px 0; }
+    .navempty { color: var(--faint); font-size: 15px; padding: 8px 0; min-height: 0; }
     #tabs button { flex: 1 1 0; max-width: 96px; min-width: 0; height: var(--nav); padding: 6px 0 4px; background: none; border: 0; border-radius: 0;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
       color: var(--soft); font: inherit; font-size: 11px; font-weight: 500; letter-spacing: .01em; }
@@ -311,6 +317,7 @@ enum PhonePage {
       <section id="vChat" hidden></section>
       <section id="vProjects" hidden></section>
       <section id="vCaptures" hidden></section>
+      <section id="vSettings" hidden></section>
       <section id="vWeek" hidden></section>
       <section id="vMeetings" hidden></section>
     </main>
@@ -331,7 +338,7 @@ enum PhonePage {
     // ─── Tabs ───
     // The Mac says which tabs show and in what order (dragged there). Week sits under Today and
     // Meetings under Journal, in a second row, as on the Mac.
-    const NAMES = { today: "Today", chat: "Chat", journal: "Journal", gita: "Geeta", projects: "Projects", captures: "Captures", week: "Week", meetings: "Meetings" };
+    const NAMES = { today: "Today", chat: "Chat", journal: "Journal", gita: "Geeta", projects: "Projects", captures: "Captures", week: "Week", meetings: "Meetings", settings: "Settings" };
     // Line icons, drawn on a 24-point grid like the phone's own.
     const ICONS = {
       today: '<circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.6 2.6 4.8-5.2"/>',
@@ -342,18 +349,31 @@ enum PhonePage {
       gita: '<path d="M12 3.5c3.2 4 5 6.6 5 9.8a5 5 0 0 1-10 0c0-3.2 1.8-5.8 5-9.8z"/><path d="M12 13.5v4"/>',
       meetings: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
       week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+      settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     };
-    const VIEWS = { today: "vToday", chat: "vChat", journal: "vJournal", gita: "vGita", projects: "vProjects", captures: "vCaptures", week: "vWeek", meetings: "vMeetings" };
+    const VIEWS = { today: "vToday", chat: "vChat", journal: "vJournal", gita: "vGita", projects: "vProjects", captures: "vCaptures", week: "vWeek", meetings: "vMeetings", settings: "vSettings" };
     let tabs = JSON.parse(localStorage.getItem("tabs") || "null") || ["today", "chat", "journal", "gita"];
     let meetingsOn = localStorage.getItem("meetingsOn") === "1", recording = false;
     const subsOf = p => p === "today" ? ["today", "week"] : p === "journal" && meetingsOn && !tabs.includes("meetings") ? ["journal", "meetings"] : [];
     const parentOf = t => t === "week" ? "today" : t === "meetings" && !tabs.includes("meetings") ? "journal" : t;
-    const shows = t => tabs.includes(parentOf(t)) && (parentOf(t) === t || subsOf(parentOf(t)).includes(t));
+    const shows = t => t === "settings" || tabs.includes(parentOf(t)) && (parentOf(t) === t || subsOf(parentOf(t)).includes(t));
 
-    // The bar's groups, left to right; a group with none of its tabs on is left out.
-    const MIDDLE = ["today", "journal", "gita"], RIGHT = ["projects", "captures"];
-    const groupsOf = list => [list.filter(t => !MIDDLE.includes(t) && !RIGHT.includes(t)),
-      MIDDLE.filter(t => list.includes(t)), RIGHT.filter(t => list.includes(t))].filter(g => g.length);
+    // The bar's groups, left to right. Settings arranges them, on this phone; until then the
+    // rest, then Today Journal Geeta, then Projects Captures Settings. A tab the Mac turns on that
+    // no group has yet joins the left one; a group with none of its tabs on is left out of the bar.
+    const MIDDLE = ["today", "journal", "gita"], RIGHT = ["projects", "captures", "settings"];
+    function layoutOf(list) {
+      const on = [...list, "settings"];
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem("navLayout") || "null"); } catch (e) {}
+      const base = Array.isArray(saved) && saved.length === 3 ? saved
+        : [on.filter(t => !MIDDLE.includes(t) && !RIGHT.includes(t)), MIDDLE, RIGHT];
+      const groups = base.map(g => (Array.isArray(g) ? g : []).filter(t => on.includes(t)));
+      const placed = groups.flat();
+      for (const t of on) if (!placed.includes(t)) (t === "settings" ? groups[2] : groups[0]).push(t);
+      return groups.map(g => g.filter((t, i) => g.indexOf(t) === i));
+    }
+    const groupsOf = list => layoutOf(list).filter(g => g.length);
     let navKey = "", navOn = null, navWas = 0;
     const navGroup = () => { const nav = document.getElementById("tabs"); return nav.clientWidth ? Math.round(nav.scrollLeft / nav.clientWidth) : 0; };
     function navDots() {
@@ -431,7 +451,7 @@ enum PhonePage {
     function loadTab(first) {
       if (tab === "gita") loadGita(); else if (tab === "chat") loadChat(first); else if (tab === "journal") loadJournal();
       else if (tab === "projects") loadProjects(); else if (tab === "captures") loadCaptures(); else if (tab === "week") loadWeek();
-      else if (tab === "meetings") loadMeetings(); else load();
+      else if (tab === "meetings") loadMeetings(); else if (tab === "settings") drawSettings(); else load();
     }
     const dayLabel = d => {
       const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
@@ -523,6 +543,47 @@ enum PhonePage {
     // What you said and circled, newest first, by day; search reaches back through all of them.
     let caps = null, capQ = "", capKind = "", capOpen = null, capT = 0;
     const KIND = { dictation: "Said", note: "Note", command: "Command", circle: "Circled", circle_failed: "Circle failed" };
+    // ─── Settings ───
+    // The bar's tabs in their three groups. Up and down move a tab one place, and past the top or
+    // bottom of a group into the next one. Kept on this phone.
+    function drawSettings() {
+      const root = document.getElementById("vSettings");
+      root.innerHTML = "";
+      const head = el("header"); head.appendChild(el("h1", "", "Settings")); root.appendChild(head);
+      const groups = layoutOf(tabs);
+      const save = gs => { localStorage.setItem("navLayout", JSON.stringify(gs)); navKey = ""; drawTabs(); drawSettings(); };
+      const move = (t, by) => {
+        const gs = layoutOf(tabs).map(g => [...g]);
+        const gi = gs.findIndex(g => g.includes(t)), i = gs[gi].indexOf(t);
+        gs[gi].splice(i, 1);
+        if (by < 0) { if (i > 0) gs[gi].splice(i - 1, 0, t); else if (gi > 0) gs[gi - 1].push(t); else gs[gi].unshift(t); }
+        else { if (i < gs[gi].length) gs[gi].splice(i + 1, 0, t); else if (gi < 2) gs[gi + 1].unshift(t); else gs[gi].push(t); }
+        save(gs);
+      };
+      root.appendChild(el("p", "sub", "Swipe the bar to move between groups. The bar opens on the group with Today."));
+      ["Left", "Middle", "Right"].forEach((name, gi) => {
+        root.appendChild(el("h2", "", name));
+        const ul = el("ul");
+        if (!groups[gi].length) ul.appendChild(el("li", "navempty", "Empty. Move a tab here."));
+        groups[gi].forEach((t, i) => {
+          const li = el("li", "navrow");
+          li.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[t] || "") + "</svg>";
+          li.appendChild(el("span", "text", NAMES[t] || t));
+          const first = gi === 0 && i === 0, last = gi === 2 && i === groups[2].length - 1;
+          const up = el("button", "pill small", "↑"); up.type = "button"; up.disabled = first;
+          up.setAttribute("aria-label", "Move " + (NAMES[t] || t) + " up"); up.onclick = () => move(t, -1);
+          const down = el("button", "pill small", "↓"); down.type = "button"; down.disabled = last;
+          down.setAttribute("aria-label", "Move " + (NAMES[t] || t) + " down"); down.onclick = () => move(t, 1);
+          li.append(up, down);
+          ul.appendChild(li);
+        });
+        root.appendChild(ul);
+      });
+      const reset = el("button", "pill small", "Reset to the usual order"); reset.type = "button";
+      reset.style.marginTop = "24px";
+      reset.onclick = () => { localStorage.removeItem("navLayout"); navKey = ""; drawTabs(); drawSettings(); };
+      root.appendChild(reset);
+    }
     async function loadCaptures() {
       const d = await call("/api/captures?q=" + encodeURIComponent(capQ) + "&kind=" + capKind).catch(() => null);
       if (d && d.captures) { caps = d; if (tab === "captures") drawCaptures(); }
