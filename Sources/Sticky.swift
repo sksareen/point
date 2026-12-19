@@ -2226,7 +2226,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
             editor.textColor = colour
             editor.typingAttributes[.foregroundColor] = colour
         }
-        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about chapter \(Gita.chapterNow), then Return" : "Ask, or add a to-do, then Return", attributes: [.font: font, .foregroundColor: Self.inkFaint])
+        add.placeholderAttributedString = NSAttributedString(string: base == .gita ? "Ask about this verse, then Return" : "Ask, or add a to-do, then Return", attributes: [.font: font, .foregroundColor: Self.inkFaint])
         let fill = Self.field.cgColor
         box.layer?.backgroundColor = fill
         let cut = NSMutableParagraphStyle()

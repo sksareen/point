@@ -230,7 +230,7 @@ enum Phone {
             return json(200, payload(text))
         }
         if r.method == "GET", r.path == "/api/chat" { return json(200, chatState()) }
-        if r.method == "GET", r.path == "/api/gita" { return gita(Int(r.query["c"] ?? "") ?? Gita.chapterNow) }
+        if r.method == "GET", r.path == "/api/gita" { return gitaToday() }
         guard r.method == "POST", let body = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else {
             return json(400, ["error": "bad request"])
         }
@@ -251,14 +251,10 @@ enum Phone {
         case "/api/chat/new":
             AskController.shared.endConversation()
             return json(200, chatState())
-        case "/api/gita" where body["do"] as? String == "place" || body["do"] as? String == "pick":
-            // Where they are on the phone, so the Mac opens there too. Nothing to redraw.
-            guard let c = (body["chapter"] as? NSNumber)?.intValue, let v = (body["verse"] as? NSNumber)?.intValue,
-                  let ch = Gita.chapter(c), v == 0 || ch.verses.contains(where: { $0.n == v }) else { return json(400, ["error": "no such verse"]) }
-            Gita.open(chapter: c)
-            if body["do"] as? String == "place" { Gita.setPlace(max(v, 1)) }
-            else { UserDefaults.standard.set(v, forKey: Gita.verseKey) }
-            return json(200, ["ok": true])
+        case "/api/gita" where body["do"] as? String == "another":
+            // Another verse for today, on the Mac too.
+            if let (ch, v) = Gita.another() { Gita.writeCommentary(ch, v) { _ in } }
+            return gitaToday()
         case "/api/gita":
             guard let c = (body["chapter"] as? NSNumber)?.intValue, let v = (body["verse"] as? NSNumber)?.intValue,
                   let ch = Gita.chapter(c), let verse = ch.verses.first(where: { $0.n == v }) else { return json(400, ["error": "no such verse"]) }
@@ -270,7 +266,7 @@ enum Phone {
                 Gita.setNote("\(c).\(v)", body["text"] as? String ?? "")
             default: return json(400, ["error": "bad request"])
             }
-            return gita(c)
+            return gitaToday()
         case "/api/print":
             guard let page = ListPrint.pdf() else { return json(500, ["error": "Couldn’t read the list"]) }
             let result = ListPrint.send(page)
@@ -390,16 +386,15 @@ enum Phone {
                     ["q": t.question, "a": Ask.directives(t.answer).0, "done": t.done, "failed": t.failed ?? NSNull(), "status": t.status] }]
     }
 
-    /// One chapter with the reader's notes and the commentary written so far.
-    private static func gita(_ n: Int) -> (Int, String, Data) {
-        guard Gita.on, let ch = Gita.chapter(n) else { return json(404, ["error": "The Geeta tab is off on your Mac"]) }
-        Gita.open(chapter: n)   // the Mac opens where the phone left off
-        let mine = { (all: [String: String]) in all.filter { $0.key.hasPrefix("\(n).") } }
-        return json(200, ["chapter": n, "name": ch.name, "english": ch.english, "sanskrit": ch.sanskrit,
-                          "chapters": Gita.chapters.map { ["n": $0.n, "name": $0.name, "english": $0.english] as [String: Any] },
-                          "verses": ch.verses.map { ["n": $0.n, "sa": $0.sa, "tr": $0.tr, "en": $0.en] as [String: Any] },
-                          "notes": mine(Gita.notes()), "commentary": mine(Gita.readCommentary()),
-                          "place": Gita.placeNow, "picked": Gita.verseNow ?? 0, "theme": GitaLook.theme.rawValue])
+    /// Today's verse, as the Mac's Geeta tab shows it, with its commentary and their note.
+    private static func gitaToday() -> (Int, String, Data) {
+        guard Gita.on, let (ch, v) = Gita.today() else { return json(404, ["error": "The Geeta tab is off on your Mac"]) }
+        let key = "\(ch.n).\(v.n)"
+        if Ask.available { Gita.writeCommentary(ch, v) { _ in } }   // one request at most; cached after
+        return json(200, ["chapter": ch.n, "english": ch.english, "name": ch.name,
+                          "verse": ["n": v.n, "sa": v.sa, "tr": v.tr, "en": Gita.english(v)] as [String: Any],
+                          "commentary": Gita.readCommentary()[key] ?? NSNull(), "note": Gita.notes()[key] ?? NSNull(),
+                          "ask": Ask.available])
     }
 
     /// After a change: the list as it is now, so the page redraws from the file.
@@ -512,19 +507,22 @@ enum PhonePage {
     .box { position: relative; }
     .box::before { content: ""; position: absolute; inset: -12px; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    /* The Geeta reads like a page: the Mac's theme (Paper, Sepia, Night), a serif, room between lines. */
-    body.g-paper { --ink: #2B2A26; --soft: #6E675C; --faint: rgba(43,42,38,.35); --fill: rgba(43,42,38,.06); --accent: #9A6B3A; --page: #FBF7EE; }
-    body.g-sepia { --ink: #5B4636; --soft: #86705A; --faint: rgba(91,70,54,.35); --fill: rgba(91,70,54,.07); --accent: #96643A; --page: #F4ECD8; }
-    body.g-night { --ink: #CFCAC0; --soft: #9A958B; --faint: rgba(207,202,192,.35); --fill: rgba(207,202,192,.07); --accent: #C2A06A; --page: #121212; }
-    html:has(body[class^="g-"]), body[class^="g-"] { background: var(--page); }
-    body[class^="g-"] .pill { background: var(--fill); color: var(--ink); }
-    body[class^="g-"] form.add { background: color-mix(in srgb, var(--page) 92%, transparent); }
-    body[class^="g-"] form.add input::placeholder { color: var(--soft); }
-    body[class^="g-"] #vGita { font-family: "Iowan Old Style", Georgia, "Times New Roman", serif; line-height: 1.6; }
-    body[class^="g-"] #vGita .verse { border-bottom-color: var(--fill); padding: 14px 0; }
-    body[class^="g-"] #vGita .verse .n { font-weight: 600; font-variant: small-caps; letter-spacing: .03em; }
-    body[class^="g-"] #vGita .verse .com { line-height: 1.6; }
-    body[class^="g-"] #vGita .bar select { font-family: inherit; }
+    /* The Geeta: one verse, English in the title face; the Sanskrit and transliteration on a tap. */
+    .gbar { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 24px; }
+    .gkey { color: var(--accent); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .gch { flex: 1; min-width: 0; color: var(--soft); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gverse { cursor: pointer; }
+    .gverse .gen { font-family: var(--title); font-size: 26px; font-weight: 300; line-height: 1.35; }
+    .gverse .sa, .gverse .tr { display: none; white-space: pre-line; border-left: 2px solid var(--accent); padding-left: 12px; }
+    .gverse .sa { font-size: 19px; margin-top: 20px; }
+    .gverse .tr { font-family: var(--title); font-style: italic; color: var(--soft); font-size: 16px; margin-top: 8px; }
+    .gverse.more .sa, .gverse.more .tr { display: block; }
+    @media (hover: hover) { .gverse:hover .sa, .gverse:hover .tr { display: block; } }
+    .ghint { color: var(--faint); font-size: 12px; margin: 12px 0 0; }
+    .gverse.more + .ghint { visibility: hidden; }
+    .gcom { color: var(--soft); font-size: 17px; line-height: 1.55; border-top: 1px solid var(--line); padding-top: 16px; margin: 24px 0 16px; }
+    #vGita .working { border-top: 1px solid var(--line); padding-top: 16px; margin: 24px 0 16px; }
+    #vGita textarea { width: 100%; min-height: 84px; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 12px; outline: none; resize: vertical; }
     /* Journal: an Obsidian-like editor that saves into the vault's daily note. */
     /* Journal, laid out like Apple Notes: text straight on the page, a slim row on top, the
        formatting strip only while typing, sitting on the keyboard. */
@@ -624,7 +622,7 @@ enum PhonePage {
     let lines = [], today = "", showDone = localStorage.getItem("showDone") === "1", editing = null;
 
     let tab = localStorage.getItem("tab") || "today", gitaOn = false, chatOn = false, journalOn = false, loaded = false;
-    let g = null, openVerse = 0, waiting = {}, chat = null, chats = null, chatTimer = 0, asked = null;
+    let g = null, waiting = {}, chat = null, chats = null, chatTimer = 0, asked = null;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
     function drawTabs() {
@@ -646,7 +644,7 @@ enum PhonePage {
       document.getElementById("vGita").hidden = tab !== "gita";
       paintGita();
       document.getElementById("vChat").hidden = tab !== "chat";
-      document.getElementById("addText").placeholder = tab === "today" ? "Add to today" : tab === "gita" ? "Ask about this chapter" : "Ask Point";
+      document.getElementById("addText").placeholder = tab === "today" ? "Add to today" : tab === "gita" ? "Ask about this verse" : "Ask Point";
     }
     function setTab(t) {
       tab = t; localStorage.setItem("tab", t); drawTabs();
@@ -655,90 +653,55 @@ enum PhonePage {
     }
 
     // ─── Geeta ───
-    // Opens the chapter where they left off, here or on the Mac: the verse they picked open, and
-    // the verse that was at the top of the page at the top again.
-    let restoring = false, placeTimer = 0, placeSent = 0;
-    async function loadGita(c) {
-      const d = await call("/api/gita" + (c ? "?c=" + c : "")).catch(() => null);
-      if (!d || !d.verses) return;
-      openVerse = d.picked || 0; g = d; placeSent = d.place || 1;
-      paintGita();
-      drawGita();
-      restoring = true;
-      const at = document.getElementById("v" + placeSent);
-      if (at && placeSent > 1) at.scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);
-      setTimeout(() => { restoring = false; }, 400);
+    // Today's verse, the same one the Mac shows: English, the Sanskrit and transliteration on a
+    // tap (or under the pointer), then a few lines meant to make you think.
+    let gShowMore = false;
+    async function loadGita() {
+      const d = await call("/api/gita").catch(() => null);
+      if (!d || !d.verse) return;
+      if (!g || g.chapter !== d.chapter || g.verse.n !== d.verse.n) gShowMore = false;
+      g = d; drawGita();
+      if (!g.commentary && g.ask) waitFor(0);
     }
-    function sendPlace() {
-      if (tab !== "gita" || !g || restoring || document.hidden) return;
-      let v = 1;
-      for (const box of document.querySelectorAll("#vGita .verse")) {
-        if (box.getBoundingClientRect().bottom > 8) { v = +box.id.slice(1); break; }
-      }
-      if (v === placeSent) return;
-      placeSent = v;
-      call("/api/gita", { do: "place", chapter: g.chapter, verse: v }).catch(() => {});
-    }
-    window.addEventListener("scroll", () => { clearTimeout(placeTimer); placeTimer = setTimeout(sendPlace, 700); }, { passive: true });
-    const gitaDo = async (what, v, more) => {
-      const d = await call("/api/gita", Object.assign({ do: what, chapter: g.chapter, verse: v }, more || {}));
-      if (d && d.verses) { g = d; drawGita(); }
+    const gitaDo = async (what, more) => {
+      const d = await call("/api/gita", Object.assign({ do: what, chapter: g.chapter, verse: g.verse.n }, more || {}));
+      if (d && d.verse) { g = d; drawGita(); }
       return d;
     };
-    function waitFor(key, tries) {
-      if (!waiting[key] || tries > 45) { delete waiting[key]; if (tab === "gita") drawGita(); return; }
-      setTimeout(async () => {
-        const d = await call("/api/gita?c=" + g.chapter).catch(() => null);
-        if (d && d.verses && d.chapter === g.chapter) {
-          g = d;
-          if (g.commentary[key]) delete waiting[key];
-          // Not while a note is being typed: redrawing would throw the words away.
-          if (tab === "gita" && document.activeElement.tagName !== "TEXTAREA") drawGita();
-        }
-        waitFor(key, tries + 1);
+    // The commentary is written on the Mac: ask again until it is there.
+    function waitFor(tries) {
+      clearTimeout(waiting.t);
+      if (tab !== "gita" || tries > 30) return;
+      waiting.t = setTimeout(async () => {
+        const d = await call("/api/gita").catch(() => null);
+        if (!d || !d.verse) return;
+        const same = g && d.chapter === g.chapter && d.verse.n === g.verse.n;
+        g = d;
+        if (document.activeElement.tagName !== "TEXTAREA" || !same) drawGita();
+        if (!d.commentary) waitFor(tries + 1);
       }, 4000);
     }
-    // The page takes the Mac's Geeta theme while the Geeta tab is open.
-    function paintGita() {
-      const theme = tab === "gita" && g && g.theme ? "g-" + g.theme : "";
-      if (document.body.className !== theme) document.body.className = theme;
-      const ground = getComputedStyle(document.body).getPropertyValue(theme ? "--page" : "--ground").trim();
-      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = ground || meta.content;
-    }
+    function paintGita() {}
     function drawGita() {
       const root = document.getElementById("vGita");
       root.innerHTML = "";
       if (!g) return;
-      const bar = el("div", "bar");
-      const step = (text, n) => { const b = el("button", "pill small", text); b.disabled = n < 1 || n > g.chapters.length; b.onclick = () => loadGita(n); return b; };
-      const pick = el("select");
-      for (const c of g.chapters) { const o = el("option", "", c.n + " · " + c.english); o.value = c.n; o.selected = c.n === g.chapter; pick.appendChild(o); }
-      pick.onchange = () => loadGita(+pick.value);
-      bar.append(step("‹", g.chapter - 1), pick, step("›", g.chapter + 1));
-      root.append(bar, el("div", "sub", g.sanskrit + " · " + g.name));
-      for (const v of g.verses) {
-        const key = g.chapter + "." + v.n, open = openVerse === v.n;
-        const box = el("div", "verse"), head = el("div");
-        box.id = "v" + v.n;
-        head.append(el("span", "n" + (g.notes[key] ? " noted" : ""), key), document.createTextNode(v.en || v.tr));
-        head.onclick = () => {
-          openVerse = open ? 0 : v.n; drawGita();
-          call("/api/gita", { do: "pick", chapter: g.chapter, verse: openVerse }).catch(() => {});
-        };
-        box.appendChild(head);
-        if (open) {
-          box.append(el("div", "sa", v.sa), el("div", "tr", v.tr));
-          if (g.commentary[key]) box.appendChild(el("div", "com", g.commentary[key]));
-          else if (waiting[key]) box.appendChild(el("div", "working", "Writing the commentary… about a minute."));
-          else { const b = el("button", "pill small", "Read a commentary"); b.onclick = () => { waiting[key] = true; gitaDo("commentary", v.n); waitFor(key, 0); }; box.appendChild(b); }
-          const note = el("textarea"); note.placeholder = "Your note on " + key; note.value = g.notes[key] || "";
-          const save = el("button", "pill small", "Save note");
-          save.onclick = async () => { const d = await gitaDo("note", v.n, { text: note.value }); if (d && d.verses) say("Saved"); };
-          const r = el("div", "bar"); r.style.marginTop = "8px"; r.appendChild(save);
-          box.append(note, r);
-        }
-        root.appendChild(box);
-      }
+      const key = g.chapter + "." + g.verse.n;
+      const bar = el("div", "gbar");
+      const another = el("button", "pill small", "Another verse");
+      another.onclick = async () => { gShowMore = false; await gitaDo("another"); if (!g.commentary && g.ask) waitFor(0); };
+      bar.append(el("span", "gkey", key), el("span", "gch", g.english), another);
+      const verse = el("div", "gverse" + (gShowMore ? " more" : ""));
+      verse.append(el("div", "gen", g.verse.en), el("div", "sa", g.verse.sa), el("div", "tr", g.verse.tr));
+      verse.onclick = () => { gShowMore = !gShowMore; verse.classList.toggle("more", gShowMore); };
+      root.append(bar, verse, el("div", "ghint", "Tap the verse for the Sanskrit"));
+      if (g.commentary) root.appendChild(el("div", "gcom", g.commentary));
+      else if (g.ask) root.appendChild(el("div", "working", "Writing a few lines on it…"));
+      const note = el("textarea"); note.placeholder = "Your note on " + key; note.value = g.note || "";
+      const save = el("button", "pill small", "Save note");
+      save.onclick = async () => { const d = await gitaDo("note", { text: note.value }); if (d && d.verse) say("Saved"); };
+      const r = el("div", "bar"); r.style.marginTop = "8px"; r.appendChild(save);
+      root.append(note, r);
     }
 
     // ─── Chat ───
@@ -1368,7 +1331,7 @@ enum PhonePage {
       input.value = "";
       if (tab !== "today") {
         // From the Geeta tab the question is about the chapter and verse open there, in a chat of its own.
-        const about = tab === "gita" && g ? { chapter: g.chapter, verse: openVerse, new: true } : {};
+        const about = tab === "gita" && g ? { chapter: g.chapter, verse: g.verse.n, new: true } : {};
         input.blur();
         const d = await call("/api/ask", Object.assign({ text: v }, about));
         if (d && d.turns) { asked = { q: v, had: d.turns.length, until: Date.now() + 60000 }; chats = null; tab = "chat"; localStorage.setItem("tab", tab); drawTabs(); gotChat(d, true); }
