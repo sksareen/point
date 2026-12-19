@@ -50,8 +50,15 @@ final class CaptureStore: ObservableObject {
     }
 
     func reload() {
-        let dir = CAPTURES_DIR
         DispatchQueue.global(qos: .userInitiated).async {
+            let out = Self.readAll()
+            DispatchQueue.main.async { self.captures = out }
+        }
+    }
+
+    /// Every capture in the folder, newest first. Any thread (the phone page reads it too).
+    static func readAll() -> [Capture] {
+            let dir = CAPTURES_DIR
             let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
             let iso = ISO8601DateFormatter()
             var out: [Capture] = []
@@ -75,8 +82,7 @@ final class CaptureStore: ObservableObject {
                     metaURL: f))
             }
             out.sort { $0.date > $1.date }
-            DispatchQueue.main.async { self.captures = out }
-        }
+            return out
     }
 
     /// Prefer the copy inside Point's captures folder (older entries were migrated

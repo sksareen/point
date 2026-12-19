@@ -194,8 +194,106 @@ enum Phone {
             var out = result.state; out["said"] = result.said
             return json(200, out)
         }
+        // Projects, Captures and Meetings read files and run attic: off the main thread too.
+        if let out = elsewhere(r) { return out }
         // The file is edited where the Mac edits it, on the main thread, one change at a time.
         return DispatchQueue.main.sync { api(r) }
+    }
+
+    // ─── Projects, Captures, Meetings ─────────────────────────────────────────
+
+    private static func elsewhere(_ r: Request) -> (Int, String, Data)? {
+        let body = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any] ?? [:]
+        switch (r.method, r.path) {
+        case ("GET", "/api/projects"):
+            // attic's board as it is, the same one the Mac's Projects tab draws.
+            guard let bin = ProjectsModel.attic else {
+                return json(200, ["problem": "Projects reads attic, which isn't on your Mac."])
+            }
+            guard let data = ProjectsModel.run(bin, ["work", "--json", "--hide", "point-ask"]),
+                  (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+                return json(200, ["problem": "attic didn't answer. Try again in a moment."])
+            }
+            return (200, "application/json; charset=utf-8", data)
+        case ("POST", "/api/projects"):
+            guard let bin = ProjectsModel.attic, let id = body["id"] as? String else { return json(400, ["error": "bad request"]) }
+            if body["do"] as? String == "open" {
+                // On the Mac: the chat comes up in the Claude app or its terminal, as a click there does.
+                guard let data = ProjectsModel.run(bin, ["work", "--json", "--hide", "point-ask"]),
+                      let board = try? JSONDecoder().decode(WorkBoard.self, from: data),
+                      let item = board.projects.flatMap(\.items).first(where: { $0.id == id }) else {
+                    return json(404, ["error": "That chat is gone"])
+                }
+                DispatchQueue.main.async { ProjectsModel.shared.open(item) }
+                return json(200, ["said": "Opening it on your Mac"])
+            }
+            _ = ProjectsModel.run(bin, ["work", "seen", id])
+            DispatchQueue.main.async { ProjectsModel.shared.refresh() }
+            return json(200, ["said": "Marked as looked at"])
+        case ("GET", "/api/captures"):
+            let q = (r.query["q"] ?? "").trimmingCharacters(in: .whitespaces), kind = r.query["kind"] ?? ""
+            let iso = ISO8601DateFormatter()
+            let found = CaptureStore.readAll().filter { c in
+                if kind == "shots", c.screenshot == nil { return false }
+                if kind == "said", c.screenshot != nil { return false }
+                return q.isEmpty || c.transcript.localizedCaseInsensitiveContains(q) || (c.app ?? "").localizedCaseInsensitiveContains(q)
+            }
+            return json(200, ["total": found.count, "captures": found.prefix(200).map { c -> [String: Any] in
+                ["id": c.id, "when": iso.string(from: c.date), "kind": c.kind, "text": c.transcript,
+                 "app": c.app ?? NSNull(), "shot": c.screenshot != nil, "corrected": c.corrected]
+            }])
+        case ("GET", "/api/capture/shot"):
+            guard let id = Int(r.query["id"] ?? ""),
+                  let url = CaptureStore.readAll().first(where: { $0.id == id })?.screenshot,
+                  let data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
+            return (200, url.pathExtension.lowercased() == "jpg" ? "image/jpeg" : "image/png", data)
+        case ("GET", "/api/meetings"):
+            let ids = ((try? FileManager.default.contentsOfDirectory(atPath: MeetingsModel.folder.path)) ?? []).filter { !$0.hasPrefix(".") }
+            let iso = ISO8601DateFormatter()
+            let list = ids.compactMap(MeetingsModel.read).sorted { $0.started > $1.started }
+            return json(200, ["meetings": list.prefix(100).map { m -> [String: Any] in
+                ["id": m.id, "title": m.title, "started": iso.string(from: m.started), "minutes": m.minutes,
+                 "stage": m.stage.rawValue, "todos": m.todos.filter { !$0.added }.count]
+            }])
+        case ("GET", "/api/meeting"):
+            guard let id = r.query["id"], !id.contains("/"), let m = MeetingsModel.read(id) else { return json(404, ["error": "That meeting is gone"]) }
+            return json(200, meeting(m))
+        case ("POST", "/api/meeting"):
+            // The promises picked on the phone go onto Today, as "Add to Today" does on the Mac.
+            guard let id = body["id"] as? String, !id.contains("/"), let picked = body["todos"] as? [String] else { return json(400, ["error": "bad request"]) }
+            return DispatchQueue.main.sync {
+                guard var m = MeetingsModel.read(id) else { return json(404, ["error": "That meeting is gone"]) }
+                let new = m.todos.filter { picked.contains($0.id) && !$0.added }
+                guard !new.isEmpty else { return json(200, meeting(m)) }
+                _ = Judge.carryOut(Judge.Verdict(kind: .add, items: new.map(\.text), why: "phone"))
+                for i in m.todos.indices where picked.contains(m.todos[i].id) { m.todos[i].tick = true; m.todos[i].added = true }
+                MeetingsModel.write(m)
+                MeetingsModel.shared.reload()
+                var out = meeting(m); out["said"] = "Added \(new.count) to Today"
+                return json(200, out)
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// The clean transcript as written, else its lines (or the live ones) as "Me:" and "Them:".
+    private static func transcript(_ id: String) -> String {
+        let written = MeetingsModel.text(id, "transcript.md")
+        if !written.isEmpty { return written }
+        let clean = MeetingsModel.lines(id, "transcript.json")
+        return (clean.isEmpty ? MeetingsModel.lines(id, "live.json") : clean)
+            .map { "**\($0.who == .me ? "Me" : "Them"):** \($0.text)" }.joined(separator: "\n\n")
+    }
+
+    /// One meeting for the phone: its notes, the promises in it, what was typed, the transcript.
+    private static func meeting(_ m: Meeting) -> [String: Any] {
+        let iso = ISO8601DateFormatter()
+        return ["id": m.id, "title": m.title, "started": iso.string(from: m.started), "minutes": m.minutes,
+                "stage": m.stage.rawValue, "problem": m.problem ?? NSNull(),
+                "notes": MeetingsModel.text(m.id, "notes.md"), "typed": MeetingsModel.text(m.id, "typed.md"),
+                "transcript": String(transcript(m.id).prefix(200_000)),
+                "todos": m.todos.map { ["id": $0.id, "text": $0.text, "added": $0.added] as [String: Any] }]
     }
 
     /// The home-screen icon: the menu bar's pointing hand, white on the page's own blue. A full
@@ -231,6 +329,7 @@ enum Phone {
         }
         if r.method == "GET", r.path == "/api/chat" { return json(200, chatState()) }
         if r.method == "GET", r.path == "/api/gita" { return gitaToday() }
+        if r.method == "GET", r.path == "/api/week" { return json(200, week()) }
         guard r.method == "POST", let body = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else {
             return json(400, ["error": "bad request"])
         }
@@ -267,6 +366,21 @@ enum Phone {
             default: return json(400, ["error": "bad request"])
             }
             return gitaToday()
+        case "/api/coach":
+            // Today's coach buttons: Break down adds the steps under today; Drop crosses it off.
+            let task = body["task"] as? String ?? ""
+            guard !task.isEmpty else { return json(400, ["error": "bad request"]) }
+            switch body["do"] as? String ?? "" {
+            case "breakdown": HubActions.breakDown(task)
+            case "drop": HubActions.drop(task)
+            default: return json(400, ["error": "bad request"])
+            }
+            return listReply(nil)
+        case "/api/week":
+            // A thing not sorted yet, put under a mission, Maintenance or Misc from now on.
+            guard let app = body["app"] as? String, let label = body["label"] as? String else { return json(400, ["error": "bad request"]) }
+            HubActions.assign(HubData.Thing(app: app, title: body["title"] as? String ?? "", seconds: 0), to: label)
+            return json(200, week())
         case "/api/print":
             guard let page = ListPrint.pdf() else { return json(500, ["error": "Couldn’t read the list"]) }
             let result = ListPrint.send(page)
@@ -334,7 +448,9 @@ enum Phone {
     /// item's label by line number and the missions with their colours.
     private static func payload(_ text: String) -> [String: Any] {
         var out: [String: Any] = ["lines": text.components(separatedBy: "\n"), "today": ListPlan.heading(for: Date()),
-                                  "presets": Countdown.presets, "gita": Gita.on, "chat": Ask.available, "journal": Journal.on]
+                                  "presets": Countdown.presets, "gita": Gita.on, "chat": Ask.available, "journal": Journal.on,
+                                  "tabs": tabs(), "meetings": MeetingsModel.shared.recording || MeetingsModel.any,
+                                  "recording": MeetingsModel.shared.recording]
         let missions = Missions.all()
         let names = Missions.labelNames(missions)
         // A task with the mission it sits under and that mission's colour, for the Now card.
@@ -362,6 +478,21 @@ enum Phone {
             ?? open.first(where: { $0.section == today }) ?? open.first {
             out["next"] = card(next.text)
         }
+        // The to-do coach, as on the Mac's Today: how long Next has sat and its smallest first
+        // move, and the other to-do that has sat longest.
+        let ages = Coach.ages(of: open)
+        let age = { (t: String) in ages[Missions.key(t)] ?? 0 }
+        let advise = { (o: inout [String: Any], task: String) in
+            let a = Coach.advice(for: task)
+            o["days"] = age(task); o["first"] = a?.first ?? NSNull(); o["steps"] = a?.steps.count ?? 0; o["why"] = a?.note ?? NSNull()
+        }
+        var want: [String] = []
+        if var n = out["next"] as? [String: Any], let task = n["task"] as? String { advise(&n, task); out["next"] = n; want.append(task) }
+        let nextKey = want.first.map(Missions.key)
+        if let oldest = open.filter({ Missions.key($0.text) != nextKey && age($0.text) >= Coach.staleDays }).max(by: { age($0.text) < age($1.text) }) {
+            var s = card(oldest.text); advise(&s, oldest.text); out["stale"] = s; want.append(oldest.text)
+        }
+        if !want.isEmpty { Coach.catchUp(want) }
         guard !missions.isEmpty else { return out }
         var labels: [String: String] = [:]
         for item in Missions.items(in: text) {
@@ -384,6 +515,41 @@ enum Phone {
         return ["on": Ask.available, "history": ChatHistory.on, "busy": s?.busy ?? false,
                 "turns": (s?.turns ?? []).map { t -> [String: Any] in
                     ["q": t.question, "a": Ask.directives(t.answer).0, "done": t.done, "failed": t.failed ?? NSNull(), "status": t.status] }]
+    }
+
+    /// The tabs in the Mac's order (dragged there), as the phone's names. Week sits under Today
+    /// and Meetings under Journal, in a second row, as on the Mac.
+    private static func tabs() -> [String] {
+        StickyNoteController.jumpOrder.compactMap { t -> String? in
+            switch t.tab {
+            case .list: return "today"
+            case .chat: return Ask.available ? "chat" : nil
+            case .journal: return "journal"
+            case .meetings: return "meetings"
+            case .projects: return "projects"
+            case .captures: return "captures"
+            case .gita: return "gita"
+            default: return nil
+            }
+        }
+    }
+
+    /// The Week view's numbers: time by mission since Monday, the reps, the lessons, and what
+    /// isn't sorted yet. Read as the Mac last added them up; a fresh count is asked for here.
+    private static func week() -> [String: Any] {
+        let m = HubModel.shared
+        let fresh = m.loads > 0
+        m.refresh()
+        let d = m.data
+        let hex = { (i: Int) in LookSettings.hex(Missions.color(at: i)) }
+        var rows: [[String: Any]] = d.missions.map { ["name": $0.name, "seconds": $0.week, "color": hex($0.index)] }
+        rows.append(["name": Missions.maintenance, "seconds": d.maintenanceWeek, "quiet": true])
+        rows.append(["name": Missions.misc, "seconds": d.otherWeek, "quiet": true, "faint": true])
+        return ["fresh": fresh, "missionsOn": d.missionsOn, "timeOn": d.timeOn, "total": d.totalWeek, "rows": rows,
+                "ships": d.ships, "asks": d.asks, "claims": d.claims,
+                "lessons": d.lessons.map { ["day": $0.day, "text": $0.text] },
+                "unassigned": d.unassigned.map { ["app": $0.app, "title": $0.title, "name": $0.name, "seconds": $0.seconds] as [String: Any] },
+                "labels": d.labels]
     }
 
     /// Today's verse, as the Mac's Geeta tab shows it, with its commentary and their note.
@@ -581,11 +747,95 @@ enum PhonePage {
     .md a { color: var(--accent); }
     .md .wl, .md .tag { color: var(--accent); background: var(--spark-wash); border-radius: 4px; padding: 0 8px; }
     .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+    /* Tabs in the Mac's order, sliding sideways when they don't fit; a second row under Today
+       (Today, Week) and Journal (Journal, Meetings), as on the Mac. */
+    #tabs[hidden], #subtabs[hidden] { display: none; }
+    #tabs { overflow-x: auto; scrollbar-width: none; margin-left: -20px; margin-right: -20px; padding: 0 20px; }
+    #tabs::-webkit-scrollbar { display: none; }
+    #tabs button { flex: 1 0 auto; padding: 8px 12px; font-size: 16px; }
+    #subtabs { display: flex; gap: 20px; margin: -8px 0 16px; }
+    #subtabs button { background: none; border: 0; padding: 4px 0; min-height: 36px; font: inherit; font-size: 15px; font-weight: 500;
+      color: var(--soft); border-bottom: 2px solid transparent; border-radius: 0; }
+    #subtabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+    .back { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 600; min-height: 44px; padding: 0; }
+    /* Today's coach: Next's first move, and the to-do that has sat longest. */
+    #now .first { font-size: 15px; color: var(--soft); margin-top: 8px; }
+    #now .first b { color: var(--ink); font-weight: 600; }
+    #now .stale { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+    #now .stale .task { font-family: var(--sans); font-size: 17px; font-weight: 500; }
+    #now .why { font-size: 14px; color: var(--soft); margin-top: 4px; }
+    /* Projects: a card per project; red stopped, yellow working, green for your review. */
+    .plabel { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
+    .pnow { font-family: var(--title); font-size: 24px; font-weight: 300; line-height: 1.2; margin: 4px 0 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--soft); }
+    .legend .zero { opacity: .55; }
+    .sdot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+    .pcard { background: var(--fill); border-radius: 12px; padding: 12px 4px; margin: 16px 0; }
+    .ph { padding: 0 12px 4px; }
+    .ph b { font-weight: 600; margin-right: 8px; }
+    .ph span { font-size: 14px; color: var(--soft); }
+    .prow { display: flex; gap: 6px; align-items: flex-start; padding: 8px 12px; border-radius: 8px; }
+    .prow .sdot { margin-top: 8px; }
+    .prow .pt { flex: 1; min-width: 0; }
+    .prow .pt b { font-weight: 400; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .prow .pt small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; color: var(--soft); }
+    .prow .pt small.red { color: #ff6b6b; }
+    .prow .pa { flex: none; text-align: right; font-size: 12px; color: var(--soft); line-height: 1.6; margin-left: 6px; }
+    .prow.open { background: var(--lift); }
+    .prow.open .pt b { white-space: normal; }
+    .prow.open .pt small { display: block; }
+    .prow.done { opacity: .7; }
+    .prow.done .sdot { border: 1px solid var(--faint); }
+    .pacts { display: flex; gap: 8px; padding: 8px 12px 8px 27px; }
+    .pfold { display: flex; align-items: center; background: none; border: 0; font: inherit; font-size: 14px; color: var(--soft); padding: 8px 12px; min-height: 40px; }
+    .pfold.done { padding-left: 27px; }
+    /* Captures: what you said and circled, by day. */
+    .search { width: 100%; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 10px 12px; min-height: 44px; outline: none; -webkit-appearance: none; }
+    .search::placeholder { color: var(--soft); }
+    .chips { display: flex; gap: 4px; margin: 8px 0 0; }
+    .chips button { background: none; border: 0; border-radius: 999px; padding: 6px 12px; min-height: 36px; font: inherit; font-size: 14px; font-weight: 500; color: var(--soft); }
+    .chips button.on { background: var(--lift); color: var(--ink); }
+    .crow { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .crow .ct { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; }
+    .cm { font-size: 13px; color: var(--soft); margin-top: 2px; }
+    .cshot { display: block; width: 100%; border-radius: 8px; margin: 12px 0; background: var(--fill); min-height: 120px; }
+    .cfull { white-space: pre-wrap; word-wrap: break-word; margin-top: 12px; }
+    /* Week: time by mission on one scale, the reps, the lessons, what isn't sorted yet. */
+    .wrow { display: grid; grid-template-columns: minmax(0, 38%) 1fr auto; gap: 10px; align-items: center; padding: 4px 0; }
+    .wn { display: flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0; }
+    .wn span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wrow.quiet .wn { color: var(--soft); }
+    .ring { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid; }
+    .wbar { height: 8px; border-radius: 4px; }
+    .wc { font-variant-numeric: tabular-nums; color: var(--soft); }
+    .reps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .reps div { background: var(--fill); border-radius: 8px; padding: 12px; }
+    .reps b { display: block; font-family: var(--title); font-size: 28px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .reps span { font-size: 14px; color: var(--soft); }
+    .lesson { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .lesson span { flex: none; color: var(--soft); }
+    .thing { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .thing .tn { flex: 1; min-width: 0; word-wrap: break-word; }
+    .thing select { font: inherit; font-size: 14px; color: var(--ink); background: var(--lift); border: 0; border-radius: 6px; padding: 6px 8px; min-height: 36px; max-width: 38%; }
+    /* Meetings: the list, then one meeting's promises, notes, what you typed and the transcript. */
+    .mrow { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .mrow b { font-weight: 500; display: block; }
+    .mrow span { font-size: 14px; color: var(--soft); }
+    #vMeetings h1 { margin-top: 4px; }
+    li.picked .box { background: var(--primary); border-color: transparent; }
+    li.picked .box::after { content: "✓"; color: var(--on-primary); font-size: 14px; font-weight: 600; display: block; line-height: 20px; text-align: center; }
+    details.more { margin: 16px 0; border-top: 1px solid var(--line); }
+    details.more summary { color: var(--accent); font-weight: 500; min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+    .rec { color: #ff6b6b; font-weight: 600; font-size: 14px; }
+    /* Chat answers as the Mac's Chat shows them: headings, lists and code laid out, not raw. */
+    .a.md { white-space: normal; }
+    .a.md > :first-child { margin-top: 0; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
     </style></head>
     <body>
     <main>
-      <nav id="tabs" hidden><button data-tab="today">Today</button><button data-tab="journal">Journal</button><button data-tab="gita">Geeta</button><button data-tab="chat">Chat</button></nav>
+      <nav id="tabs" hidden></nav>
+      <nav id="subtabs" hidden></nav>
       <section id="vToday">
       <header><h1>Today</h1><span class="buttons"><button class="toggle" id="group" hidden></button> <button class="toggle" id="showDone">Show done</button> <button class="toggle" id="print">Print</button></span></header>
       <div id="now" hidden></div>
@@ -610,6 +860,10 @@ enum PhonePage {
       </section>
       <section id="vGita" hidden></section>
       <section id="vChat" hidden></section>
+      <section id="vProjects" hidden></section>
+      <section id="vCaptures" hidden></section>
+      <section id="vWeek" hidden></section>
+      <section id="vMeetings" hidden></section>
     </main>
     <form class="add" id="add"><input id="addText" placeholder="Add to today" enterkeyhint="done" autocomplete="off"></form>
     <div id="note"></div>
@@ -621,35 +875,348 @@ enum PhonePage {
     let now = null, next = null, asking = null, presets = [], endsAt = 0, beganAt = 0, rang = false, audio = null;
     let lines = [], today = "", showDone = localStorage.getItem("showDone") === "1", editing = null;
 
-    let tab = localStorage.getItem("tab") || "today", gitaOn = false, chatOn = false, journalOn = false, loaded = false;
-    let g = null, waiting = {}, chat = null, chats = null, chatTimer = 0, asked = null;
+    let tab = localStorage.getItem("tab") || "today", loaded = false;
+    let g = null, waiting = {}, chat = null, chats = null, chatTimer = 0, asked = null, stale = null;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+    // ─── Tabs ───
+    // The Mac says which tabs show and in what order (dragged there). Week sits under Today and
+    // Meetings under Journal, in a second row, as on the Mac.
+    const NAMES = { today: "Today", chat: "Chat", journal: "Journal", gita: "Geeta", projects: "Projects", captures: "Captures", week: "Week", meetings: "Meetings" };
+    const VIEWS = { today: "vToday", chat: "vChat", journal: "vJournal", gita: "vGita", projects: "vProjects", captures: "vCaptures", week: "vWeek", meetings: "vMeetings" };
+    let tabs = JSON.parse(localStorage.getItem("tabs") || "null") || ["today", "chat", "journal", "gita"];
+    let meetingsOn = localStorage.getItem("meetingsOn") === "1", recording = false;
+    const subsOf = p => p === "today" ? ["today", "week"] : p === "journal" && meetingsOn && !tabs.includes("meetings") ? ["journal", "meetings"] : [];
+    const parentOf = t => t === "week" ? "today" : t === "meetings" && !tabs.includes("meetings") ? "journal" : t;
+    const shows = t => tabs.includes(parentOf(t)) && (parentOf(t) === t || subsOf(parentOf(t)).includes(t));
 
     function drawTabs() {
       // Until the Mac has said which tabs are on, keep the one they were on (so a reload lands back there).
-      if (loaded && (tab === "gita" && !gitaOn || tab === "chat" && !chatOn || tab === "journal" && !journalOn)) tab = "today";
-      const nav = document.getElementById("tabs");
-      nav.hidden = !gitaOn && !chatOn && !journalOn;
-      document.getElementById("vJournal").hidden = tab !== "journal";
-      document.getElementById("add").hidden = tab === "journal";
+      if (loaded && !shows(tab)) tab = "today";
+      const nav = document.getElementById("tabs"), sub = document.getElementById("subtabs"), p = parentOf(tab);
+      nav.innerHTML = "";
+      for (const t of tabs) {
+        const b = el("button", t === p ? "on" : "", NAMES[t]); b.type = "button";
+        b.onclick = () => setTab(t);
+        nav.appendChild(b);
+      }
+      nav.hidden = tabs.length < 2;
+      const subs = subsOf(p);
+      sub.innerHTML = ""; sub.hidden = !subs.length;
+      for (const t of subs) {
+        const b = el("button", t === tab ? "on" : "", NAMES[t]); b.type = "button";
+        b.onclick = () => setTab(t);
+        sub.appendChild(b);
+      }
+      const on = nav.querySelector(".on");
+      if (on && (on.offsetLeft < nav.scrollLeft || on.offsetLeft + on.offsetWidth > nav.scrollLeft + nav.clientWidth)) nav.scrollLeft = on.offsetLeft - 20;
+      for (const t in VIEWS) document.getElementById(VIEWS[t]).hidden = tab !== t;
+      document.getElementById("add").hidden = !["today", "chat", "gita"].includes(tab);
       document.documentElement.dataset.tab = tab;
       if (tab !== "journal") document.getElementById("jSheet").hidden = true;
       if (tab === "journal") requestAnimationFrame(jGrow);
-      for (const b of nav.children) {
-        b.hidden = b.dataset.tab === "gita" && !gitaOn || b.dataset.tab === "chat" && !chatOn || b.dataset.tab === "journal" && !journalOn;
-        b.className = b.dataset.tab === tab ? "on" : "";
-        b.onclick = () => setTab(b.dataset.tab);
-      }
-      document.getElementById("vToday").hidden = tab !== "today";
-      document.getElementById("vGita").hidden = tab !== "gita";
-      paintGita();
-      document.getElementById("vChat").hidden = tab !== "chat";
       document.getElementById("addText").placeholder = tab === "today" ? "Add to today" : tab === "gita" ? "Ask about this verse" : "Ask Point";
     }
     function setTab(t) {
-      tab = t; localStorage.setItem("tab", t); drawTabs();
-      if (t === "gita") loadGita(); else if (t === "chat") loadChat(true); else if (t === "journal") loadJournal(); else load();
+      tab = t; localStorage.setItem("tab", t); drawTabs(); loadTab(true);
       window.scrollTo(0, 0);
+    }
+    function loadTab(first) {
+      if (tab === "gita") loadGita(); else if (tab === "chat") loadChat(first); else if (tab === "journal") loadJournal();
+      else if (tab === "projects") loadProjects(); else if (tab === "captures") loadCaptures(); else if (tab === "week") loadWeek();
+      else if (tab === "meetings") loadMeetings(); else load();
+    }
+    const dayLabel = d => {
+      const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+      if (d.toDateString() === t.toDateString()) return "Today";
+      if (d.toDateString() === y.toDateString()) return "Yesterday";
+      return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    };
+    // A page over plain http (the tailnet) has no clipboard API: copy through a hidden box.
+    function copyText(t) {
+      const box = el("textarea"); box.value = t; box.style.cssText = "position:fixed;top:-100px;opacity:0";
+      document.body.appendChild(box); box.select(); box.setSelectionRange(0, t.length);
+      let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      box.remove(); say(ok ? "Copied" : "Couldn’t copy");
+    }
+
+    // ─── Projects ───
+    // attic's board, as the Mac's Projects tab: red stopped, yellow working, green for your
+    // review (folded), done folded. A tap on a chat shows it whole, with Open on Mac.
+    let proj = null, projTimer = 0;
+    const pOpen = new Set(), pReview = new Set(), pDone = new Set();
+    const COL = { stopped: "#ff6b6b", working: "#ffd44d", review: "#5ed48c" };
+    const ago = s => s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : s < 604800 ? Math.floor(s / 86400) + "d" : Math.floor(s / 604800) + "w";
+    async function loadProjects() {
+      clearTimeout(projTimer);
+      const d = await call("/api/projects").catch(() => null);
+      if (d && (d.projects || d.problem)) { proj = d; if (tab === "projects") drawProjects(); }
+      projTimer = setTimeout(() => { if (tab === "projects" && !document.hidden) loadProjects(); }, 15000);
+    }
+    const sdot = status => { const d = el("span", "sdot"); d.style.background = COL[status] || "transparent"; return d; };
+    function pSummary(c) {
+      const parts = [];
+      if (c.stopped) parts.push(c.stopped + " stopped");
+      if (c.working) parts.push(c.working + " in progress");
+      if (c.review) parts.push(c.review + " for review");
+      return parts.join(" · ") || "all done";
+    }
+    function prow(i) {
+      const open = pOpen.has(i.id);
+      const r = el("div", "prow" + (i.status === "done" ? " done" : "") + (open ? " open" : ""));
+      const t = el("div", "pt"); t.appendChild(el("b", "", i.title));
+      if (i.detail) t.appendChild(el("small", i.status === "stopped" ? "red" : "", i.detail));
+      const a = el("div", "pa"); a.append(el("div", "", ago(i.age_seconds)), el("div", "", i.place));
+      r.append(sdot(i.status), t, a);
+      r.onclick = () => { open ? pOpen.delete(i.id) : pOpen.add(i.id); drawProjects(); };
+      if (!open) return [r];
+      const acts = el("div", "pacts");
+      const o = el("button", "pill small", "Open on Mac");
+      o.onclick = async () => { const d = await call("/api/projects", { do: "open", id: i.id }); if (d && d.said) say(d.said); };
+      const s = el("button", "pill small", "Looked at");
+      s.onclick = async () => { const d = await call("/api/projects", { do: "seen", id: i.id }); if (d && d.said) { say(d.said); pOpen.delete(i.id); loadProjects(); } };
+      acts.append(o, s);
+      return [r, acts];
+    }
+    function drawProjects() {
+      const root = document.getElementById("vProjects");
+      root.innerHTML = "";
+      if (!proj) { root.appendChild(el("p", "empty", "Looking…")); return; }
+      if (proj.problem) { root.appendChild(el("p", "empty", proj.problem)); return; }
+      if (proj.now_on) root.append(el("div", "plabel", "You're on"), el("div", "pnow", proj.now_on));
+      const lg = el("div", "legend");
+      for (const [k, w] of [["stopped", "stopped"], ["working", "in progress"], ["review", "for your review"]]) {
+        const n = proj.counts[k] || 0, s = el("span", n ? "" : "zero");
+        s.append(sdot(k), document.createTextNode(n + " " + w)); lg.appendChild(s);
+      }
+      root.appendChild(lg);
+      if (!proj.projects.length) root.appendChild(el("p", "empty", "Nothing in the last two days."));
+      for (const p of proj.projects) {
+        const card = el("div", "pcard"), h = el("div", "ph");
+        h.append(el("b", "", p.name), el("span", "", pSummary(p.counts)));
+        card.appendChild(h);
+        const of = s => p.items.filter(i => i.status === s);
+        for (const i of p.items.filter(i => i.status === "stopped" || i.status === "working")) card.append(...prow(i));
+        const fold = (items, set, word, cls) => {
+          if (!items.length) return;
+          const open = set.has(p.name), f = el("button", "pfold" + (cls ? " " + cls : "")); f.type = "button";
+          if (!cls) f.appendChild(sdot("review"));
+          f.appendChild(document.createTextNode(open ? "Hide " + items.length + " " + word : items.length + " " + word));
+          f.onclick = () => { open ? set.delete(p.name) : set.add(p.name); drawProjects(); };
+          card.appendChild(f);
+          if (open) for (const i of items) card.append(...prow(i));
+        };
+        fold(of("review"), pReview, "for review", "");
+        fold(of("done"), pDone, "done", "done");
+        root.appendChild(card);
+      }
+    }
+
+    // ─── Captures ───
+    // What you said and circled, newest first, by day; search reaches back through all of them.
+    let caps = null, capQ = "", capKind = "", capOpen = null, capT = 0;
+    const KIND = { dictation: "Said", note: "Note", command: "Command", circle: "Circled", circle_failed: "Circle failed" };
+    async function loadCaptures() {
+      const d = await call("/api/captures?q=" + encodeURIComponent(capQ) + "&kind=" + capKind).catch(() => null);
+      if (d && d.captures) { caps = d; if (tab === "captures") drawCaptures(); }
+    }
+    const capMeta = c => { const d = new Date(c.when);
+      return [d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), KIND[c.kind] || "Said", c.app].filter(Boolean).join(" · "); };
+    function drawCaptures() {
+      const root = document.getElementById("vCaptures");
+      if (capOpen) {
+        const c = capOpen;
+        root.innerHTML = "";
+        const back = el("button", "back", "‹ Captures"); back.type = "button";
+        back.onclick = () => { capOpen = null; root.innerHTML = ""; drawCaptures(); };
+        root.append(back, el("div", "cm", dayLabel(new Date(c.when)) + " · " + capMeta(c)));
+        if (c.shot) {
+          const img = el("img", "cshot"); img.alt = "What you circled";
+          img.src = "/api/capture/shot?id=" + c.id + "&k=" + encodeURIComponent(key);
+          root.appendChild(img);
+        }
+        root.appendChild(el("div", "cfull", c.text || "Nothing said."));
+        if (c.text) {
+          const copy = el("button", "pill small", "Copy"); copy.onclick = () => copyText(c.text);
+          const r = el("div", "bar"); r.style.marginTop = "12px"; r.appendChild(copy); root.appendChild(r);
+        }
+        return;
+      }
+      // The search box stays put while only the results change, so the keyboard stays up.
+      let box = root.querySelector(".search");
+      if (!box) {
+        root.innerHTML = "";
+        box = el("input", "search"); box.type = "search"; box.placeholder = "Search what you said, or an app";
+        box.value = capQ; box.enterKeyHint = "search"; box.autocomplete = "off";
+        box.oninput = () => { capQ = box.value; clearTimeout(capT); capT = setTimeout(loadCaptures, 250); };
+        const chips = el("div", "chips");
+        for (const [k, w] of [["", "All"], ["shots", "Screenshots"], ["said", "Dictation"]]) {
+          const b = el("button", k === capKind ? "on" : "", w); b.type = "button"; b.dataset.k = k;
+          b.onclick = () => { capKind = k; for (const c of chips.children) c.className = c.dataset.k === k ? "on" : ""; loadCaptures(); };
+          chips.appendChild(b);
+        }
+        root.append(box, chips, el("div", "clist"));
+      }
+      const list = root.querySelector(".clist");
+      list.innerHTML = "";
+      if (!caps) return;
+      if (!caps.captures.length) { list.appendChild(el("p", "empty", capQ ? "Nothing matches." : "No captures yet.")); return; }
+      let day = "";
+      for (const c of caps.captures) {
+        const d = new Date(c.when);
+        if (d.toDateString() !== day) { day = d.toDateString(); list.appendChild(el("h2", "", dayLabel(d))); }
+        const r = el("div", "crow");
+        r.append(el("div", "ct", c.text || (c.shot ? "A circle, nothing said" : "Nothing heard")), el("div", "cm", capMeta(c)));
+        r.onclick = () => { capOpen = c; drawCaptures(); window.scrollTo(0, 0); };
+        list.appendChild(r);
+      }
+      if (caps.total > caps.captures.length)
+        list.appendChild(el("p", "empty", "The newest " + caps.captures.length + " of " + caps.total + ". Search to find older ones."));
+    }
+
+    // ─── Week ───
+    // Where the week's time went by mission, the reps, the lessons, and what isn't sorted yet.
+    let wk = null;
+    async function loadWeek(again) {
+      const d = await call("/api/week").catch(() => null);
+      if (d && d.rows) { wk = d; if (tab === "week") drawWeek(); }
+      // The Mac adds the week up again on each ask: read once more when that is in.
+      if (!again) setTimeout(() => { if (tab === "week") loadWeek(true); }, 2000);
+    }
+    const hm = s => Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0");
+    function drawWeek() {
+      const root = document.getElementById("vWeek");
+      root.innerHTML = "";
+      if (!wk) return;
+      if (!wk.missionsOn) {
+        root.append(el("p", "empty", "Week shows where your time went, by mission."),
+          el("p", "sub", "Write your missions one per line in missions.md, in Point’s folder on your Mac."));
+        return;
+      }
+      const h = el("h2", "", "Time this week"); h.style.marginTop = "0";
+      if (wk.timeOn) h.append(" · " + hm(wk.total));
+      root.appendChild(h);
+      if (!wk.timeOn) root.appendChild(el("p", "sub", "Time per mission is off until the activity log and its window titles are turned on in Settings on your Mac."));
+      else {
+        const most = Math.max(1, ...wk.rows.map(r => r.seconds));
+        for (const r of wk.rows) {
+          const row = el("div", "wrow" + (r.quiet ? " quiet" : "")), n = el("div", "wn"), ring = el("span", "ring");
+          if (r.quiet) ring.style.visibility = "hidden"; else ring.style.borderColor = r.color;
+          n.append(ring, el("span", "", r.name));
+          const track = el("div"), bar = el("div", "wbar");
+          bar.style.background = r.color || (r.faint ? "var(--faint)" : "var(--soft)");
+          bar.style.width = r.seconds < 60 ? "2px" : Math.max(3, 100 * r.seconds / most) + "%";
+          track.appendChild(bar);
+          row.append(n, track, el("span", "wc", hm(r.seconds)));
+          root.appendChild(row);
+        }
+      }
+      root.appendChild(el("h2", "", "Reps"));
+      const reps = el("div", "reps");
+      for (const [n, w] of [[wk.ships, "Ships"], [wk.asks, "Feedback asks"], [wk.claims, "Bold claims"]]) {
+        const c = el("div"); c.append(el("b", "", String(n)), el("span", "", w)); reps.appendChild(c);
+      }
+      root.appendChild(reps);
+      root.appendChild(el("h2", "", "Lessons"));
+      if (!wk.lessons.length) root.appendChild(el("p", "sub", "Nothing yet. After a ship, a bold claim or a feedback ask, Point asks what you learned."));
+      for (const l of wk.lessons) {
+        const r = el("div", "lesson"); r.append(el("span", "", dayLabel(new Date(l.day + "T12:00:00"))), el("div", "", l.text)); root.appendChild(r);
+      }
+      if (wk.timeOn && wk.unassigned.length) {
+        root.appendChild(el("h2", "", "Not sorted yet, where does it go?"));
+        for (const t of wk.unassigned) {
+          const r = el("div", "thing"), pick = el("select");
+          pick.appendChild(el("option", "", "Sort…")).value = "";
+          for (const l of wk.labels) pick.appendChild(el("option", "", l)).value = l;
+          pick.onchange = async () => {
+            if (!pick.value) return;
+            const d = await call("/api/week", { app: t.app, title: t.title, label: pick.value });
+            if (d && d.rows) { wk = d; drawWeek(); say("From now on it counts under " + pick.value); }
+          };
+          r.append(el("div", "tn", t.name), el("span", "wc", hm(t.seconds)), pick);
+          root.appendChild(r);
+        }
+      }
+    }
+
+    // ─── Meetings ───
+    // The meetings Point took notes in: the promises made (picked ones go onto Today), the
+    // notes, what you typed, and the transcript.
+    let mts = null, mt = null, mPick = new Set(), mT = 0;
+    const mOpenParts = new Set();
+    const STAGE = { recording: "Recording on your Mac", cleaning: "Cleaning up the transcript…", writing: "Writing the notes…", failed: "Something went wrong" };
+    async function loadMeetings() {
+      if (mt) return openMeeting(mt.id, true);
+      const d = await call("/api/meetings").catch(() => null);
+      if (d && d.meetings) { mts = d.meetings; if (tab === "meetings") drawMeetings(); }
+    }
+    async function openMeeting(id, keep) {
+      clearTimeout(mT);
+      const d = await call("/api/meeting?id=" + encodeURIComponent(id)).catch(() => null);
+      if (!d || !d.id) { mt = null; return loadMeetings(); }
+      if (!keep || !mt || mt.id !== d.id) { mPick = new Set(d.todos.filter(t => !t.added).map(t => t.id)); mOpenParts.clear(); }
+      mt = d;
+      if (tab === "meetings") drawMeetings();
+      if (["recording", "cleaning", "writing"].includes(d.stage)) mT = setTimeout(() => { if (tab === "meetings" && mt && mt.id === id) openMeeting(id, true); }, 5000);
+    }
+    const meetMeta = m => { const d = new Date(m.started);
+      return dayLabel(d) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) + (m.minutes ? " · " + m.minutes + " min" : ""); };
+    function drawMeetings() {
+      const root = document.getElementById("vMeetings");
+      root.innerHTML = "";
+      if (!mt) {
+        if (recording) root.appendChild(el("p", "rec", "● Recording a meeting on your Mac"));
+        if (!mts) return;
+        if (!mts.length) { root.appendChild(el("p", "empty", "No meetings yet. Take notes from Point on your Mac.")); return; }
+        for (const m of mts) {
+          const r = el("div", "mrow"), bits = [meetMeta(m)];
+          if (m.stage !== "done" && STAGE[m.stage]) bits.push(STAGE[m.stage]);
+          if (m.todos) bits.push(m.todos + (m.todos === 1 ? " promise" : " promises"));
+          r.append(el("b", "", m.title), el("span", "", bits.join(" · ")));
+          r.onclick = () => { openMeeting(m.id); window.scrollTo(0, 0); };
+          root.appendChild(r);
+        }
+        return;
+      }
+      const back = el("button", "back", "‹ Meetings"); back.type = "button";
+      back.onclick = () => { clearTimeout(mT); mt = null; loadMeetings(); window.scrollTo(0, 0); };
+      root.append(back, el("h1", "", mt.title), el("div", "sub", meetMeta(mt)));
+      if (mt.stage !== "done" && STAGE[mt.stage]) root.appendChild(el("p", mt.stage === "failed" ? "rec" : "working", mt.problem || STAGE[mt.stage]));
+      if (mt.todos.length) {
+        root.appendChild(el("h2", "", "Promises made"));
+        const ul = el("ul");
+        for (const t of mt.todos) {
+          const li = el("li", t.added ? "done" : mPick.has(t.id) ? "picked" : ""), box = el("button", "box");
+          box.setAttribute("aria-label", t.added ? "On Today" : "Pick");
+          box.onclick = () => { if (t.added) return; mPick.has(t.id) ? mPick.delete(t.id) : mPick.add(t.id); drawMeetings(); };
+          li.append(box, el("div", "text", t.text));
+          if (t.added) li.appendChild(el("span", "cm", "On Today"));
+          ul.appendChild(li);
+        }
+        root.appendChild(ul);
+        const open = mt.todos.filter(t => !t.added), n = open.filter(t => mPick.has(t.id)).length;
+        if (open.length) {
+          const add = el("button", "pill strong", n ? "Add " + n + " to Today" : "Pick some to add");
+          add.disabled = !n; add.style.marginTop = "12px";
+          add.onclick = async () => {
+            const d = await call("/api/meeting", { id: mt.id, todos: [...mPick] });
+            if (d && d.id) { mt = d; mPick = new Set(); if (d.said) say(d.said); drawMeetings(); }
+          };
+          root.appendChild(add);
+        }
+      }
+      if (mt.notes.trim()) {
+        root.appendChild(el("h2", "", "Notes"));
+        const n = el("div", "md"); n.innerHTML = jRender(mt.notes); root.appendChild(n);
+      } else if (mt.stage === "done") root.appendChild(el("p", "empty", "No notes were written."));
+      for (const [title, text] of [["What you typed", mt.typed], ["Transcript", mt.transcript]]) {
+        if (!text.trim()) continue;
+        const det = el("details", "more"); det.open = mOpenParts.has(title);
+        det.ontoggle = () => { det.open ? mOpenParts.add(title) : mOpenParts.delete(title); };
+        const b = el("div", "md"); b.innerHTML = jRender(text);
+        det.append(el("summary", "", title), b);
+        root.appendChild(det);
+      }
     }
 
     // ─── Geeta ───
@@ -754,7 +1321,7 @@ enum PhonePage {
       if (!asked && (!chat || !chat.turns.length)) { root.appendChild(el("p", "empty", "Ask anything below. It is the same chat as on your Mac.")); return; }
       for (const t of chat ? chat.turns : []) {
         if (t.q) root.appendChild(el("div", "q", t.q));
-        if (t.a) { const a = el("div", "a"); a.innerHTML = md(t.a); root.appendChild(a); }
+        if (t.a) { const a = el("div", "a md"); a.innerHTML = jRender(t.a); root.appendChild(a); }
         if (t.failed) root.appendChild(el("div", "working", t.failed));
         else if (!t.done) root.appendChild(el("div", "working", t.status || "Thinking…"));
       }
@@ -1164,8 +1731,10 @@ enum PhonePage {
       if (data.error) say(data.error);
       if (data.lines) {
         lines = data.lines; today = data.today; labels = data.labels || {}; missions = data.missions || [];
-        gitaOn = !!data.gita; chatOn = !!data.chat; journalOn = !!data.journal; loaded = true; drawTabs();
-        now = data.now || null; next = data.next || null; asking = data.asking || null; presets = data.presets || [];
+        if (data.tabs) { tabs = data.tabs; localStorage.setItem("tabs", JSON.stringify(tabs)); }
+        meetingsOn = !!data.meetings; localStorage.setItem("meetingsOn", meetingsOn ? "1" : "0"); recording = !!data.recording;
+        loaded = true; drawTabs();
+        now = data.now || null; next = data.next || null; asking = data.asking || null; stale = data.stale || null; presets = data.presets || [];
         // The Mac sends seconds left or gone; this phone's own clock counts from there.
         endsAt = now && now.left != null ? Date.now() + now.left * 1000 : 0;
         beganAt = now && now.gone != null ? Date.now() - now.gone * 1000 : 0;
@@ -1212,13 +1781,17 @@ enum PhonePage {
       if (endsAt && Date.now() >= endsAt && !rang) { rang = true; ring(); setTimeout(load, 1500); }
     }, 500);
 
+    const coach = (what, task) => call("/api/coach", { do: what, task });
     function drawNow() {
       const root = document.getElementById("now");
       root.innerHTML = "";
-      const add = (cls, text) => { const d = document.createElement("div"); d.className = cls; d.textContent = text; root.appendChild(d); return d; };
-      const row = () => { const d = document.createElement("div"); d.className = "row"; root.appendChild(d); return d; };
+      const add = (cls, text, into) => { const d = document.createElement("div"); d.className = cls; d.textContent = text; (into || root).appendChild(d); return d; };
+      const row = into => { const d = document.createElement("div"); d.className = "row"; (into || root).appendChild(d); return d; };
       const button = (into, text, cls, tap) => { const b = document.createElement("button"); b.className = "pill " + cls; b.textContent = text; b.onclick = tap; into.appendChild(b); };
-      const mission = c => { if (!c.mission) return; const m = add("mission", c.mission); const dot = document.createElement("span"); dot.className = "dot"; if (c.color) dot.style.borderColor = c.color; m.prepend(dot); };
+      const mission = (c, into) => { if (!c.mission) return; const m = add("mission", c.mission, into); const dot = document.createElement("span"); dot.className = "dot"; if (c.color) dot.style.borderColor = c.color; m.prepend(dot); };
+      // The coach's smallest first move, as on the Mac: "First move: …".
+      const first = (text, into) => { const d = add("first", " " + text, into); d.prepend(el("b", "", "First move:")); };
+      const sat = c => c.days >= 3 ? " · " + c.days + " days" : "";
       if (now) {
         add("kind", "Now");
         add("task", now.task || (now.focusing ? "Focus session" : endsAt ? "Timer" : "Stopwatch"));
@@ -1238,15 +1811,29 @@ enum PhonePage {
         button(r, "Not done", "", () => timer("stop"));
       } else {
         if (next) {
-          add("kind", "Next up");
+          add("kind", "Next up" + sat(next));
           add("task", next.task);
           mission(next);
-          button(row(), "▶ Start 25 min", "strong", () => timer("start", { task: next.task, minutes: 25 }));
+          if (next.first) first(next.first);
+          const r = row();
+          button(r, "▶ Start 25 min", "strong", () => timer("start", { task: next.task, minutes: 25 }));
+          if (next.steps >= 2) button(r, "Break down", "", () => coach("breakdown", next.task));
         }
         const r = row();
         const s = document.createElement("span"); s.textContent = "Timer"; r.appendChild(s);
         for (const m of presets) button(r, m >= 60 && m % 60 === 0 ? m / 60 + " h" : String(m), "small", () => timer("start", { minutes: m }));
         button(r, "Stopwatch", "small", () => timer("stopwatch"));
+      }
+      // The to-do that has sat longest: said plainly, with a way to shrink it or let it go.
+      if (stale && !now && !asking) {
+        const box = el("div", "stale"); root.appendChild(box);
+        add("kind", "Sitting " + stale.days + " days", box);
+        add("task", stale.task, box);
+        if (stale.first) first(stale.first, box);
+        if (stale.why) add("why", stale.why, box);
+        const r = row(box);
+        if (stale.steps >= 2) button(r, "Break down", "small", () => coach("breakdown", stale.task));
+        button(r, "Drop", "small", () => { if (confirm("Cross “" + stale.task + "” off without doing it?")) coach("drop", stale.task); });
       }
       root.hidden = false;
     }
@@ -1351,6 +1938,7 @@ enum PhonePage {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
       load(); if (tab === "chat") loadChat();
+      if (tab === "projects") loadProjects(); else if (tab === "week") loadWeek(true); else if (tab === "meetings") loadMeetings();
       // Read on the Mac meanwhile: come back to where they got to there. Not mid-note.
       if (tab === "gita" && document.activeElement.tagName !== "TEXTAREA") loadGita();
       // Only the note shown below is read again; what is being written stays as it is.
@@ -1358,7 +1946,7 @@ enum PhonePage {
     });
     setInterval(() => { if (!document.hidden) load(); }, 15000);
     drawTabs();
-    load().then(() => { if (tab === "gita") loadGita(); else if (tab === "chat") loadChat(true); else if (tab === "journal") loadJournal(); });
+    load().then(() => { if (tab !== "today") loadTab(true); });
     </script>
     </body></html>
     """#
