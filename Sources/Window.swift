@@ -4,6 +4,7 @@
 import SwiftUI
 import AVFoundation
 import UniformTypeIdentifiers
+import ImageIO
 
 // ─── Model ───────────────────────────────────────────────────────────────────
 
@@ -420,11 +421,34 @@ struct CapturesView: View {
     }
 }
 
+/// A small decoded copy of a capture's screenshot, for list rows. Cached; decoded off the main thread.
+enum CaptureThumb {
+    private static let cache = NSCache<NSURL, NSImage>()
+
+    /// `maxPixel` is the longest side. Reads only what it needs from the file, not the full image.
+    static func make(_ url: URL, maxPixel: Int) -> NSImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    static func load(_ url: URL) async -> NSImage? {
+        if let hit = cache.object(forKey: url as NSURL) { return hit }
+        let img = await Task.detached(priority: .utility) { make(url, maxPixel: 240) }.value
+        if let img { cache.setObject(img, forKey: url as NSURL) }
+        return img
+    }
+}
+
 struct CaptureRow: View {
     let capture: Capture
+    @State private var thumb: NSImage?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.m) {
+        HStack(alignment: .center, spacing: HubLook.Space.m) {
             Image(systemName: capture.icon)
                 .foregroundStyle(capture.kind == "circle" ? HierarchicalShapeStyle.primary : .secondary)
                 .frame(width: HubLook.Space.l)
@@ -436,6 +460,20 @@ struct CaptureRow: View {
                         .compactMap { $0 }.joined(separator: " · "))
                     .font(.hub(size: HubLook.Size.secondary))
                     .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let shot = capture.screenshot {
+                Group {
+                    if let thumb {
+                        Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Rectangle().fill(.quaternary)
+                    }
+                }
+                .frame(width: 64, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.small))
+                .overlay(RoundedRectangle(cornerRadius: HubLook.Corner.small).stroke(.quaternary))
+                .task(id: shot) { thumb = await CaptureThumb.load(shot) }
             }
         }
         .font(.hub(size: HubLook.Size.body))

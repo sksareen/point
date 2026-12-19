@@ -163,7 +163,13 @@ enum Phone {
             // No key: the page's two typefaces (OFL), the same files the Mac window uses.
             let name = String(r.path.dropFirst("/fonts/".count))
             guard let url = Bundle.main.resourceURL?.appendingPathComponent("Fonts/" + name),
-                  let data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
+                  var data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
+            // ?w=<px>: a small JPEG for list rows, so the list doesn't pull every full screenshot.
+            if let w = Int(r.query["w"] ?? ""), w > 0, w <= 800,
+               let t = CaptureThumb.make(url, maxPixel: w), let tiff = t.tiffRepresentation,
+               let jpg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.7]) {
+                return (200, "image/jpeg", jpg)
+            }
             return (200, "font/ttf", data)
         default: break
         }
@@ -807,7 +813,9 @@ enum PhonePage {
     .chips { display: flex; gap: 4px; margin: 8px 0 0; }
     .chips button { background: none; border: 0; border-radius: var(--r); padding: 6px 12px; min-height: 36px; font: inherit; font-size: 14px; font-weight: 500; color: var(--soft); }
     .chips button.on { background: var(--lift); color: var(--ink); }
-    .crow { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .crow { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .crow .ctx { flex: 1; min-width: 0; }
+    .cthumb { flex: none; width: 64px; height: 40px; object-fit: cover; border-radius: 7px; background: var(--fill); }
     .crow .ct { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; }
     .cm { font-size: 13px; color: var(--soft); margin-top: 2px; }
     .cshot { display: block; width: 100%; border-radius: var(--r); margin: 12px 0; background: var(--fill); min-height: 120px; }
@@ -1098,7 +1106,9 @@ enum PhonePage {
         const d = new Date(c.when);
         if (d.toDateString() !== day) { day = d.toDateString(); list.appendChild(el("h2", "", dayLabel(d))); }
         const r = el("div", "crow");
-        r.append(el("div", "ct", c.text || (c.shot ? "A circle, nothing said" : "Nothing heard")), el("div", "cm", capMeta(c)));
+        const tx = el("div", "ctx"); tx.append(el("div", "ct", c.text || (c.shot ? "A circle, nothing said" : "Nothing heard")), el("div", "cm", capMeta(c)));
+        r.appendChild(tx);
+        if (c.shot) { const im = el("img", "cthumb"); im.loading = "lazy"; im.alt = ""; im.src = "/api/capture/shot?id=" + c.id + "&w=240&k=" + encodeURIComponent(key); r.appendChild(im); }
         r.onclick = () => { capOpen = c; drawCaptures(); window.scrollTo(0, 0); };
         list.appendChild(r);
       }
