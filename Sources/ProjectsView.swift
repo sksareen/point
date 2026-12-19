@@ -1,4 +1,5 @@
-// The Projects tab: what you and your agents are working on, grouped into projects, a dot on each
+// The Projects tab: what you and your agents are working on, as Finder-style columns
+// (Projects > Threads > Thread detail), a dot on each
 // chat (red stopped, yellow working, green ready for your review), and a click that jumps to it.
 //
 // The work of grouping and judging is attic's (`attic work --json`, see attic's work.rs): it reads
@@ -171,16 +172,31 @@ final class ProjectsModel: ObservableObject {
     }
 }
 
-// ─── The tab ─────────────────────────────────────────────────────────────────
+// ─── The tab: Finder-style columns ───────────────────────────────────────────
+//
+// Projects > Threads > Thread detail, left to right. Each column folds into a 44-wide rail with
+// the arrow in its header; picking a thread tucks the Projects column so the right side gets the
+// room. The hub is about 600 wide, so only two columns are open at once: opening a third tucks
+// the leftmost. Keys: Left and Right move between columns, Up and Down move within one, Space
+// folds the current column.
+
+enum PCol: Int, CaseIterable { case projects, threads, detail }
 
 struct ProjectsView: View {
     @ObservedObject private var model = ProjectsModel.shared
     @ObservedObject private var look = HubLook.shared
     @AppStorage(Ask.textScaleKey) private var scale = 1.0
+    @State private var selProject: String?
+    @State private var selThread: String?
+    @State private var tucked: Set<PCol> = []
+    @State private var cur: PCol = .projects
+    @State private var showDone = false
+    @State private var width: CGFloat = 600
+    @FocusState private var focused: Bool
     private func size(_ s: CGFloat) -> CGFloat { s * CGFloat(scale) }
 
     static let red = Color(red: 1.0, green: 0.42, blue: 0.42)
-    static let yellow = Color(red: 1.0, green: 0.83, blue: 0.30)
+    static let yellow = Color(red: 1.0, green: 0.74, blue: 0.22)    // amber: working
     static let green = Color(red: 0.37, green: 0.83, blue: 0.55)
     static func color(_ status: String) -> Color {
         switch status {
@@ -191,166 +207,598 @@ struct ProjectsView: View {
         }
     }
 
+    private static let railWidth: CGFloat = 44
+    private var capacity: Int { width < 760 ? 2 : 3 }
+
+    // What exists, and what is open.
+    private var project: WorkBoard.Project? { model.board?.projects.first { $0.name == selProject } }
+    private var thread: WorkBoard.Item? { project?.items.first { $0.id == selThread } }
+    private var present: [PCol] { [.projects] + (project != nil ? [.threads] : []) + (thread != nil ? [.detail] : []) }
+    private func open(_ c: PCol) -> Bool { present.contains(c) && !tucked.contains(c) }
+
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: HubLook.Space.l) {
-                if let b = model.board {
-                    header(b)
-                    ForEach(b.projects) { card($0) }
-                    if b.projects.isEmpty {
-                        Text("Nothing in the last two days.").font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft)
+        VStack(spacing: 0) {
+            crumbs
+            Rectangle().fill(look.line).frame(height: 0.5)
+            if let b = model.board {
+                GeometryReader { geo in
+                    HStack(spacing: 0) {
+                        ForEach(present, id: \.rawValue) { c in
+                            column(c, board: b)
+                            if c != present.last { Rectangle().fill(look.line).frame(width: 0.5) }
+                        }
+                        if present.count == 1 { Spacer(minLength: 0) }
                     }
-                } else if let p = model.problem {
-                    Text(p).font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft)
-                } else {
-                    Text("Looking…").font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft)
+                    .onAppear { width = geo.size.width }
+                    .onChange(of: geo.size.width) { _, w in width = w; settle(keep: nil) }
                 }
+            } else {
+                Text(model.problem ?? "Looking…").font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft)
+                    .padding(HubLook.Space.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .padding(.horizontal, HubLook.margin)
-            .padding(.vertical, HubLook.Space.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .fontDesign(look.design)
         .foregroundStyle(look.ink)
-        .onAppear { model.start() }
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.leftArrow) { go(-1); return .handled }
+        .onKeyPress(.rightArrow) { go(1); return .handled }
+        .onKeyPress(.upArrow) { step(-1); return .handled }
+        .onKeyPress(.downArrow) { step(1); return .handled }
+        .onKeyPress(.space) { fold(cur); return .handled }
+        .onAppear { model.start(); focused = true }
         .onDisappear { model.stop() }
+        .onChange(of: model.board?.projects.count) { _, _ in pickFirst() }
+        .task { try? await Task.sleep(nanoseconds: 600_000_000); pickFirst() }
     }
 
-    private func header(_ b: WorkBoard) -> some View {
-        VStack(alignment: .leading, spacing: HubLook.Space.s) {
-            if let on = b.now_on {
-                HubLabel("You're on", scale: scale)
-                Text(on).font(.hubTitle(size: size(HubLook.Size.display - 2)))
-            }
-            HStack(spacing: HubLook.Space.l) {
-                legend(Self.red, b.counts.stopped, "stopped")
-                legend(Self.yellow, b.counts.working, "in progress")
-                legend(Self.green, b.counts.review, "for your review")
-            }
-            .padding(.top, HubLook.Space.xs)
-        }
-    }
+    // ─── Header: the breadcrumb ──────────────────────────────────────────────
 
-    private func legend(_ c: Color, _ n: Int, _ word: String) -> some View {
+    private var crumbs: some View {
         HStack(spacing: HubLook.Space.s) {
-            Circle().fill(c).frame(width: 9, height: 9)
-            Text("\(n) \(word)").font(.hub(size: size(HubLook.Size.secondary)))
+            crumb("Projects", on: selProject == nil || cur == .projects) { selThread = nil; selProject = nil; tucked = []; cur = .projects; focused = true }
+            if let p = project {
+                chevron
+                crumb(p.name, on: thread == nil) { selThread = nil; tucked.remove(.threads); tucked.remove(.projects); cur = .threads; settle(keep: .threads); focused = true }
+            }
+            if let t = thread {
+                chevron
+                crumb(t.title, on: true) { tucked.remove(.detail); cur = .detail; settle(keep: .detail); focused = true }
+            }
+            Spacer(minLength: 0)
+            if let c = model.board?.counts {
+                HStack(spacing: HubLook.Space.s) {
+                    dotCount(Self.yellow, c.working); dotCount(Self.red, c.stopped); dotCount(Self.green, c.review)
+                }
+            }
         }
-        .opacity(n == 0 ? 0.55 : 1)
+        .padding(.horizontal, HubLook.Space.l).padding(.vertical, HubLook.Space.s)
+        .frame(height: 36)
     }
 
-    private func card(_ p: WorkBoard.Project) -> some View {
-        // Red and yellow show; green (for review) and done fold under a line each, opened by a click.
-        let live = p.items.filter { $0.status == "stopped" || $0.status == "working" }
-        let review = p.items.filter { $0.status == "review" }
-        let done = p.items.filter { $0.status == "done" }
-        let showReview = model.openReview.contains(p.name)
-        let showDone = model.openDone.contains(p.name)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
-                Text(p.name).font(.hub(size: size(17), weight: HubLook.Weight.title))
-                Text(summary(p.counts)).font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.softOnFill)
-            }
-            .padding(.horizontal, HubLook.Space.m).padding(.bottom, HubLook.Space.xs)
-            ForEach(live) { row($0, project: p.name) }
-            if !review.isEmpty {
-                Button {
-                    if showReview { model.openReview.remove(p.name) } else { model.openReview.insert(p.name) }
-                } label: {
-                    HStack(spacing: HubLook.Space.m) {
-                        Circle().fill(Self.green).frame(width: 9, height: 9)
-                        Text(showReview ? "Hide \(review.count) for review" : "\(review.count) for review")
-                            .font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.softOnFill)
-                    }
-                    .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.xs)
-                    .contentShape(Rectangle())
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(look.faint)
+    }
+
+    private func crumb(_ text: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(text).font(.hub(size: size(HubLook.Size.secondary), weight: on ? HubLook.Weight.control : .regular)).lineLimit(1)
+                .foregroundStyle(on ? look.ink : look.soft)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dotCount(_ c: Color, _ n: Int) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(c).frame(width: 6, height: 6)
+            Text("\(n)").font(.hub(size: size(HubLook.Size.label), weight: HubLook.Weight.control)).foregroundStyle(look.soft)
+        }
+        .opacity(n == 0 ? 0.45 : 1)
+    }
+
+    // ─── Columns ─────────────────────────────────────────────────────────────
+
+    @ViewBuilder
+    private func column(_ c: PCol, board b: WorkBoard) -> some View {
+        if open(c) {
+            let body = VStack(alignment: .leading, spacing: 0) {
+                columnHeader(c)
+                switch c {
+                case .projects: projectList(b)
+                case .threads: if let p = project { threadList(p) }
+                case .detail: if let t = thread { ThreadDetail(item: t, scale: scale, model: model).id(t.id) }
                 }
-                .buttonStyle(.plain)
-                if showReview { ForEach(review) { row($0, project: p.name) } }
             }
-            if !done.isEmpty {
-                Button {
-                    if showDone { model.openDone.remove(p.name) } else { model.openDone.insert(p.name) }
-                } label: {
-                    Text(showDone ? "Hide \(done.count) done" : "\(done.count) done")
-                        .font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.softOnFill)
-                        .padding(.leading, HubLook.Space.m + 9 + HubLook.Space.m).padding(.vertical, HubLook.Space.xs)
+            .contentShape(Rectangle())
+            .onTapGesture { cur = c; focused = true }
+            switch c {
+            case .projects: body.frame(width: present.count == 1 ? nil : 196).frame(maxWidth: present.count == 1 ? .infinity : 196)
+            case .threads: body.frame(minWidth: 220, maxWidth: open(.detail) ? 260 : .infinity)
+            case .detail: body.frame(maxWidth: .infinity)
+            }
+        } else {
+            rail(c)
+        }
+    }
+
+    private func columnTitle(_ c: PCol) -> String {
+        switch c {
+        case .projects: return "Projects"
+        case .threads: return project?.name ?? "Threads"
+        case .detail: return "Thread"
+        }
+    }
+
+    private func columnHeader(_ c: PCol) -> some View {
+        HStack(spacing: HubLook.Space.s) {
+            Text(columnTitle(c)).font(.hubTitle(size: size(HubLook.Size.title - 2))).lineLimit(1)
+            Spacer(minLength: 0)
+            if cur == c { Circle().fill(look.accent).frame(width: 5, height: 5) }
+            Button { fold(c) } label: {
+                Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold)).foregroundStyle(look.soft)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.hubCapsule)
+            .help("Fold this column (Space)")
+        }
+        .padding(.leading, HubLook.Space.l).padding(.trailing, HubLook.Space.s).padding(.top, HubLook.Space.m).padding(.bottom, HubLook.Space.s)
+    }
+
+    private func rail(_ c: PCol) -> some View {
+        Button { expand(c) } label: {
+            VStack(spacing: HubLook.Space.m) {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(look.soft)
+                    .padding(.top, HubLook.Space.l)
+                Text(railTitle(c)).font(.hubTitle(size: size(HubLook.Size.body))).lineLimit(1).fixedSize()
+                    .rotationEffect(.degrees(-90)).frame(width: 22, height: min(160, CGFloat(railTitle(c).count) * 8 + 14))
+                railMarks(c)
+                Spacer(minLength: 0)
+            }
+            .frame(width: Self.railWidth).frame(maxHeight: .infinity)
+            .background(look.fill.opacity(0.6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open \(columnTitle(c))")
+    }
+
+    private func railTitle(_ c: PCol) -> String { c == .detail ? (thread?.title ?? "Thread") : columnTitle(c) }
+
+    @ViewBuilder
+    private func railMarks(_ c: PCol) -> some View {
+        switch c {
+        case .projects:
+            if let p = project {
+                Text(Self.initials(p.name)).font(.hub(size: size(HubLook.Size.label), weight: HubLook.Weight.title)).foregroundStyle(look.ink)
+                    .frame(width: 24, height: 24).background(Circle().fill(look.lift))
+            }
+        case .threads:
+            if let p = project {
+                VStack(spacing: HubLook.Space.s) {
+                    railCount(Self.yellow, p.counts.working); railCount(Self.red, p.counts.stopped); railCount(Self.green, p.counts.review)
+                }
+            }
+        case .detail:
+            if let t = thread { Circle().fill(Self.color(t.status)).frame(width: 8, height: 8) }
+        }
+    }
+
+    private func railCount(_ c: Color, _ n: Int) -> some View {
+        VStack(spacing: 2) {
+            Circle().fill(c).frame(width: 7, height: 7)
+            Text("\(n)").font(.hub(size: size(HubLook.Size.label))).foregroundStyle(look.soft)
+        }
+        .opacity(n == 0 ? 0.4 : 1)
+    }
+
+    static func initials(_ name: String) -> String {
+        let parts = name.split(whereSeparator: { " -_".contains($0) })
+        if parts.count > 1 { return parts.prefix(2).compactMap { $0.first.map { String($0).uppercased() } }.joined() }
+        return String(name.prefix(2)).uppercased()
+    }
+
+    // ─── Projects ────────────────────────────────────────────────────────────
+
+    private func projectList(_ b: WorkBoard) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                ForEach(b.projects) { p in
+                    let on = p.name == selProject
+                    Button { choose(project: p.name) } label: {
+                        HStack(spacing: HubLook.Space.s) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).font(.hub(size: size(HubLook.Size.body), weight: on ? HubLook.Weight.control : .regular)).lineLimit(1)
+                                Text(Self.summary(p.counts)).font(.hub(size: size(HubLook.Size.label))).foregroundStyle(look.soft).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            HStack(spacing: 3) {
+                                if p.counts.stopped > 0 { Circle().fill(Self.red).frame(width: 7, height: 7) }
+                                if p.counts.working > 0 { Circle().fill(Self.yellow).frame(width: 7, height: 7) }
+                                if p.counts.review > 0 { Circle().fill(Self.green).frame(width: 7, height: 7) }
+                            }
+                        }
+                        .padding(.horizontal, HubLook.Space.l).padding(.vertical, HubLook.Space.m)
+                        .background(on ? look.fill : .clear)
+                        .overlay(alignment: .leading) { if on { Rectangle().fill(look.accent).frame(width: 2, height: 16) } }
+                        .overlay(alignment: .bottom) { Rectangle().fill(look.line).frame(height: 0.5) }
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                if showDone { ForEach(done) { row($0, project: p.name).opacity(0.7) } }
+                if b.projects.isEmpty {
+                    Text("Nothing in the last two days.").font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft)
+                        .padding(HubLook.Space.l).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
-        .padding(.vertical, HubLook.Space.m).padding(.horizontal, HubLook.Space.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: HubLook.Corner.large).fill(look.fill))
     }
 
-    private func summary(_ c: WorkBoard.Counts) -> String {
+    static func summary(_ c: WorkBoard.Counts) -> String {
         var parts: [String] = []
-        if c.stopped > 0 { parts.append("\(c.stopped) stopped") }
-        if c.working > 0 { parts.append("\(c.working) in progress") }
-        if c.review > 0 { parts.append("\(c.review) for review") }
+        if c.working > 0 { parts.append("\(c.working) working") }
+        if c.stopped > 0 { parts.append("\(c.stopped) need you") }
+        if c.review > 0 { parts.append("\(c.review) to review") }
         if parts.isEmpty { parts.append("all done") }
         return parts.joined(separator: " · ")
     }
 
-    private func row(_ i: WorkBoard.Item, project: String) -> some View {
-        ProjectRow(item: i, scale: scale, opening: model.opening == i.id) { model.open(i) }
-            .contextMenu {
-                Menu("Move to project") {
-                    ForEach((model.board?.projects.map(\.name) ?? []).filter { $0 != project }, id: \.self) { name in
-                        Button(name) { model.move(i, to: name) }
+    // ─── Threads: Working, Needs you, For review, then done folded ───────────
+
+    private func threadList(_ p: WorkBoard.Project) -> some View {
+        let working = p.items.filter { $0.status == "working" }
+        let needs = p.items.filter { $0.status == "stopped" }
+        let review = p.items.filter { $0.status == "review" }
+        let done = p.items.filter { $0.status == "done" }
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                group("Working", Self.yellow, working, p)
+                group("Needs you", Self.red, needs, p)
+                group("For review", Self.green, review, p)
+                if !done.isEmpty {
+                    Button { showDone.toggle() } label: {
+                        HStack(spacing: HubLook.Space.s) {
+                            Image(systemName: showDone ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                            Text("\(done.count) done")
+                            Spacer(minLength: 0)
+                        }
+                        .font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft)
+                        .padding(.horizontal, HubLook.Space.l).padding(.vertical, HubLook.Space.m).contentShape(Rectangle())
                     }
-                    if project != "Other" { Button("Other") { model.move(i, to: "Other") } }
+                    .buttonStyle(.plain)
+                    if showDone { ForEach(done) { threadRow($0, p).opacity(0.7) } }
                 }
-                Button("Mark as looked at") { model.markLooked(i) }
-                if let f = i.folder { Button("Show folder in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: f) } }
+                if p.items.isEmpty {
+                    Text("Nothing here.").font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.soft).padding(HubLook.Space.l)
+                }
             }
+        }
     }
-}
 
-private struct ProjectRow: View {
-    let item: WorkBoard.Item
-    let scale: Double
-    let opening: Bool
-    let action: () -> Void
-    @ObservedObject private var look = HubLook.shared
-    @State private var hover = false
-    private func size(_ s: CGFloat) -> CGFloat { s * CGFloat(scale) }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: HubLook.Space.m) {
-                Circle()
-                    .fill(ProjectsView.color(item.status))
-                    .overlay(Circle().stroke(look.faint, lineWidth: item.status == "done" ? 1 : 0))
-                    .frame(width: 9, height: 9)
-                    .padding(.top, size(6))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.hub(size: size(HubLook.Size.body))).lineLimit(1)
-                    if opening {
-                        Text("Opening in \(item.place == "Claude app" ? "the Claude app" : item.place)…")
-                            .font(.hub(size: size(HubLook.Size.secondary))).foregroundStyle(look.softOnFill)
-                    } else if !item.detail.isEmpty {
-                        Text(item.detail).font(.hub(size: size(HubLook.Size.secondary))).lineLimit(2)
-                            .foregroundStyle(item.status == "stopped" ? ProjectsView.red : look.softOnFill)
-                    }
-                }
-                Spacer(minLength: HubLook.Space.s)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(ChatHistoryList.ago(Date().addingTimeInterval(-Double(item.age_seconds))))
-                    Text(item.place).font(.hub(size: size(HubLook.Size.label)))
-                }
-                .font(.hub(size: size(HubLook.Size.secondary)))
-                .foregroundStyle(look.softOnFill)
+    @ViewBuilder
+    private func group(_ name: String, _ c: Color, _ items: [WorkBoard.Item], _ p: WorkBoard.Project) -> some View {
+        if !items.isEmpty {
+            HStack(spacing: HubLook.Space.s) {
+                Circle().fill(c).frame(width: 7, height: 7)
+                HubLabel(name, scale: scale)
+                Text("\(items.count)").font(.hub(size: size(HubLook.Size.label))).foregroundStyle(look.soft)
             }
-            .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.s)
-            .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(hover ? look.lift : .clear))
+            .padding(.horizontal, HubLook.Space.l).padding(.top, HubLook.Space.m).padding(.bottom, HubLook.Space.xs)
+            ForEach(items) { threadRow($0, p) }
+        }
+    }
+
+    private func threadRow(_ i: WorkBoard.Item, _ p: WorkBoard.Project) -> some View {
+        let on = i.id == selThread
+        return Button { choose(thread: i.id) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: HubLook.Space.s) {
+                    Text(i.title).font(.hub(size: size(HubLook.Size.body), weight: on ? HubLook.Weight.control : .regular)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(ChatHistoryList.ago(Date().addingTimeInterval(-Double(i.age_seconds))))
+                        .font(.hub(size: size(HubLook.Size.label))).foregroundStyle(look.soft)
+                }
+                if !i.detail.isEmpty {
+                    Text(i.detail).font(.hub(size: size(HubLook.Size.secondary))).lineLimit(1)
+                        .foregroundStyle(i.status == "stopped" ? Self.red : look.soft)
+                }
+            }
+            .padding(.horizontal, HubLook.Space.l).padding(.vertical, HubLook.Space.s + 2)
+            .background(on ? look.fill : .clear)
+            .overlay(alignment: .leading) { if on { Rectangle().fill(look.accent).frame(width: 2, height: 16) } }
+            .overlay(alignment: .bottom) { Rectangle().fill(look.line).frame(height: 0.5).padding(.leading, HubLook.Space.l) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .help(item.open_url != nil ? "Open this chat in the Claude app" : item.place == "Terminal" ? "Bring its terminal forward" : "")
+        .contextMenu {
+            Menu("Move to project") {
+                ForEach((model.board?.projects.map(\.name) ?? []).filter { $0 != p.name }, id: \.self) { name in
+                    Button(name) { model.move(i, to: name) }
+                }
+                if p.name != "Other" { Button("Other") { model.move(i, to: "Other") } }
+            }
+            Button("Mark as looked at") { model.markLooked(i) }
+            if let f = i.folder { Button("Show folder in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: f) } }
+        }
+    }
+
+    // ─── Moving between columns ──────────────────────────────────────────────
+
+    private func pickFirst() {
+        guard selProject == nil, let b = model.board else { return }
+        selProject = (b.projects.first { $0.counts.stopped > 0 } ?? b.projects.first)?.name
+    }
+
+    private func choose(project name: String) {
+        selProject = name; selThread = nil; showDone = false
+        tucked.remove(.threads); tucked.remove(.detail)
+        cur = .threads; focused = true
+        settle(keep: .threads)
+    }
+
+    private func choose(thread id: String) {
+        selThread = id
+        tucked.remove(.detail)
+        tucked.insert(.projects)          // the right side gets the room
+        cur = .detail; focused = true
+        settle(keep: .detail)
+    }
+
+    /// Fits the open columns to the room: while too many are open, tuck the leftmost (never `keep`).
+    private func settle(keep: PCol?) {
+        var openNow = present.filter { !tucked.contains($0) }
+        while openNow.count > capacity, let first = openNow.first(where: { $0 != keep }) {
+            tucked.insert(first); openNow.removeAll { $0 == first }
+        }
+    }
+
+    private func fold(_ c: PCol) {
+        guard present.contains(c) else { return }
+        if tucked.contains(c) { expand(c); return }
+        // Always leave one column open.
+        guard present.filter({ !tucked.contains($0) }).count > 1 else { return }
+        tucked.insert(c)
+        if let next = present.first(where: { !tucked.contains($0) }) { cur = next }
+    }
+
+    private func expand(_ c: PCol) {
+        tucked.remove(c); cur = c; focused = true
+        // Not enough room: tuck the open column farthest from this one.
+        var openNow = present.filter { !tucked.contains($0) }
+        while openNow.count > capacity, let far = openNow.filter({ $0 != c }).max(by: { abs($0.rawValue - c.rawValue) < abs($1.rawValue - c.rawValue) }) {
+            tucked.insert(far); openNow.removeAll { $0 == far }
+        }
+    }
+
+    private func go(_ d: Int) {
+        let list = present
+        guard let i = list.firstIndex(of: cur) else { return }
+        if d > 0, i == list.count - 1 {
+            // Deeper: pick the first thing there is.
+            if cur == .projects, let p = model.board?.projects.first(where: { $0.name == selProject }) ?? model.board?.projects.first {
+                choose(project: p.name)
+            } else if cur == .threads, let t = firstThread() { choose(thread: t.id) }
+            return
+        }
+        let to = list[max(0, min(list.count - 1, i + d))]
+        if tucked.contains(to) { expand(to) } else { cur = to }
+    }
+
+    private func firstThread() -> WorkBoard.Item? {
+        guard let p = project else { return nil }
+        for s in ["working", "stopped", "review"] { if let t = p.items.first(where: { $0.status == s }) { return t } }
+        return nil
+    }
+
+    private func step(_ d: Int) {
+        guard let b = model.board else { return }
+        switch cur {
+        case .projects:
+            let names = b.projects.map(\.name)
+            guard !names.isEmpty else { return }
+            let i = (names.firstIndex(of: selProject ?? "") ?? (d > 0 ? -1 : names.count)) + d
+            choose(project: names[max(0, min(names.count - 1, i))]); cur = .projects
+        case .threads:
+            guard let p = project else { return }
+            let order = ["working", "stopped", "review"].flatMap { s in p.items.filter { $0.status == s } }
+            guard !order.isEmpty else { return }
+            let i = (order.firstIndex { $0.id == selThread } ?? (d > 0 ? -1 : order.count)) + d
+            selThread = order[max(0, min(order.count - 1, i))].id
+            tucked.remove(.detail); settle(keep: .threads); cur = .threads
+        case .detail: break
+        }
+    }
+}
+
+// ─── Thread detail ───────────────────────────────────────────────────────────
+
+/// One chat's detail: its record in the vault (for the latest words and the steps) and, when
+/// Point may add to it, a way to reply. Loaded off the main thread.
+final class ThreadDetailModel: ObservableObject {
+    @Published var chat: CodeSessionChat?
+    @Published var loaded = false
+    init(_ item: WorkBoard.Item) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let s = CodeSessions.list(limit: 300).first { $0.id == item.id }
+            DispatchQueue.main.async {
+                if let s { self?.chat = CodeSessionChat(s) }
+                self?.loaded = true
+            }
+        }
+    }
+}
+
+struct ThreadDetail: View {
+    let item: WorkBoard.Item
+    let scale: Double
+    let model: ProjectsModel
+    @StateObject private var loader: ThreadDetailModel
+    @ObservedObject private var look = HubLook.shared
+    private func size(_ s: CGFloat) -> CGFloat { s * CGFloat(scale) }
+
+    init(item: WorkBoard.Item, scale: Double, model: ProjectsModel) {
+        self.item = item; self.scale = scale; self.model = model
+        _loader = StateObject(wrappedValue: ThreadDetailModel(item))
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: HubLook.Space.l) {
+                VStack(alignment: .leading, spacing: HubLook.Space.xs) {
+                    HStack(spacing: HubLook.Space.s) {
+                        Circle().fill(ProjectsView.color(item.status)).frame(width: 8, height: 8)
+                        Text(stateLine).font(.hub(size: size(HubLook.Size.label), weight: HubLook.Weight.title)).foregroundStyle(look.soft)
+                    }
+                    Text(item.title).font(.hubTitle(size: size(HubLook.Size.title))).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
+                if let chat = loader.chat {
+                    ThreadReply(chat: chat, scale: scale)
+                } else {
+                    replyStub(loader.loaded ? "Open in Claude to reply" : "Loading…")
+                }
+                if item.status == "stopped", !item.detail.isEmpty { askBlock }
+                if let chat = loader.chat { ThreadLatest(chat: chat, scale: scale, fallback: item.status == "stopped" ? "" : item.detail) }
+                else if item.status != "stopped", !item.detail.isEmpty { latest(item.detail) }
+                buttons
+            }
+            .padding(.horizontal, HubLook.Space.l).padding(.vertical, HubLook.Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var stateLine: String {
+        let word: String
+        switch item.status {
+        case "stopped": word = "Needs you"
+        case "working": word = "Working"
+        case "review": word = "For review"
+        default: word = "Done"
+        }
+        let ago = ChatHistoryList.ago(Date().addingTimeInterval(-Double(item.age_seconds)))
+        return "\(word.uppercased()) · \(ago == "now" ? "now" : ago + " ago") · \(item.place)"
+    }
+
+    private func replyStub(_ text: String) -> some View {
+        Text(text).font(.hub(size: size(HubLook.Size.body))).foregroundStyle(look.soft)
+            .padding(.horizontal, HubLook.Space.m).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.fill))
+    }
+
+    private var askBlock: some View {
+        VStack(alignment: .leading, spacing: HubLook.Space.xs) {
+            HStack(spacing: HubLook.Space.s) {
+                Circle().fill(ProjectsView.red).frame(width: 6, height: 6)
+                Text("NEEDS YOU").font(.hub(size: size(HubLook.Size.label), weight: HubLook.Weight.title)).kerning(0.6).foregroundStyle(ProjectsView.red)
+            }
+            Text(item.detail.replacingOccurrences(of: "Needs you: ", with: ""))
+                .font(.hub(size: size(HubLook.Size.body))).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(HubLook.Space.m).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(ProjectsView.red.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: HubLook.Corner.medium).stroke(ProjectsView.red.opacity(0.4), lineWidth: 0.5))
+    }
+
+    private func latest(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: HubLook.Space.s) {
+            HubLabel("Latest", scale: scale)
+            Text(text).font(.hub(size: size(HubLook.Size.body))).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: HubLook.Space.s) {
+            Button { model.open(item) } label: {
+                Text(model.opening == item.id ? "Opening…" : "Open in Claude").font(.hub(size: size(HubLook.Size.secondary), weight: HubLook.Weight.control))
+                    .foregroundStyle(look.onButton).padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
+                    .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.buttonFill))
+            }
+            .buttonStyle(.hubCapsule)
+            Button { model.markLooked(item) } label: {
+                Text("Mark done").font(.hub(size: size(HubLook.Size.secondary), weight: HubLook.Weight.control))
+                    .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
+                    .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.lift))
+            }
+            .buttonStyle(.hubCapsule)
+        }
+        .padding(.top, HubLook.Space.xs)
+    }
+}
+
+/// The reply box, at the top of the detail. Point replies only where it safely can (see
+/// CodeSession.canReply and the "held" check); otherwise the box says to open the chat.
+private struct ThreadReply: View {
+    @ObservedObject var chat: CodeSessionChat
+    let scale: Double
+    @State private var typed = ""
+    @ObservedObject private var look = HubLook.shared
+
+    private var can: Bool { chat.session.canReply && !chat.heldElsewhere }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: HubLook.Space.xs) {
+            HStack(spacing: HubLook.Space.s) {
+                TextField(can ? "Reply to this thread" : "Open in Claude to reply", text: $typed)
+                    .textFieldStyle(.plain).disabled(!can || chat.busy)
+                    .font(.hub(size: HubLook.Size.body * scale))
+                    .onSubmit { let t = typed; typed = ""; chat.send(t) }
+                if chat.busy {
+                    Button { chat.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 10)) }.buttonStyle(.plain)
+                } else if can, !typed.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Image(systemName: "return").font(.system(size: 10, weight: .semibold)).foregroundStyle(look.soft)
+                }
+            }
+            .padding(.horizontal, HubLook.Space.m).frame(minHeight: 36)
+            .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.fill))
+            if chat.busy {
+                Text(chat.status).font(.hub(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+            } else if let f = chat.failed {
+                Text(f).font(.hub(size: HubLook.Size.label * scale)).foregroundStyle(look.soft)
+            }
+        }
+    }
+}
+
+/// The last thing the agent said, and the steps it took (from the chat's own file).
+private struct ThreadLatest: View {
+    @ObservedObject var chat: CodeSessionChat
+    let scale: Double
+    let fallback: String
+    @ObservedObject private var look = HubLook.shared
+
+    var body: some View {
+        let said = chat.entries.last { $0.who == .claude }?.text ?? fallback
+        let steps = Self.collapse(chat.entries.last { $0.who == .steps }?.steps ?? [])
+        VStack(alignment: .leading, spacing: HubLook.Space.l) {
+            if !said.isEmpty {
+                VStack(alignment: .leading, spacing: HubLook.Space.s) {
+                    HubLabel("Latest", scale: scale)
+                    Text(Self.clip(said)).font(.hub(size: HubLook.Size.body * scale)).lineSpacing(HubLook.leading(HubLook.Size.body * scale))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !steps.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    HubLabel("Steps", scale: scale).padding(.bottom, HubLook.Space.xs)
+                    ForEach(Array(steps.enumerated()), id: \.offset) { n, s in
+                        HStack(spacing: HubLook.Space.s) {
+                            Text("\(n + 1)").font(.hub(size: HubLook.Size.label * scale)).foregroundStyle(look.soft).frame(width: 16, alignment: .trailing)
+                            Text(s).font(.hub(size: HubLook.Size.secondary * scale))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 5)
+                        .overlay(alignment: .bottom) { Rectangle().fill(look.line).frame(height: 0.5) }
+                    }
+                }
+            }
+        }
+    }
+
+    static func clip(_ t: String) -> String { t.count > 700 ? String(t.prefix(700)) + "…" : t }
+
+    /// Runs of the same step become "Edit ×3"; only the last few show.
+    static func collapse(_ raw: [String]) -> [String] {
+        var out: [(String, Int)] = []
+        for s in raw { if let l = out.last, l.0 == s { out[out.count - 1].1 += 1 } else { out.append((s, 1)) } }
+        return out.suffix(8).map { $0.1 > 1 ? "\($0.0) ×\($0.1)" : $0.0 }
     }
 }
