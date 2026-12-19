@@ -40,6 +40,7 @@ enum PanelPreview {
         var tabs: [(String, StickyNoteController.Tab)] = [("today", .list), ("week", .week), ("notes", .note)]
         if Journal.on { tabs.append(("journal", .journal)) }
         if Gita.on { tabs.append(("geeta", .gita)) }
+        tabs.append(("captures", .captures))
         tabs.append(("chats", .status))
         for (sizeName, size) in sizes {
             for (name, t) in tabs {

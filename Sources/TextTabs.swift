@@ -10,6 +10,8 @@ final class TextTabs: NSControl {
     var labels: [String] { didSet { needsDisplay = true } }
     /// Called with the new order after a word is dragged to another place in the row.
     var reordered: (([String]) -> Void)?
+    /// False for a row whose words keep their places (the second row under the tabs).
+    var movable = true
     /// The word being dragged, drawn under the cursor while the others make room.
     private var dragging: (index: Int, x: CGFloat)?
     /// Space between two words.
@@ -106,7 +108,7 @@ final class TextTabs: NSControl {
         while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let p = convert(e.locationInWindow, from: nil)
             if e.type == .leftMouseUp { break }
-            if !moved, abs(p.x - start.x) < 4 { continue }
+            if !moved, !movable || abs(p.x - start.x) < 4 { continue }
             if !moved { moved = true; NSCursor.closedHand.push() }
             // Where the word would go: the slot whose middle the dragged word's middle is nearest.
             let mid = p.x - grab + widths[at] / 2

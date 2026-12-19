@@ -104,7 +104,7 @@ final class CaptureStore: ObservableObject {
 enum PointTab: Hashable { case captures, settings }
 
 final class WindowModel: ObservableObject {
-    @Published var tab: PointTab = .captures
+    @Published var tab: PointTab = .settings
 }
 
 final class PointWindowController {
@@ -124,6 +124,11 @@ final class PointWindowController {
     }
 
     func show(_ tab: PointTab) {
+        // Captures is a tab in Point's own window now; this window keeps Settings.
+        if tab == .captures {
+            StickyNoteController.shared.show(.captures)
+            return
+        }
         model.tab = tab
         if window == nil {
             let root = PointRootView()
@@ -170,7 +175,6 @@ struct PointRootView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: HubLook.Space.xl) {
-                tab("Captures", .captures)
                 tab("Settings", .settings)
                 Spacer()
             }
@@ -214,7 +218,11 @@ private enum KindFilter: String, CaseIterable, Identifiable {
 }
 
 struct CapturesView: View {
+    /// In Point's own window, a tab beside Today and the rest: too narrow for list and capture side by side.
+    var compact = false
     @EnvironmentObject var store: CaptureStore
+    /// Compact: a capture is open in the list's place.
+    @State private var opened = false
     @ObservedObject private var look = HubLook.shared
     @State private var selection: Capture.ID?
     /// Set while Point picks the selection itself, so only a user's click or arrow key copies.
@@ -252,93 +260,124 @@ struct CapturesView: View {
 
     private var selected: Capture? { store.captures.first { $0.id == selection } }
 
+    /// The search, the filters and the captures by day.
+    @ViewBuilder private var listColumn: some View {
+        VStack(spacing: 0) {
+            // Everything in this column lines up on the window's 20-point margin: 8 here and
+            // 12 inside each field and row.
+            VStack(alignment: .leading, spacing: HubLook.Space.s) {
+                HStack(spacing: HubLook.Space.s) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(look.soft)
+                    TextField("Search what you said, or an app", text: $query)
+                        .textFieldStyle(.plain)
+                }
+                .font(.hub(size: HubLook.Size.body))
+                .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.field)
+                .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
+                HStack(spacing: HubLook.Space.xs) {
+                    ForEach(KindFilter.allCases) { k in
+                        let on = filter == k
+                        Button { filter = k } label: {
+                            Text(k.rawValue).font(.hub(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
+                                .foregroundStyle(on ? look.ink : look.soft)
+                                .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
+                                .background(on ? look.lift : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
+                        }
+                        .buttonStyle(.hubCapsule)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(HubLook.Space.s).padding(.top, HubLook.Space.xs)
+
+            // A plain scrolling column rather than a List, so the selected row is the quiet
+            // ink fill and not the system highlight. ↑ ↓ move the selection as before.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(groups) { group in
+                            HubLabel(dayTitle(group.day))
+                                .padding(.horizontal, HubLook.Space.m).padding(.top, HubLook.Space.l).padding(.bottom, HubLook.Space.s)
+                            ForEach(group.items) { c in
+                                CaptureRow(capture: c)
+                                    .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.rowPad)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(selection == c.id ? look.fill : .clear,
+                                                in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
+                                    .contentShape(RoundedRectangle(cornerRadius: HubLook.Corner.medium))
+                                    .onTapGesture { listFocused = true; selection = c.id; if compact { opened = true } }
+                                    .contextMenu { contextMenu(for: c) }
+                                    .id(c.id)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, HubLook.Space.s).padding(.bottom, HubLook.Space.s)
+                }
+                .focusable()
+                .focusEffectDisabled()
+                .focused($listFocused)
+                .onKeyPress(.upArrow) { step(-1); return .handled }
+                .onKeyPress(.downArrow) { step(1); return .handled }
+                .onChange(of: selection) { _, id in
+                    guard let id else { return }
+                    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { proxy.scrollTo(id) }
+                    else { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
+                }
+            }
+            .overlay {
+                if filtered.isEmpty {
+                    ContentUnavailableView(
+                        store.captures.isEmpty ? "No captures yet" : "No matches",
+                        systemImage: "hand.point.up.left",
+                        description: Text(store.captures.isEmpty
+                            ? "Hold \(TriggerKey.current.symbol) and talk. Draw a loop to add a screenshot."
+                            : "Try a different search or filter."))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var detailColumn: some View {
+        Group {
+            if let c = selected {
+                CaptureDetail(capture: c)
+            } else {
+                ContentUnavailableView("Select a capture", systemImage: "clock.arrow.circlepath",
+                                       description: Text("Use ↑ ↓ to move through time."))
+            }
+        }
+    }
+
     var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                // Everything in this column lines up on the window's 20-point margin: 8 here and
-                // 12 inside each field and row.
-                VStack(alignment: .leading, spacing: HubLook.Space.s) {
-                    HStack(spacing: HubLook.Space.s) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(look.soft)
-                        TextField("Search what you said, or an app", text: $query)
-                            .textFieldStyle(.plain)
-                    }
-                    .font(.hub(size: HubLook.Size.body))
-                    .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.field)
-                    .background(look.fill, in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
-                    HStack(spacing: HubLook.Space.xs) {
-                        ForEach(KindFilter.allCases) { k in
-                            let on = filter == k
-                            Button { filter = k } label: {
-                                Text(k.rawValue).font(.hub(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
-                                    .foregroundStyle(on ? look.ink : look.soft)
-                                    .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
-                                    .background(on ? look.lift : .clear, in: RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
-                                    .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
-                            }
-                            .buttonStyle(.hubCapsule)
-                            .accessibilityAddTraits(on ? .isSelected : [])
+        Group {
+            if compact {
+                // Point's window is narrow: the list, and a capture in its place once picked.
+                if opened, let c = selected {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button { opened = false; listFocused = true } label: {
+                            Label("All captures", systemImage: "chevron.left")
+                                .font(.hub(size: HubLook.Size.secondary, weight: HubLook.Weight.control))
+                                .foregroundStyle(look.soft)
+                                .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.hubCapsule)
+                        .padding(.horizontal, HubLook.Space.s)
+                        CaptureDetail(capture: c)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                }
-                .padding(HubLook.Space.s).padding(.top, HubLook.Space.xs)
-
-                // A plain scrolling column rather than a List, so the selected row is the quiet
-                // ink fill and not the system highlight. ↑ ↓ move the selection as before.
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(groups) { group in
-                                HubLabel(dayTitle(group.day))
-                                    .padding(.horizontal, HubLook.Space.m).padding(.top, HubLook.Space.l).padding(.bottom, HubLook.Space.s)
-                                ForEach(group.items) { c in
-                                    CaptureRow(capture: c)
-                                        .padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.rowPad)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(selection == c.id ? look.fill : .clear,
-                                                    in: RoundedRectangle(cornerRadius: HubLook.Corner.medium))
-                                        .contentShape(RoundedRectangle(cornerRadius: HubLook.Corner.medium))
-                                        .onTapGesture { listFocused = true; selection = c.id }
-                                        .contextMenu { contextMenu(for: c) }
-                                        .id(c.id)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, HubLook.Space.s).padding(.bottom, HubLook.Space.s)
-                    }
-                    .focusable()
-                    .focusEffectDisabled()
-                    .focused($listFocused)
-                    .onKeyPress(.upArrow) { step(-1); return .handled }
-                    .onKeyPress(.downArrow) { step(1); return .handled }
-                    .onChange(of: selection) { _, id in
-                        guard let id else { return }
-                        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { proxy.scrollTo(id) }
-                        else { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
-                    }
-                }
-                .overlay {
-                    if filtered.isEmpty {
-                        ContentUnavailableView(
-                            store.captures.isEmpty ? "No captures yet" : "No matches",
-                            systemImage: "hand.point.up.left",
-                            description: Text(store.captures.isEmpty
-                                ? "Hold \(TriggerKey.current.symbol) and talk. Draw a loop to add a screenshot."
-                                : "Try a different search or filter."))
-                    }
-                }
-            }
-            .frame(minWidth: 300, idealWidth: 360, maxWidth: 520)
-
-            Group {
-                if let c = selected {
-                    CaptureDetail(capture: c)
                 } else {
-                    ContentUnavailableView("Select a capture", systemImage: "clock.arrow.circlepath",
-                                           description: Text("Use ↑ ↓ to move through time."))
+                    listColumn
+                }
+            } else {
+                HSplitView {
+                    listColumn
+                        .frame(minWidth: 300, idealWidth: 360, maxWidth: 520)
+                    detailColumn
+                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
             listFocused = true
