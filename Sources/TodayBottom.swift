@@ -32,7 +32,7 @@ struct TodayBottom: View {
         let working = Text("\u{00B7} \(data.working) working").fontWeight(.regular).foregroundStyle(look.softOnFill)
         return Button(action: HubActions.openChats) {
             HStack(spacing: HubLook.Space.s) {
-                Circle().fill(look.accent).frame(width: 8 * scale, height: 8 * scale)
+                Circle().fill(look.spark).frame(width: 8 * scale, height: 8 * scale)
                 // When the row is too narrow, the chats still working are the first words to go.
                 ViewThatFits(in: .horizontal) {
                     if data.working > 0 { Text("\(Text(waiting)) \(working)") }

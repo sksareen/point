@@ -596,16 +596,19 @@ enum PhonePage {
     <link rel="icon" href="apple-touch-icon.png">
     <style>
     /* Ice tangerine, as the Mac window: night when the phone is dark, day when it is light.
-       --accent is the tangerine spark; --primary fills buttons and checked boxes. */
+       --accent is the main colour (links, what needs attention); --spark, the tangerine, only underlines
+       the tab in front and marks a chat waiting on you. Corners 7 (--r) everywhere. */
     @font-face { font-family: "Hanken Grotesk"; src: url(fonts/HankenGrotesk.ttf) format("truetype"); font-weight: 100 900; font-display: swap; }
     @font-face { font-family: "Newsreader"; src: url(fonts/Newsreader.ttf) format("truetype"); font-weight: 200 800; font-display: swap; }
-    :root { color-scheme: dark; --ground: #0e2a47; --ink: #f2f8fd; --soft: #97b0c9; --faint: rgba(242,248,253,.3); --fill: #153556; --line: #22456a;
-      --lift: #22456a; --primary: #bfe3fa; --on-primary: #0e2a47; --accent: #ff8a3d; --spark-wash: rgba(255,138,61,.18);
+    :root { color-scheme: dark; --ground: #0e2a47; --ink: #f2f8fd; --soft: rgba(242,248,253,.62); --faint: rgba(242,248,253,.4);
+      --fill: rgba(191,227,250,.07); --line: rgba(191,227,250,.14); --lift: rgba(191,227,250,.13);
+      --primary: #bfe3fa; --on-primary: #0e2a47; --accent: #bfe3fa; --spark: #ff8a3d; --spark-wash: rgba(191,227,250,.13); --r: 7px;
       --bar: rgba(14,42,71,.92); --code: rgba(0,0,0,.25); --sans: "Hanken Grotesk", -apple-system, system-ui, sans-serif;
       --title: "Newsreader", "Iowan Old Style", Georgia, serif; }
     @media (prefers-color-scheme: light) {
-      :root { color-scheme: light; --ground: #f7fafc; --ink: #0e2a47; --soft: #5a7591; --faint: rgba(14,42,71,.3); --fill: #eaf4fb; --line: #d6e6f2;
-        --lift: #d6e6f2; --primary: #0e2a47; --on-primary: #fff; --bar: rgba(247,250,252,.92); --code: rgba(14,42,71,.06); }
+      :root { color-scheme: light; --ground: #f7fafc; --ink: #0e2a47; --soft: rgba(14,42,71,.66); --faint: rgba(14,42,71,.42);
+        --fill: rgba(14,42,71,.045); --line: rgba(14,42,71,.12); --lift: rgba(14,42,71,.09);
+        --primary: #0e2a47; --on-primary: #f7fafc; --accent: #0e2a47; --spark-wash: rgba(14,42,71,.09); --bar: rgba(247,250,252,.92); --code: rgba(14,42,71,.06); }
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body { margin: 0; background: var(--ground); color: var(--ink);
@@ -616,42 +619,42 @@ enum PhonePage {
     main { padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + var(--nav) + 96px); max-width: 640px; margin: 0 auto; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     h1 { font-family: var(--title); font-size: 28px; font-weight: 300; line-height: 1.2; margin: 0; }
-    .toggle { background: var(--fill); color: var(--soft); border: 0; border-radius: 6px; padding: 4px 10px; min-height: 36px; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; }
+    .toggle { background: var(--fill); color: var(--soft); border: 0; border-radius: var(--r); padding: 4px 10px; min-height: 36px; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; }
     header .buttons { display: flex; gap: 6px; flex-wrap: nowrap; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--soft); margin-right: 8px; }
-    h2 { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); margin: 24px 0 8px; }
+    h2 { font-size: 12px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); margin: 24px 0 8px; }
     ul { list-style: none; margin: 0; padding: 0; }
     li { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; min-height: 44px; border-bottom: 1px solid var(--line); }
-    .box { flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--soft); background: none; padding: 0; }
+    .box { flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 5px; border: 2px solid var(--soft); background: none; padding: 0; }
     li.done .box { background: var(--primary); border-color: transparent; }
     li.done .box::after { content: "✓"; color: var(--on-primary); font-size: 14px; font-weight: 600; display: block; line-height: 20px; }
     li.dropped .box { border-style: dashed; border-color: var(--faint); }
     .text { flex: 1; min-width: 0; word-wrap: break-word; padding-top: 1px; }
     li.done .text, li.dropped .text { color: var(--faint); text-decoration: line-through; }
-    .text input { width: 100%; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 4px 8px; outline: none; }
+    .text input { width: 100%; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r); padding: 4px 8px; outline: none; }
     .empty { color: var(--soft); margin-top: 32px; }
     .go { flex: none; width: 44px; height: 44px; margin: -8px 0; border-radius: 50%; border: 0; background: var(--fill); color: var(--soft); font-size: 12px; padding: 0 0 0 2px; }
-    #now { background: var(--fill); border-radius: 8px; padding: 16px; margin: 12px 0 4px; }
+    #now { background: var(--fill); border-radius: var(--r); padding: 16px; margin: 12px 0 4px; }
     #now .kind { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
     #now .task { font-family: var(--title); font-size: 20px; font-weight: 300; line-height: 1.2; margin-top: 8px; word-wrap: break-word; }
     #now .mission { font-size: 14px; color: var(--soft); margin-top: 4px; }
     #now .clock { font-family: var(--title); font-size: 44px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 8px; }
     #now .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
     #now .row span { font-size: 14px; color: var(--soft); margin-right: 4px; }
-    .pill { background: var(--lift); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 16px; min-height: 44px; font: inherit; font-size: 17px; font-weight: 500; }
+    .pill { background: var(--lift); color: var(--ink); border: 0; border-radius: var(--r); padding: 8px 16px; min-height: 44px; font: inherit; font-size: 17px; font-weight: 500; }
     .pill.strong { background: var(--primary); color: var(--on-primary); }
     .pill.small { padding: 8px 12px; font-size: 14px; }
     .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-    .bar select { flex: 1; min-width: 0; font: inherit; font-weight: 500; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 8px 12px; min-height: 44px; -webkit-appearance: none; appearance: none; }
+    .bar select { flex: 1; min-width: 0; font: inherit; font-weight: 500; color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r); padding: 8px 12px; min-height: 44px; -webkit-appearance: none; appearance: none; }
     .sub { color: var(--soft); font-size: 14px; margin-bottom: 8px; }
     .verse { padding: 12px 0; border-bottom: 1px solid var(--line); }
     .verse .n { font-size: 12px; font-weight: 600; color: var(--accent); margin-right: 8px; }
     .verse .n.noted::after { content: " ✎"; }
     .verse .sa { white-space: pre-line; font-size: 20px; margin: 12px 0 8px; }
     .verse .tr { white-space: pre-line; font-style: italic; color: var(--soft); font-size: 17px; margin-bottom: 12px; }
-    .verse .com { background: var(--fill); border-radius: 8px; padding: 12px; margin: 12px 0; font-size: 17px; white-space: pre-wrap; }
-    .verse textarea { width: 100%; min-height: 84px; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 12px; outline: none; margin-top: 8px; resize: vertical; }
-    .q { background: var(--fill); border-radius: 8px 8px 6px 8px; padding: 8px 12px; margin: 24px 0 16px auto; width: fit-content; max-width: 88%; word-wrap: break-word; }
+    .verse .com { background: var(--fill); border-radius: var(--r); padding: 12px; margin: 12px 0; font-size: 17px; white-space: pre-wrap; }
+    .verse textarea { width: 100%; min-height: 84px; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r); padding: 12px; outline: none; margin-top: 8px; resize: vertical; }
+    .q { background: var(--fill); border-radius: var(--r); padding: 8px 12px; margin: 24px 0 16px auto; width: fit-content; max-width: 88%; word-wrap: break-word; }
     .a { white-space: pre-wrap; word-wrap: break-word; }
     .a a { color: var(--accent); }
     .a code { background: var(--fill); border-radius: 4px; padding: 0 4px; font-size: 14px; }
@@ -662,10 +665,10 @@ enum PhonePage {
     form.add { position: fixed; left: 0; right: 0; bottom: calc(var(--nav) + env(safe-area-inset-bottom)); padding: 12px 16px 12px; z-index: 9;
       background: var(--bar); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
     form.add input { width: 100%; max-width: 640px; display: block; margin: 0 auto; font: inherit; color: var(--ink); background: var(--fill);
-      border: 0; border-radius: 6px; padding: 12px 16px; min-height: 44px; outline: none; }
+      border: 0; border-radius: var(--r); padding: 12px 16px; min-height: 44px; outline: none; }
     form.add input::placeholder { color: var(--soft); }
     #note { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + var(--nav) + 74px); background: rgba(0,0,0,.75); z-index: 40;
-      color: #fff; padding: 8px 16px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+      color: #fff; padding: 8px 16px; border-radius: var(--r); font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
     #note.on { opacity: 1; }
     /* A tap shows at once; the 24px tick circle answers to a 44px area. */
     button { transition: opacity .1s, transform .1s; }
@@ -689,7 +692,7 @@ enum PhonePage {
     .gverse.more + .ghint { visibility: hidden; }
     .gcom { color: var(--soft); font-size: 17px; line-height: 1.55; border-top: 1px solid var(--line); padding-top: 16px; margin: 24px 0 16px; }
     #vGita .working { border-top: 1px solid var(--line); padding-top: 16px; margin: 24px 0 16px; }
-    #vGita textarea { width: 100%; min-height: 84px; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 12px; outline: none; resize: vertical; }
+    #vGita textarea { width: 100%; min-height: 84px; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r); padding: 12px; outline: none; resize: vertical; }
     /* Journal: an Obsidian-like editor that saves into the vault's daily note. */
     /* Journal, laid out like Apple Notes: text straight on the page, a slim row on top, the
        formatting strip only while typing, sitting on the keyboard. */
@@ -719,7 +722,7 @@ enum PhonePage {
     #jSuggest { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 8px 12px 0; }
     #jSuggest::-webkit-scrollbar { display: none; }
     #jSuggest button { flex: none; min-height: 36px; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0;
-      border-radius: 6px; padding: 0 12px; background: var(--spark-wash); color: var(--accent); font: inherit; font-size: 14px; font-weight: 500; }
+      border-radius: var(--r); padding: 0 12px; background: var(--spark-wash); color: var(--accent); font: inherit; font-size: 14px; font-weight: 500; }
     #jSheet { position: fixed; inset: 0; z-index: 30; background: var(--ground); overflow-y: auto; -webkit-overflow-scrolling: touch;
       padding: calc(env(safe-area-inset-top) + 8px) 20px calc(env(safe-area-inset-bottom) + 24px); }
     #jSheet .in { max-width: 640px; margin: 0 auto; }
@@ -740,9 +743,9 @@ enum PhonePage {
     .md li.task.done { color: var(--soft); text-decoration: line-through; }
     .md blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid var(--accent); color: var(--soft); }
     .md code { background: var(--fill); border-radius: 4px; padding: 0 4px; font: 14px ui-monospace, Menlo, monospace; }
-    .md pre { background: var(--code); border-radius: 8px; padding: 12px; overflow-x: auto; }
+    .md pre { background: var(--code); border-radius: var(--r); padding: 12px; overflow-x: auto; }
     .md pre code { background: none; padding: 0; }
-    .md mark { background: rgba(255,138,61,.35); color: inherit; border-radius: 4px; padding: 0 4px; }
+    .md mark { background: var(--lift); color: inherit; border-radius: 4px; padding: 0 4px; }
     .md a { color: var(--accent); }
     .md .wl, .md .tag { color: var(--accent); background: var(--spark-wash); border-radius: 4px; padding: 0 8px; }
     .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
@@ -758,13 +761,14 @@ enum PhonePage {
       color: var(--soft); font: inherit; font-size: 11px; font-weight: 500; letter-spacing: .01em; }
     #tabs button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     #tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #tabs button.on { background: none; color: var(--accent); font-weight: 600; }
+    #tabs button.on { background: none; color: var(--ink); font-weight: 600; }
+    #tabs button.on span { box-shadow: 0 1.5px 0 var(--spark); }
     #tabs button.on svg { stroke-width: 2; }
     #tabs button:active { transform: none; }
     #subtabs { display: flex; gap: 20px; margin: -4px 0 12px; }
     #subtabs button { background: none; border: 0; padding: 4px 0; min-height: 36px; font: inherit; font-size: 15px; font-weight: 500;
       color: var(--soft); border-bottom: 2px solid transparent; border-radius: 0; }
-    #subtabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+    #subtabs button.on { color: var(--ink); border-bottom-color: var(--spark); }
     .back { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 600; min-height: 44px; padding: 0; }
     /* Today's coach: Next's first move, and the to-do that has sat longest. */
     #now .first { font-size: 15px; color: var(--soft); margin-top: 8px; }
@@ -778,11 +782,11 @@ enum PhonePage {
     .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--soft); }
     .legend .zero { opacity: .55; }
     .sdot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
-    .pcard { background: var(--fill); border-radius: 12px; padding: 12px 4px; margin: 16px 0; }
+    .pcard { background: var(--fill); border-radius: var(--r); padding: 12px 4px; margin: 16px 0; }
     .ph { padding: 0 12px 4px; }
     .ph b { font-weight: 600; margin-right: 8px; }
     .ph span { font-size: 14px; color: var(--soft); }
-    .prow { display: flex; gap: 6px; align-items: flex-start; padding: 8px 12px; border-radius: 8px; }
+    .prow { display: flex; gap: 6px; align-items: flex-start; padding: 8px 12px; border-radius: var(--r); }
     .prow .sdot { margin-top: 8px; }
     .prow .pt { flex: 1; min-width: 0; }
     .prow .pt b { font-weight: 400; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -798,15 +802,15 @@ enum PhonePage {
     .pfold { display: flex; align-items: center; background: none; border: 0; font: inherit; font-size: 14px; color: var(--soft); padding: 8px 12px; min-height: 40px; }
     .pfold.done { padding-left: 27px; }
     /* Captures: what you said and circled, by day. */
-    .search { width: 100%; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: 6px; padding: 10px 12px; min-height: 44px; outline: none; -webkit-appearance: none; }
+    .search { width: 100%; font: inherit; color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r); padding: 10px 12px; min-height: 44px; outline: none; -webkit-appearance: none; }
     .search::placeholder { color: var(--soft); }
     .chips { display: flex; gap: 4px; margin: 8px 0 0; }
-    .chips button { background: none; border: 0; border-radius: 999px; padding: 6px 12px; min-height: 36px; font: inherit; font-size: 14px; font-weight: 500; color: var(--soft); }
+    .chips button { background: none; border: 0; border-radius: var(--r); padding: 6px 12px; min-height: 36px; font: inherit; font-size: 14px; font-weight: 500; color: var(--soft); }
     .chips button.on { background: var(--lift); color: var(--ink); }
     .crow { padding: 10px 0; border-bottom: 1px solid var(--line); }
     .crow .ct { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; }
     .cm { font-size: 13px; color: var(--soft); margin-top: 2px; }
-    .cshot { display: block; width: 100%; border-radius: 8px; margin: 12px 0; background: var(--fill); min-height: 120px; }
+    .cshot { display: block; width: 100%; border-radius: var(--r); margin: 12px 0; background: var(--fill); min-height: 120px; }
     .cfull { white-space: pre-wrap; word-wrap: break-word; margin-top: 12px; }
     /* Week: time by mission on one scale, the reps, the lessons, what isn't sorted yet. */
     .wrow { display: grid; grid-template-columns: minmax(0, 38%) 1fr auto; gap: 10px; align-items: center; padding: 4px 0; }
@@ -817,14 +821,14 @@ enum PhonePage {
     .wbar { height: 8px; border-radius: 4px; }
     .wc { font-variant-numeric: tabular-nums; color: var(--soft); }
     .reps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .reps div { background: var(--fill); border-radius: 8px; padding: 12px; }
+    .reps div { background: var(--fill); border-radius: var(--r); padding: 12px; }
     .reps b { display: block; font-family: var(--title); font-size: 28px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.2; }
     .reps span { font-size: 14px; color: var(--soft); }
     .lesson { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
     .lesson span { flex: none; color: var(--soft); }
     .thing { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
     .thing .tn { flex: 1; min-width: 0; word-wrap: break-word; }
-    .thing select { font: inherit; font-size: 14px; color: var(--ink); background: var(--lift); border: 0; border-radius: 6px; padding: 6px 8px; min-height: 36px; max-width: 38%; }
+    .thing select { font: inherit; font-size: 14px; color: var(--ink); background: var(--lift); border: 0; border-radius: var(--r); padding: 6px 8px; min-height: 36px; max-width: 38%; }
     /* Meetings: the list, then one meeting's promises, notes, what you typed and the transcript. */
     .mrow { padding: 12px 0; border-bottom: 1px solid var(--line); }
     .mrow b { font-weight: 500; display: block; }

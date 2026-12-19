@@ -32,7 +32,7 @@ struct MeetingsView: View {
         VStack(alignment: .leading, spacing: HubLook.Space.s) {
             Button(action: { model.toggle() }) {
                 HStack(spacing: HubLook.Space.s) {
-                    Circle().fill(model.recording ? Color.red : look.accent).frame(width: 8, height: 8)
+                    Circle().fill(model.recording ? look.spark : look.accent).frame(width: 8, height: 8)
                     Text(model.recording ? "Stop notes" : "Take notes").font(.hub(size: size(13), weight: .semibold))
                     Spacer()
                     if model.recording { Text(MeetingsModel.clock(elapsed)).monospacedDigit().font(.hub(size: size(13))) }

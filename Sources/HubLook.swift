@@ -50,11 +50,12 @@ final class HubLook: ObservableObject {
     }
     /// The corner scale. An inner corner is the outer one minus the padding between them, never under 4.
     enum Corner {
-        static let small: CGFloat = 4    // chips, inline code, tiny marks
-        static let medium: CGFloat = 6   // buttons, fields, rows
-        static let large: CGFloat = 8    // cards and chat bubbles
+        // Ice tangerine: one corner, 7, on everything but the window.
+        static let small: CGFloat = 7    // chips, inline code, tiny marks
+        static let medium: CGFloat = 7   // buttons, fields, rows, pills
+        static let large: CGFloat = 7    // cards and chat bubbles
         static let window: CGFloat = 10  // the window and the chat composer
-        static func inner(_ outer: CGFloat, padding: CGFloat) -> CGFloat { max(outer - padding, small) }
+        static func inner(_ outer: CGFloat, padding: CGFloat) -> CGFloat { max(outer - padding, 4) }
     }
     /// Controls: text and icon buttons are 28 tall, fields 32, an icon button's symbol 14.
     static let control: CGFloat = 28
@@ -89,21 +90,24 @@ final class HubLook: ObservableObject {
     var ink: Color { Color(nsColor: StickyNoteController.ink) }
     var head: Color { ink.opacity(Ice.on ? 0.9 : 0.82) }      // headings
     var soft: Color { Ice.on ? Color(nsColor: Ice.now.soft) : ink.opacity(0.74) }      // secondary text
-    var faint: Color { ink.opacity(0.3) }      // marks that should recede
+    var faint: Color { Ice.on ? Color(nsColor: Ice.now.faint) : ink.opacity(0.3) }      // marks that should recede
     var fill: Color { Color(nsColor: StickyNoteController.field) }      // fields, rules and cards
     var line: Color { Color(nsColor: StickyNoteController.hairline) }   // the hairline between rows
     /// Secondary text inside a card. The card's fill lifts the ground under it, so `soft` there
     /// would read too faint.
     var softOnFill: Color { Ice.on ? Color(nsColor: Ice.now.soft) : ink.opacity(0.8) }
-    /// What needs attention: tangerine in Ice tangerine, amber elsewhere.
+    /// Links, the caret, what needs attention: the main colour in Ice tangerine, amber elsewhere.
     var accent: Color { Color(nsColor: StickyNoteController.accent) }
+    /// The tangerine spark, used sparingly (tab underline, recording, a chat waiting on you, one
+    /// primary action). Amber in other themes.
+    var spark: Color { Color(nsColor: StickyNoteController.spark) }
     /// Toggles, checked boxes, selection.
     var primary: Color { Color(nsColor: StickyNoteController.primary) }
     /// A filled (primary) button and the words on it.
     var buttonFill: Color { Color(nsColor: StickyNoteController.buttonFill) }
     var onButton: Color { Color(nsColor: StickyNoteController.onButton) }
     /// A step above a card: a secondary button's fill, a picked row, a hovered or chosen item.
-    var lift: Color { Ice.on ? Color(nsColor: Ice.now.hairline) : ink.opacity(0.16) }
+    var lift: Color { Ice.on ? Color(nsColor: Ice.now.lift) : ink.opacity(0.16) }
     var ground: Color { Color(nsColor: StickyNoteController.ground ?? NSColor(srgbRed: 0.16, green: 0.17, blue: 0.19, alpha: 1)) }
     /// The window's typeface, as SwiftUI names it. nil for the Newsreader pair: a font design set
     /// on a view replaces even a named font with the system's, so the pair sets none.
@@ -121,7 +125,7 @@ struct PulseDot: View {
     @ObservedObject private var look = HubLook.shared
 
     var body: some View {
-        Circle().fill(look.accent).frame(width: size, height: size)
+        Circle().fill(look.spark).frame(width: size, height: size)
             .opacity(dim ? 0.3 : 1)
             .onAppear {
                 guard !still else { return }
@@ -169,8 +173,8 @@ struct HubLabel: View {
     init(_ text: String, scale: Double = 1) { self.text = text; self.scale = scale }
 
     var body: some View {
-        Text(text.uppercased()).kerning(HubLook.Size.label * scale * 0.06)
-            .font(.hub(size: HubLook.Size.label * scale, weight: HubLook.Weight.title))
-            .foregroundStyle(look.soft)
+        Text(text.uppercased()).kerning(HubLook.Size.label * scale * (Ice.on ? 0.09 : 0.06))
+            .font(.hub(size: HubLook.Size.label * scale, weight: Ice.on ? HubLook.Weight.control : HubLook.Weight.title))
+            .foregroundStyle(Ice.on ? look.faint : look.soft)
     }
 }

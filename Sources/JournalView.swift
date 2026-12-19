@@ -521,7 +521,7 @@ struct JournalView: View {
                             Button { model.editor?.pick(n) } label: {
                                 Text(n).font(.hub(size: HubLook.Size.secondary * z, weight: HubLook.Weight.control, design: look.design)).foregroundStyle(look.accent)
                                     .lineLimit(1).padding(.horizontal, HubLook.Space.m).padding(.vertical, HubLook.Space.xs)
-                                    .background(Capsule().fill(look.accent.opacity(0.16)))
+                                    .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(look.accent.opacity(0.16)))
                             }.buttonStyle(.plain)
                         }
                     }.padding(.horizontal, HubLook.margin)

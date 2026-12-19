@@ -224,7 +224,7 @@ struct PlanTodayView: View {
                 .padding(.init(top: 6, leading: 14, bottom: 12, trailing: 14))
             }
             .frame(maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 14).fill(RF.panel))
+            .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(RF.panel))
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("New today, one per line").font(.hub(size: 12, weight: .semibold)).foregroundStyle(RF.muted)
@@ -233,7 +233,7 @@ struct PlanTodayView: View {
                     .scrollContentBackground(.hidden)
                     .padding(.init(top: 8, leading: 10, bottom: 8, trailing: 10))
                     .frame(height: 110)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(RF.raised))
+                    .background(RoundedRectangle(cornerRadius: HubLook.radius).fill(RF.raised))
             }
 
             if let note = model.note {

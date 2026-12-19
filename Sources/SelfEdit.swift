@@ -613,8 +613,8 @@ struct SelfEditCard: View {
                 .foregroundStyle(filled ? look.onButton : look.ink)
                 .padding(.horizontal, HubLook.Space.m * scale)
                 .padding(.vertical, HubLook.Space.xs * scale + 2)
-                .background(Capsule().fill(filled ? look.buttonFill : look.lift))
-                .contentShape(Capsule())
+                .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(filled ? look.buttonFill : look.lift))
+                .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
         }
         .buttonStyle(.hubCapsule)
     }

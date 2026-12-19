@@ -918,7 +918,7 @@ final class OverlayView: NSView {
         }
         if !hint.isEmpty {
             body.append(NSAttributedString(string: (words.isEmpty ? "" : "   ") + hint, attributes: [
-                .font: textFont, .foregroundColor: ice.soft.withAlphaComponent(0.85),
+                .font: textFont, .foregroundColor: ice.soft,
             ]))
         }
         return (modeStr, body)

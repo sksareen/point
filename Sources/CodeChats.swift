@@ -287,7 +287,7 @@ struct CodeChatsView: View {
     private func color(_ s: CodeChat.State) -> Color {
         switch s {
         case .working: return .green
-        case .waiting: return look.accent      // the one that needs you: the colour that stands out on any tint
+        case .waiting: return look.spark      // the one that needs you: the colour that stands out on any tint
         case .idle: return look.faint
         }
     }

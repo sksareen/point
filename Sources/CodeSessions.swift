@@ -737,8 +737,8 @@ struct ChatComposer: View {
             }
             .foregroundStyle(easyRead ? look.onButton : look.soft)
             .padding(.horizontal, HubLook.Space.s).frame(height: HubLook.control * z)
-            .background(Capsule().fill(easyRead ? look.buttonFill : .clear))
-            .contentShape(Capsule())
+            .background(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous).fill(easyRead ? look.buttonFill : .clear))
+            .contentShape(RoundedRectangle(cornerRadius: HubLook.pill, style: .continuous))
         }
         .buttonStyle(.plain)
         .focusable(false)

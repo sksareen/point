@@ -327,7 +327,7 @@ struct LauncherView: View {
         }
         .frame(width: 640)
         .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.window))
     }
 }
 
@@ -344,7 +344,7 @@ struct LauncherRow: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(selected ? Color.accentColor.opacity(0.25) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: HubLook.radius))
         .contentShape(Rectangle())
     }
 

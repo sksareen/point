@@ -200,15 +200,14 @@ struct PointRootView: View {
         .foregroundStyle(look.ink)
     }
 
-    /// A plain word; the one in front in full ink and semibold, with a small amber dot under it.
+    /// A plain word; the one in front in full ink, with the tangerine underline under it.
     private func tab(_ title: String, _ which: PointTab) -> some View {
         let on = model.tab == which
         return Button { model.tab = which } label: {
-            VStack(spacing: HubLook.Space.xs) {
-                Text(title).font(.hub(size: HubLook.Size.body, weight: on ? HubLook.Weight.title : HubLook.Weight.body))
-                    .foregroundStyle(on ? look.ink : look.soft)
-                Circle().fill(on ? look.accent : .clear).frame(width: 4, height: 4)
-            }
+            Text(title).font(.hub(size: HubLook.Size.body, weight: on ? HubLook.Weight.control : HubLook.Weight.body))
+                .foregroundStyle(on ? look.ink : look.soft)
+                .padding(.bottom, HubLook.Space.xs)
+                .overlay(alignment: .bottom) { Rectangle().fill(on ? look.spark : .clear).frame(height: 1.5) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

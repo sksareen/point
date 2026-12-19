@@ -4,8 +4,9 @@
 // at launch for this process only. If they fail to register, the system font stands in.
 //
 // The tokens: ground (the window), field (inputs and cards), hairline, ink, soft ink, primary
-// (buttons, checked boxes, selection) with its own text colour, and spark, kept for what needs
-// attention: the selected tab's dot, focus and urgent tags, live and recording.
+// (buttons, checked boxes, selection, links, what needs attention) with its own text colour, and
+// spark, used sparingly: the selected tab's underline, the voice circle, the recording dot, a
+// chat waiting on you, and one primary action.
 
 import AppKit
 import SwiftUI
@@ -13,17 +14,31 @@ import CoreText
 
 enum Ice {
     struct Set {
-        let ground, field, hairline, ink, soft, primary, onPrimary, spark: NSColor
+        let ground, field, lift, hairline, ink, soft, faint, primary, onPrimary, spark: NSColor
     }
 
-    private static func hex(_ v: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
     }
 
-    static let night = Set(ground: hex(0x0e2a47), field: hex(0x153556), hairline: hex(0x22456a), ink: hex(0xf2f8fd),
-                           soft: hex(0x97b0c9), primary: hex(0xbfe3fa), onPrimary: hex(0x0e2a47), spark: hex(0xff8a3d))
-    static let day = Set(ground: hex(0xf7fafc), field: hex(0xeaf4fb), hairline: hex(0xd6e6f2), ink: hex(0x0e2a47),
-                         soft: hex(0x5a7591), primary: hex(0x0e2a47), onPrimary: .white, spark: hex(0xff8a3d))
+    /// A surface: the main colour at a strength over the ground, worked out to one solid colour so
+    /// a card over a card, or a popover over text, never lets what is under it through.
+    private static func tint(_ main: UInt32, _ a: CGFloat, over ground: UInt32) -> NSColor {
+        func c(_ v: UInt32, _ shift: UInt32) -> CGFloat { CGFloat((v >> shift) & 0xff) / 255 }
+        func mix(_ shift: UInt32) -> CGFloat { c(main, shift) * a + c(ground, shift) * (1 - a) }
+        return NSColor(srgbRed: mix(16), green: mix(8), blue: mix(0), alpha: 1)
+    }
+
+    // The approved mock-up's tokens: night ground #0e2a47, text #f2f8fd, main #bfe3fa; day ground
+    // #f7fafc, text and main #0e2a47; the spark #ff8a3d in both. Surfaces are the main colour at
+    // 7% and 13% (day 4.5% and 9%), hairlines at 14% (day 12%); secondary text is the text colour
+    // at 62% (day 66%), receding marks at 40% (day 42%).
+    static let night = Set(ground: hex(0x0e2a47), field: tint(0xbfe3fa, 0.07, over: 0x0e2a47), lift: tint(0xbfe3fa, 0.13, over: 0x0e2a47),
+                           hairline: tint(0xbfe3fa, 0.14, over: 0x0e2a47), ink: hex(0xf2f8fd), soft: hex(0xf2f8fd, 0.62),
+                           faint: hex(0xf2f8fd, 0.4), primary: hex(0xbfe3fa), onPrimary: hex(0x0e2a47), spark: hex(0xff8a3d))
+    static let day = Set(ground: hex(0xf7fafc), field: tint(0x0e2a47, 0.045, over: 0xf7fafc), lift: tint(0x0e2a47, 0.09, over: 0xf7fafc),
+                         hairline: tint(0x0e2a47, 0.12, over: 0xf7fafc), ink: hex(0x0e2a47), soft: hex(0x0e2a47, 0.66),
+                         faint: hex(0x0e2a47, 0.42), primary: hex(0x0e2a47), onPrimary: hex(0xf7fafc), spark: hex(0xff8a3d))
 
     /// The palette is on (the default). Picking another theme or colour in Settings turns it off.
     static var on: Bool {

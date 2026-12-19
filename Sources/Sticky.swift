@@ -204,9 +204,12 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
         return NSColor(srgbRed: t.redComponent * a + glass * (1 - a), green: t.greenComponent * a + glass * (1 - a),
                        blue: t.blueComponent * a + glass * (1 - a), alpha: 1)
     }
-    /// The one accent: the cursor, a waiting chat, the dot that says an answer is coming.
-    /// In Ice tangerine it is the tangerine spark, kept for what needs attention.
-    static var accent: NSColor { Ice.on ? Ice.now.spark : NOTE_ACCENT }
+    /// The one accent: the cursor, links, what needs attention. In Ice tangerine it is the main
+    /// colour (baby blue at night, navy by day); the tangerine is `spark`, kept for a few marks.
+    static var accent: NSColor { Ice.on ? Ice.now.primary : NOTE_ACCENT }
+    /// The tangerine spark in Ice tangerine, used sparingly: the selected tab's underline, the
+    /// recording dot, a chat waiting on you, one primary action. Other themes keep the amber.
+    static var spark: NSColor { Ice.on ? Ice.now.spark : NOTE_ACCENT }
     /// Primary buttons, checked boxes, the caret and selection: baby blue at night, navy by day.
     /// Other themes keep the amber here.
     static var primary: NSColor { Ice.on ? Ice.now.primary : NOTE_ACCENT }
@@ -217,7 +220,7 @@ final class StickyNoteController: NSObject, NSTextViewDelegate, NSTextFieldDeleg
     static var field: NSColor { Ice.on ? Ice.now.field : ink.withAlphaComponent(0.12) }
     static var hairline: NSColor { Ice.on ? Ice.now.hairline : ink.withAlphaComponent(HubLook.hairline) }
     static var inkHead: NSColor { ink.withAlphaComponent(0.82) }
-    static var inkDone: NSColor { Ice.on ? Ice.now.soft : ink.withAlphaComponent(0.55) }
+    static var inkDone: NSColor { Ice.on ? Ice.now.faint : ink.withAlphaComponent(0.55) }
     static var inkFaint: NSColor { Ice.on ? Ice.now.soft : ink.withAlphaComponent(0.74) }   // the same strength as the panels' soft text
     /// The window's typeface: a cut of the system font. Rounded by default, easier to read at
     /// list sizes over a busy background.

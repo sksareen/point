@@ -48,13 +48,13 @@ final class TextTabs: NSControl {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// Each word measured semibold, so the row doesn't shift as the selection moves.
-    /// In the Newsreader pair the tabs are titles: Newsreader a size up, Regular for the one in
-    /// front and Light for the others, measured at Regular.
+    /// Each word measured at the selected weight, so the row doesn't shift as the selection moves.
+    /// In the Newsreader pair (Ice tangerine) the tabs are Hanken Grotesk: Medium for the one in
+    /// front, Regular for the others, with a tangerine underline under the one in front.
     private var boldFont: NSFont {
-        HubFonts.title(round(tabFont.pointSize * 1.25), 400) ?? NSFont.systemFont(ofSize: tabFont.pointSize, weight: .semibold)
+        HubFonts.sans(round(tabFont.pointSize * 1.18), 500) ?? NSFont.systemFont(ofSize: tabFont.pointSize, weight: .semibold)
     }
-    private var restFont: NSFont { HubFonts.title(round(tabFont.pointSize * 1.25)) ?? tabFont }
+    private var restFont: NSFont { HubFonts.sans(round(tabFont.pointSize * 1.18), 400) ?? tabFont }
     private var widths: [CGFloat] {
         labels.map { ceil(($0 as NSString).size(withAttributes: [.font: boldFont]).width) }
     }
@@ -85,9 +85,10 @@ final class TextTabs: NSControl {
             let size = word.size(withAttributes: attrs)
             word.draw(at: NSPoint(x: span.lowerBound + floor((span.upperBound - span.lowerBound - size.width) / 2), y: 0), withAttributes: attrs)
             if on {
-                let mid = (span.lowerBound + span.upperBound) / 2
-                StickyNoteController.accent.setFill()
-                NSBezierPath(ovalIn: NSRect(x: mid - Self.dot / 2, y: lineHeight + 3, width: Self.dot, height: Self.dot)).fill()
+                // The tangerine underline, the width of the word, as on the phone page.
+                StickyNoteController.spark.setFill()
+                NSRect(x: span.lowerBound + floor((span.upperBound - span.lowerBound - size.width) / 2), y: lineHeight + 3,
+                       width: ceil(size.width), height: 1.5).fill()
             }
         }
     }
