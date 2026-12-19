@@ -15,7 +15,7 @@ struct WorkBoard: Decodable {
     struct Item: Decodable, Identifiable, Equatable {
         let id: String
         let title: String
-        let status: String
+        var status: String
         let detail: String
         let age_seconds: Int
         let place: String
@@ -25,13 +25,13 @@ struct WorkBoard: Decodable {
     }
     struct Project: Decodable, Identifiable {
         let name: String
-        let counts: Counts
-        let items: [Item]
+        var counts: Counts
+        var items: [Item]
         var id: String { name }
     }
     let now_on: String?
     let counts: Counts
-    let projects: [Project]
+    var projects: [Project]
 }
 
 final class ProjectsModel: ObservableObject {
@@ -42,6 +42,10 @@ final class ProjectsModel: ObservableObject {
     /// Projects whose green (for review) rows are shown; folded by default.
     @Published var openReview: Set<String> = []
     @Published var opening: String?
+    /// Chats marked done here: id -> when. attic has no "done" for a chat that is still working or
+    /// waiting (`work seen` only clears review), so Point remembers it; new activity after the mark
+    /// brings the chat back.
+    private var doneAt: [String: Double] = UserDefaults.standard.dictionary(forKey: "projectsDoneAt") as? [String: Double] ?? [:]
     private var timer: Timer?
     private var busy = false
 
@@ -74,7 +78,7 @@ final class ProjectsModel: ObservableObject {
             DispatchQueue.main.async {
                 self.busy = false
                 if let decoded {
-                    self.board = decoded
+                    self.board = self.applyDone(decoded)
                     self.problem = nil
                 } else if self.board == nil {
                     self.problem = "attic didn't answer `attic work`. It may be an older attic: build it from its work-board branch."
@@ -111,6 +115,33 @@ final class ProjectsModel: ObservableObject {
             _ = Self.run(bin, ["work", "move", item.id, project])
             DispatchQueue.main.async { self.refresh() }
         }
+    }
+
+    /// "Mark done": remember it here, tell attic you've looked, and move the row to Done now.
+    func markDone(_ item: WorkBoard.Item) {
+        doneAt[item.id] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(doneAt, forKey: "projectsDoneAt")
+        if let b = board { board = applyDone(b) }
+        markLooked(item)
+    }
+
+    private func applyDone(_ b: WorkBoard) -> WorkBoard {
+        var b = b
+        let now = Date().timeIntervalSince1970
+        for pi in b.projects.indices {
+            for ii in b.projects[pi].items.indices {
+                let it = b.projects[pi].items[ii]
+                if it.status != "done", let at = doneAt[it.id], now - Double(it.age_seconds) <= at + 1 { b.projects[pi].items[ii].status = "done" }
+            }
+            let items = b.projects[pi].items
+            var c = WorkBoard.Counts()
+            c.working = items.filter { $0.status == "working" }.count
+            c.stopped = items.filter { $0.status == "stopped" }.count
+            c.review = items.filter { $0.status == "review" }.count
+            c.done = items.filter { $0.status == "done" }.count
+            b.projects[pi].counts = c
+        }
+        return b
     }
 
     func markLooked(_ item: WorkBoard.Item) {
@@ -191,6 +222,8 @@ struct ProjectsView: View {
     @State private var tucked: Set<PCol> = []
     @State private var cur: PCol = .projects
     @State private var showDone = false
+    /// 0 all, 1 live (working + needs you), 2 needs you only. Remembered.
+    @AppStorage("projectsThreadFilter") private var threadFilter = 0
     @State private var width: CGFloat = 600
     @FocusState private var focused: Bool
     private func size(_ s: CGFloat) -> CGFloat { s * CGFloat(scale) }
@@ -334,6 +367,7 @@ struct ProjectsView: View {
         HStack(spacing: HubLook.Space.s) {
             Text(columnTitle(c)).font(.hubTitle(size: size(HubLook.Size.title - 2))).lineLimit(1)
             Spacer(minLength: 0)
+            if c == .threads { filterToggle }
             if cur == c { Circle().fill(look.accent).frame(width: 5, height: 5) }
             Button { fold(c) } label: {
                 Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold)).foregroundStyle(look.soft)
@@ -343,6 +377,25 @@ struct ProjectsView: View {
             .help("Fold this column (Space)")
         }
         .padding(.leading, HubLook.Space.l).padding(.trailing, HubLook.Space.s).padding(.top, HubLook.Space.m).padding(.bottom, HubLook.Space.s)
+    }
+
+    private var filterToggle: some View {
+        let opts: [(String, String)] = [("line.3.horizontal", "Show everything"),
+                                        ("bolt.fill", "Hide idle: only working and needs you"),
+                                        ("exclamationmark.circle.fill", "Only what needs you")]
+        return HStack(spacing: 1) {
+            ForEach(opts.indices, id: \.self) { i in
+                Button { threadFilter = i } label: {
+                    Image(systemName: opts[i].0).font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(threadFilter == i ? look.ink : look.soft)
+                        .frame(width: 20, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(threadFilter == i ? look.lift : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(opts[i].1)
+            }
+        }
+        .padding(1).background(RoundedRectangle(cornerRadius: 6).fill(look.fill))
     }
 
     private func rail(_ c: PCol) -> some View {
@@ -452,10 +505,10 @@ struct ProjectsView: View {
         let done = p.items.filter { $0.status == "done" }
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                group("Working", Self.yellow, working, p)
+                if threadFilter < 2 { group("Working", Self.yellow, working, p) }
                 group("Needs you", Self.red, needs, p)
-                group("For review", Self.green, review, p)
-                if !done.isEmpty {
+                if threadFilter == 0 { group("For review", Self.green, review, p) }
+                if threadFilter == 0, !done.isEmpty {
                     Button { showDone.toggle() } label: {
                         HStack(spacing: HubLook.Space.s) {
                             Image(systemName: showDone ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
@@ -713,7 +766,7 @@ struct ThreadDetail: View {
                     .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.buttonFill))
             }
             .buttonStyle(.hubCapsule)
-            Button { model.markLooked(item) } label: {
+            Button { model.markDone(item) } label: {
                 Text("Mark done").font(.hub(size: size(HubLook.Size.secondary), weight: HubLook.Weight.control))
                     .padding(.horizontal, HubLook.Space.m).frame(height: HubLook.control)
                     .background(RoundedRectangle(cornerRadius: HubLook.Corner.medium).fill(look.lift))
