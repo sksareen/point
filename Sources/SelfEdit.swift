@@ -39,6 +39,7 @@ final class SelfEdit: ObservableObject {
         "Sources/GitaLook.swift", "Sources/Sticky.swift", "Sources/TodayTop.swift", "Sources/TodayBottom.swift",
         "Sources/WeekView.swift", "Sources/JournalView.swift", "Sources/MeetingsView.swift",
         "Sources/ProjectsView.swift", "Sources/AgentsUI.swift", "Sources/PanelPreview.swift",
+        "Sources/PhonePage.swift",
     ]
     /// Most lines added and removed together.
     static let maxLines = 200
@@ -79,7 +80,7 @@ final class SelfEdit: ObservableObject {
     /// For Chat's prompt: what it may propose, and the last change it may undo.
     static func promptSection() -> String {
         guard available else { return "" }
-        var p = "\nYou can also change Point itself (its window: layout, wording, order, sizes, colours, spacing) "
+        var p = "\nYou can also change Point itself (its window or its phone page: layout, wording, order, sizes, colours, spacing) "
             + "when they ask and no ⟦set⟧ setting above covers it. Add a last line exactly like "
             + "⟦change point: what to change, in one plain sentence⟧ and say in one short sentence that the plan is "
             + "below for them to approve. Point shows it with Make it and No and changes nothing until they tap "
@@ -192,7 +193,7 @@ final class SelfEdit: ObservableObject {
             }
             if stopped { return .failure(Failure(why: "Stopped.")) }
             step("Checking what changed\u{2026}")
-            switch Self.check(base: base, copy: copy) {
+            switch Self.check(base: base, copy: copy, said: said) {
             case .failure(let f): return .failure(f)
             case .success(let changed): files = changed
             }
@@ -288,7 +289,7 @@ final class SelfEdit: ObservableObject {
     }
 
     /// Which files changed, if only allowed ones did and not by much.
-    private static func check(base: URL, copy: URL) -> Result<[String], Failure> {
+    private static func check(base: URL, copy: URL, said: String) -> Result<[String], Failure> {
         let d = run("/usr/bin/diff", ["-rq", "-x", ".signing.local", base.path, copy.path])
         var changed: [String] = []
         for line in d.out.components(separatedBy: .newlines) where !line.isEmpty {
@@ -300,7 +301,11 @@ final class SelfEdit: ObservableObject {
             let left = String(line[line.index(line.startIndex, offsetBy: 6)..<r.lowerBound])
             changed.append(String(left.dropFirst(base.path.count + 1)))
         }
-        guard !changed.isEmpty else { return .failure(Failure(why: "Claude Code didn\u{2019}t change anything.")) }
+        // Say why, in Claude Code's words: often the change needed a file it may not touch.
+        guard !changed.isEmpty else {
+            let why = said.trimmingCharacters(in: .whitespacesAndNewlines)
+            return .failure(Failure(why: "Claude Code didn\u{2019}t change anything." + (why.isEmpty ? "" : " It said: \(why)")))
+        }
         let outside = changed.filter { !allowed.contains($0) }
         guard outside.isEmpty else {
             return .failure(Failure(why: "It touched \(outside.joined(separator: ", ")), which is outside the front end. Nothing changed."))

@@ -299,7 +299,7 @@ enum AskMemory {
         if let src = pointSource {
             p += """
               For how Point works or why it does something, its source is in \(src.path)/Sources/ (Swift, one file \
-            per part: Journal.swift and JournalView.swift, Meetings.swift, Ask.swift, Phone.swift for the phone page, \
+            per part: Journal.swift and JournalView.swift, Meetings.swift, Ask.swift, Phone.swift and PhonePage.swift for the phone page, \
             Sticky.swift for the window). Grep there before saying you can't tell.
 
             """
