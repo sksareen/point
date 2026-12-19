@@ -31,6 +31,7 @@ final class AppleTranscriber: Transcriber {
     private static var warming = false
 
     static func prewarm() {
+        ParakeetLive.start()
         guard !warming, locale == nil else { return }
         warming = true
         Task {
@@ -93,7 +94,8 @@ final class AppleTranscriber: Transcriber {
         return try await reading.value
     }
 
-    let engineName = "apple-speechtranscriber"
+    /// Which model wrote the final words: Parakeet when it answered, else Apple's.
+    private(set) var engineName = "apple-speechtranscriber"
     var onPartial: ((String) -> Void)?
     var onFirstAudio: (() -> Void)?
 
@@ -102,6 +104,7 @@ final class AppleTranscriber: Transcriber {
     private var analyzer: SpeechAnalyzer?
     private var resultsTask: Task<String, Never>?
     private var recordFile: AVAudioFile?
+    private var recordURL: URL?
     private var running = false
     private(set) var unavailable: String?
 
@@ -120,6 +123,7 @@ final class AppleTranscriber: Transcriber {
 
         let (stream, cont) = AsyncStream.makeStream(of: AnalyzerInput.self)
         continuation = cont
+        recordURL = url
 
         // Record exactly what the model hears (its native format, usually 16 kHz mono)
         // so any engine can be re-scored later on identical audio.
@@ -247,9 +251,19 @@ final class AppleTranscriber: Transcriber {
         }
         let text = await results?.value ?? ""
         giveUp.cancel()
-        return text
+        let apple = text
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // The final words come from Parakeet, boosted toward your vocabulary, when it's ready.
+        // The recording file was closed by stopAudio(), so it's complete on disk.
+        guard let url = recordURL else { return apple }
+        let started = Date()
+        let parakeet = await ParakeetLive.transcribe(url)
+        ParakeetLive.log(audio: url, apple: apple, parakeet: parakeet, ms: Int(Date().timeIntervalSince(started) * 1000))
+        guard let parakeet, !parakeet.isEmpty else { return apple }
+        engineName = ParakeetLive.engineName
+        return parakeet
     }
 
     func cancel() {

@@ -42,8 +42,18 @@ swiftc -O \
     -swift-version 5 \
     "$SCRIPT_DIR"/Sources/*.swift
 
+# point-asr: the Parakeet helper (Helpers/point-asr, SwiftPM + FluidAudio). The first build fetches
+# and compiles FluidAudio (several minutes); later ones reuse Helpers/point-asr/.build.
+# SKIP_ASR=1 leaves it out, and Point falls back to Apple's speech model.
+if [ "${SKIP_ASR:-}" != "1" ]; then
+    echo "Building point-asr..."
+    (cd "$SCRIPT_DIR/Helpers/point-asr" && swift build -c release --disable-keychain 2>&1 | grep -E "error|Compiling point-asr|Build complete" || true)
+    cp "$SCRIPT_DIR/Helpers/point-asr/.build/release/point-asr" "$APP_DIR/Contents/MacOS/point-asr"
+fi
+
 # Sign with a stable identity so macOS privacy grants survive rebuilds.
 if security find-identity -p codesigning | grep -q "\"$SIGN_ID\""; then
+    [ -f "$APP_DIR/Contents/MacOS/point-asr" ] && codesign --force --sign "$SIGN_ID" "$APP_DIR/Contents/MacOS/point-asr"
     codesign --force --sign "$SIGN_ID" "$APP_DIR"
     echo "Signed with: $SIGN_ID"
 else
