@@ -37,6 +37,8 @@ def apply(text, pairs):
 
 
 def casefix(text):
+    text = re.sub(r"(?i)\s+dot\s+(com|ai|io|app|org|net|dev)\b", r".\1", text)
+    text = re.sub(r"(\.[A-Za-z]{2,4})(\1)+\b", r"\1", text)
     # Point gives your terms their own capitals after Parakeet (Parakeet.tidy); approximate it here.
     for line in (POINT / "asr-vocab.txt").read_text().splitlines():
         term = line.split(":")[0].strip()

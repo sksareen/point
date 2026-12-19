@@ -166,6 +166,10 @@ enum ParakeetLive {
     static func tidy(_ text: String) -> String {
         var out = text.replacingOccurrences(of: "(?i)(?<![\\w'])(uh|um|uhm|erm)(?![\\w'])[,.]?\\s*", with: "",
                                             options: .regularExpression)
+        // Web addresses: "dot com" → ".com", and an ending the vocabulary boost repeated
+        // (".com.com.com") is written once.
+        out = out.replacingOccurrences(of: "(?i)\\s+dot\\s+(com|ai|io|app|org|net|dev)\\b", with: ".$1", options: .regularExpression)
+        out = out.replacingOccurrences(of: "(\\.[A-Za-z]{2,4})(\\1)+\\b", with: "$1", options: .regularExpression)
         let ts = terms()
         // Only names and jargon get their capitals back: "Bolt" in vocab mustn't turn every "bolt" into a name.
         for t in ts where t.term.count >= 3 && !Correction.words(t.term).allSatisfy(Correction.isDictionaryWord) {
