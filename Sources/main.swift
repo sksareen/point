@@ -279,6 +279,8 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
+        MenuExtras.shared.items().forEach { menu.addItem($0) }
+        menu.addItem(.separator())
         menu.addItem(timerMenuItem())
         menu.addItem(FocusMenu.shared.item())
         dotItem.action = #selector(toggleDot)
