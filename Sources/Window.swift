@@ -435,17 +435,42 @@ enum CaptureThumb {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
+    static func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
+
     static func load(_ url: URL) async -> NSImage? {
         if let hit = cache.object(forKey: url as NSURL) { return hit }
-        let img = await Task.detached(priority: .utility) { make(url, maxPixel: 240) }.value
+        let img = await Task.detached(priority: .userInitiated) { make(url, maxPixel: 240) }.value
         if let img { cache.setObject(img, forKey: url as NSURL) }
         return img
     }
 }
 
+/// The small screenshot at the end of a row. Its own view, so each row loads its own picture
+/// whichever filter is showing: from the cache at once, else decoded off the main thread.
+struct CaptureThumbView: View {
+    let url: URL
+    @State private var loaded: (url: URL, image: NSImage)?
+
+    var body: some View {
+        let image = loaded?.url == url ? loaded?.image : CaptureThumb.cached(url)
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+        }
+        .frame(width: 64, height: 40)
+        .clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.small))
+        .overlay(RoundedRectangle(cornerRadius: HubLook.Corner.small).stroke(.quaternary))
+        .task(id: url) {
+            if let img = await CaptureThumb.load(url) { loaded = (url, img) }
+        }
+    }
+}
+
 struct CaptureRow: View {
     let capture: Capture
-    @State private var thumb: NSImage?
 
     var body: some View {
         HStack(alignment: .center, spacing: HubLook.Space.m) {
@@ -462,19 +487,7 @@ struct CaptureRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if let shot = capture.screenshot {
-                Group {
-                    if let thumb {
-                        Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Rectangle().fill(.quaternary)
-                    }
-                }
-                .frame(width: 64, height: 40)
-                .clipShape(RoundedRectangle(cornerRadius: HubLook.Corner.small))
-                .overlay(RoundedRectangle(cornerRadius: HubLook.Corner.small).stroke(.quaternary))
-                .task(id: shot) { thumb = await CaptureThumb.load(shot) }
-            }
+            if let shot = capture.screenshot { CaptureThumbView(url: shot) }
         }
         .font(.hub(size: HubLook.Size.body))
     }

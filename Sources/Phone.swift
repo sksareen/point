@@ -163,13 +163,7 @@ enum Phone {
             // No key: the page's two typefaces (OFL), the same files the Mac window uses.
             let name = String(r.path.dropFirst("/fonts/".count))
             guard let url = Bundle.main.resourceURL?.appendingPathComponent("Fonts/" + name),
-                  var data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
-            // ?w=<px>: a small JPEG for list rows, so the list doesn't pull every full screenshot.
-            if let w = Int(r.query["w"] ?? ""), w > 0, w <= 800,
-               let t = CaptureThumb.make(url, maxPixel: w), let tiff = t.tiffRepresentation,
-               let jpg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.7]) {
-                return (200, "image/jpeg", jpg)
-            }
+                  let data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
             return (200, "font/ttf", data)
         default: break
         }
@@ -252,6 +246,12 @@ enum Phone {
             guard let id = Int(r.query["id"] ?? ""),
                   let url = CaptureStore.readAll().first(where: { $0.id == id })?.screenshot,
                   let data = try? Data(contentsOf: url) else { return json(404, ["error": "not found"]) }
+            // ?w=<px>: a small JPEG for list rows, so the list doesn't pull every full screenshot.
+            if let w = Int(r.query["w"] ?? ""), w > 0, w <= 800,
+               let t = CaptureThumb.make(url, maxPixel: w), let tiff = t.tiffRepresentation,
+               let jpg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.7]) {
+                return (200, "image/jpeg", jpg)
+            }
             return (200, url.pathExtension.lowercased() == "jpg" ? "image/jpeg" : "image/png", data)
         case ("GET", "/api/meetings"):
             let ids = ((try? FileManager.default.contentsOfDirectory(atPath: MeetingsModel.folder.path)) ?? []).filter { !$0.hasPrefix(".") }
