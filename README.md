@@ -1,5 +1,9 @@
 # <img src="Resources/icon-512.png" alt="" width="44" align="top"> Point
 
+[![CI](https://github.com/sksareen/point/actions/workflows/ci.yml/badge.svg)](https://github.com/sksareen/point/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sksareen/point)](https://github.com/sksareen/point/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ![Point in action: circle part of the screen, and the agent gets your words and a screenshot of what you circled.](site/point-demo.gif)
 
 
@@ -220,6 +224,10 @@ Far out, a wand: aim at any screen, click to select, hold to draw, and talk whil
 ![Concept sketch of the Point wand: stacked steel rings, one button, a mic in the handle, and a weighted gyroscope in the tip, aiming at a screen and drawing a red line.](docs/wand.png)
 
 Ideas welcome in [issues](https://github.com/sksareen/point/issues).
+
+## Contributing
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Status
 

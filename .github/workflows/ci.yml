@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (macOS 26)
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build.sh stamps the commit count into the build number
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcrun swiftc --version
+
+      - name: Lint plists and JSON
+        run: |
+          plutil -lint Info.plist
+          python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+          find plugin -name '*.json' -print0 | xargs -0 -n1 python3 -m json.tool > /dev/null
+
+      - name: Check shell scripts parse
+        run: for f in *.sh scripts/*.sh; do bash -n "$f"; done
+
+      - name: Build Point.app
+        run: ./build.sh
+
+      - name: Check the bundle
+        run: |
+          test -x build/Point.app/Contents/MacOS/Point
+          plutil -lint build/Point.app/Contents/Info.plist
+          codesign --verify --verbose build/Point.app

@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Point doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. *Send feedback…* in the menu bar can also attach your last capture, if you're happy to share it.
+        Security problems go to [private reporting](https://github.com/sksareen/point/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you held, said and circled, in which app, what you expected, and what you got.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Point version
+      description: Menu bar icon → About
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.2, MacBook Air M2
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [Dictation, Circling / screenshots, Sticky pad, Agents / MCP, Claude Code plugin, Captures window, Install / permissions, Experimental features]
