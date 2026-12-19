@@ -281,8 +281,9 @@ final class PointAppDelegate: NSObject, NSApplicationDelegate {
 
         MenuExtras.shared.items().forEach { menu.addItem($0) }
         menu.addItem(.separator())
-        menu.addItem(timerMenuItem())
-        menu.addItem(FocusMenu.shared.item())
+        // Timer and Focus are driven by voice ("start a 10 minute timer"), not the menu. The timer
+        // is still built so the countdown keeps showing in the menu bar title.
+        _ = timerMenuItem()
         dotItem.action = #selector(toggleDot)
         dotItem.target = self
         dotItem.state = CompanionDot.enabled ? .on : .off
